@@ -1,27 +1,25 @@
-<%
-  event = node.event
-  membership = node.membership
-  has_children = node.children.any?
-  branch_id = "#{parent_branch_id}-#{event.id}"
-  now = Time.current
-  event_live = event.live?(now)
-  any_child_live = has_children && node.children.any? { |child_node| child_node.event.live?(now) }
-%>
-<tr class="<%= node.depth.positive? ? 'admin-event-row--child' : 'admin-event-row--root' %>"
-    data-tree-row="true"
+<% event = node.event
+   membership = node.membership
+   has_children = node.children.any?
+   branch_id = "#{parent_branch_id}-#{event.id}"
+   now = Time.current
+   event_live = event.live?(now)
+   any_child_live = has_children && node.children.any? { |child_node| child_node.event.live?(now) } %>
+<tr class="<%= node.depth.positive? ? "admin-event-row--child" : "admin-event-row--root" %>"
+    data-tree-row="true" data-event-tree-target="row"
     data-branch-id="<%= branch_id %>"
-    <% if parent_branch_id.present? %>data-parent-branch="<%= parent_branch_id %>"<% end %>
+    data-parent-branch="<%= parent_branch_id %>"
     data-depth="<%= node.depth %>">
   <td>
-    <div class="admin-event-tree-cell" style="padding-left: <%= node.depth * 24 %>px;">
+    <div class="admin-event-tree-cell" style="--event-depth: <%= node.depth %>;">
       <% if node.depth.positive? %>
-        <span class="admin-event-tree-indent" aria-hidden="true">└─</span>
+        <span class="admin-event-tree-indent" aria-hidden="true"></span>
       <% end %>
 
       <% if has_children %>
         <button type="button"
                 class="admin-event-tree-toggle js-event-tree-toggle"
-                data-toggle-branch="<%= branch_id %>"
+                data-toggle-branch="<%= branch_id %>" data-action="event-tree#toggleBranch"
                 aria-expanded="true"
                 aria-label="<%= t("views.admin.events.index.toggle_sub_events", title: event.title) %>">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -39,7 +37,7 @@
           <%= link_to event.title, admin_event_path(event), class: "admin-event-title-wrap__title" %>
         </div>
         <div class="admin-event-title-wrap__meta">
-          <code class="fs-xs opacity-75"><%= event.event_name_slug %>/<%= event.event_variation_slug %></code>
+          <code><%= event.event_name_slug %>/<%= event.event_variation_slug %></code>
 
           <% if event_live %>
             <span class="admin-event-chip admin-event-chip--live"><%= t("views.events.gathering.live") %></span>
@@ -90,45 +88,52 @@
       </div>
     </div>
   </td>
-  <td class="whitespace-nowrap">
-    <div class="fs-s"><%= event.start_time&.to_fs(:short) %></div>
-    <% if event.end_time.present? %>
-      <div class="fs-xs opacity-75">→ <%= event.end_time.to_fs(:short) %></div>
-    <% end %>
+  <td class="admin-event-schedule">
+    <time datetime="<%= event.start_time.iso8601 %>"><%= l(event.start_time, format: "%b %-d, %Y") %></time>
+    <span>
+      <%= event.start_time.strftime("%H:%M") %> – <%= l(event.end_time, format: event.start_time.to_date == event.end_time.to_date ? "%H:%M %Z" : "%b %-d, %H:%M %Z") %>
+    </span>
   </td>
-  <td class="whitespace-nowrap">
-    <span class="admin-event-chip admin-event-chip--role"><%= event.type_of.titleize %></span>
-  </td>
-  <td class="whitespace-nowrap">
-    <% if event.published? %>
-      <span class="c-indicator c-indicator--success"><%= t("views.admin.events.status.published") %></span>
-    <% else %>
-      <span class="c-indicator c-indicator--warning"><%= t("views.admin.events.status.draft") %></span>
-    <% end %>
-  </td>
-  <td>
+  <td class="admin-event-kind"><%= sidebar_event_type_label(event) %></td>
+  <td><%= render "admin/events/status", event: event %></td>
+  <td class="admin-event-tools">
     <div class="admin-event-row-actions">
-      <%= link_to t("views.admin.events.index.manage"), admin_event_path(event), class: "c-btn c-btn--primary c-btn--sm" %>
-      <%= link_to "Edit", edit_admin_event_path(event), class: "c-btn c-btn--secondary c-btn--sm" %>
-      <%= link_to "Public ↗", event_path(event.event_name_slug, event.event_variation_slug), target: "_blank", rel: "noopener", class: "c-btn c-btn--secondary c-btn--sm" %>
-      <details class="admin-event-more-menu">
-        <summary class="admin-event-more-menu__trigger" aria-label="<%= t("views.admin.events.index.more_actions") %>">···</summary>
+      <%= link_to t("views.admin.events.index.manage"), admin_event_path(event),
+                  aria: { label: t("views.admin.events.manage_title", title: event.title) }, class: "admin-event-manage" %>
+      <%= link_to edit_admin_event_path(event), title: t("views.admin.events.edit"),
+                                                aria: { label: t("views.admin.events.edit_title", title: event.title) } do %>
+        <%= crayons_icon_tag("edit", width: 18, height: 18, aria_hidden: true) %>
+      <% end %>
+      <%= link_to event_path(event.event_name_slug, event.event_variation_slug), target: "_blank", rel: "noopener",
+                                                                                 title: t("views.admin.events.preview"), aria: { label: t("views.admin.events.preview_title", title: event.title) } do %>
+        <%= crayons_icon_tag("external-link", width: 19, height: 19, aria_hidden: true) %>
+      <% end %>
+      <details class="admin-event-more-menu" data-event-tree-target="menu" data-action="toggle->event-tree#positionMenu">
+        <summary class="admin-event-more-menu__trigger" aria-label="<%= t("views.admin.events.index.more_actions") %> — <%= event.title %>">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="15" cy="9" r="1.6" />
+          </svg>
+        </summary>
         <div class="admin-event-more-menu__panel">
-          <%= link_to t("views.admin.events.index.add_sub_event"),
-                      new_admin_event_path(parent_event_id: event.id),
-                      class: "admin-event-more-menu__item" %>
+          <% if !event.published? || event_policy.can_publish? %>
+            <%= link_to t("views.admin.events.index.add_sub_event"),
+                        new_admin_event_path(parent_event_id: event.id),
+                        class: "admin-event-more-menu__item" %>
+          <% end %>
           <%= link_to t("views.admin.event_pages.pages_button"),
                       admin_event_pages_path(event),
                       class: "admin-event-more-menu__item" %>
           <%= link_to t("views.admin.events.fork"),
                       new_admin_event_path(fork_from_id: event.id),
                       class: "admin-event-more-menu__item" %>
-          <div class="admin-event-more-menu__divider"></div>
-          <%= link_to "Delete",
-                      admin_event_path(event),
-                      method: :delete,
-                      data: { confirm: "Are you sure?" },
-                      class: "admin-event-more-menu__item admin-event-more-menu__item--danger" %>
+          <% if event_policy.can_delete? %>
+            <div class="admin-event-more-menu__divider"></div>
+            <%= link_to t("views.admin.events.delete"),
+                        admin_event_path(event),
+                        method: :delete,
+                        data: { confirm: t("views.admin.events.delete_confirm", title: event.title) },
+                        class: "admin-event-more-menu__item admin-event-more-menu__item--danger" %>
+          <% end %>
         </div>
       </details>
     </div>

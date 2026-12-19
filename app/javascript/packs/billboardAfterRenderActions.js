@@ -6,33 +6,35 @@ import {
   findClosestInEventPath,
 } from '../utilities/billboardShadowDom';
 import { syncAndObserveStreamEmbeds } from '../utilities/syncStreamEmbedDomains';
+import { isSponsoredBillboard } from '../utilities/billboardSponsors';
 
 const billboardClickHandlers = new WeakMap();
-// Billboards whose data-type-of value is rendered as "partner" (the external
-// type) are the ones the "display sponsors" setting controls.
-const SPONSORED_TYPES = ['external', 'partner'];
 
 // This is currently a duplicate of app/assets/javascript/initializers/initializeBillboardVisibility.
 // Pass a root element to limit the work to billboards that were just inserted.
 export function initializeBillboardVisibility(root = document) {
   const billboards = root.querySelectorAll('[data-display-unit]');
+  const promotedRelatedCards = root.querySelectorAll(
+    '[data-promoted-related-card="true"]',
+  );
 
-  if (billboards.length === 0) {
+  if (billboards.length === 0 && promotedRelatedCards.length === 0) {
     return;
   }
 
   const user = userData();
+  const hideSponsors = Boolean(user && !user.display_sponsors);
 
   billboards.forEach((ad) => {
-    if (
-      user &&
-      !user.display_sponsors &&
-      SPONSORED_TYPES.includes(ad.dataset['typeOf'])
-    ) {
+    if (hideSponsors && isSponsoredBillboard(ad)) {
       ad.classList.add('hidden');
     } else {
       ad.classList.remove('hidden');
     }
+  });
+
+  promotedRelatedCards.forEach((card) => {
+    card.classList.toggle('hidden', hideSponsors);
   });
 }
 

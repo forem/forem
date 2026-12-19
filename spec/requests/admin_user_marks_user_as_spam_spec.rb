@@ -66,5 +66,56 @@ RSpec.describe "Spam Toggling for User", type: :request do
         expect { delete spam_user_path(user) }.to raise_error(Pundit::NotAuthorizedError)
       end
     end
+
+    context "when not signed in" do
+      it "raises Pundit::NotAuthorizedError instead of NilClassPolicy error" do
+        expect { delete spam_user_path(user) }.to raise_error(Pundit::NotAuthorizedError)
+      end
+    end
+  end
+
+  context "with restricted UserModeration mark_spam grant" do
+    let!(:restricted_mod) { create(:user) }
+
+    before do
+      restricted_mod.add_role(:single_resource_admin, UserModeration)
+      SubPermissions.update_grant(
+        user: restricted_mod,
+        resource_type: "UserModeration",
+        sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
+      )
+      sign_in restricted_mod
+    end
+
+    it "allows PUT /users/:id/spam for ordinary users, refuses admins, and denies DELETE", :aggregate_failures do
+      put spam_user_path(user)
+      expect(response).to have_http_status(:no_content)
+      expect(user.reload).to be_spam
+
+      put spam_user_path(admin)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(admin.reload).not_to be_spam
+
+      expect { delete spam_user_path(spam_user) }.to raise_error(Pundit::NotAuthorizedError)
+      expect(spam_user.reload).to be_spam
+    end
+  end
+
+  context "with unrestricted UserModeration grant" do
+    let!(:unrestricted_mod) { create(:user) }
+
+    before do
+      unrestricted_mod.add_role(:single_resource_admin, UserModeration)
+      sign_in unrestricted_mod
+    end
+
+    it "enforces the spam marking rate limit on PUT /users/:id/spam" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
+
+      put spam_user_path(user)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(user.reload).not_to be_spam
+    end
   end
 end

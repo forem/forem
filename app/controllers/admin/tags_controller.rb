@@ -41,6 +41,7 @@ module Admin
       @tag.name = params[:tag][:name].downcase
 
       if @tag.save
+        ::Tags::AliasRetagWorker.perform_async(@tag.id) if tag_alias_updated?
         flash[:success] = I18n.t("admin.tags_controller.created", tag_name: @tag.name)
         redirect_to edit_admin_tag_path(@tag)
       else

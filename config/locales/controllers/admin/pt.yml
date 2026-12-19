@@ -57,6 +57,12 @@ pt:
       deleted: E-mail foi excluído!
       updated: E-mail foi atualizado!
       wrong: Algo deu errado ao excluir o e-mail.
+    events_controller:
+      created: Evento criado com sucesso.
+      updated: Evento atualizado com sucesso.
+      destroyed: Evento excluído com sucesso.
+      broadcast_ended: Transmissão encerrada manualmente. Os painéis estão sendo desativados.
+      broadcast_end_failed: Falha ao encerrar a transmissão.
     user_queries_controller:
       created: A consulta de usuário foi criada com sucesso.
       updated: A consulta de usuário foi atualizada com sucesso.
@@ -123,6 +129,8 @@ pt:
       credit_updated: Créditos atualizados com sucesso
       deletion_scheduled: 'Exclusão da organização "%{organization_name}" está agendada.'
       error: 'Sua organização, %{organization_name}, não pôde ser excluída: %{error}.'
+      related_cards_invalid: "As configurações de cartões relacionados não foram alteradas: a solicitação tinha um valor inesperado."
+      related_cards_updated: "Configurações de cartões relacionados atualizadas."
       fully_trusted_enabled: O status totalmente confiável foi habilitado para esta organização.
       fully_trusted_disabled: O status totalmente confiável foi desabilitado para esta organização.
       baseline_score_updated: A pontuação base foi atualizada!
@@ -216,6 +224,7 @@ pt:
       rejected: "Recurso rejeitado."
       invalid_action: "Ação de resolução inválida."
       already_resolved: "Este recurso já foi resolvido."
+      restricted_refused: "Este recurso não pode ser resolvido com suas permissões atuais."
     users_controller:
       role_removed: 'Função: %{role} foi removida com sucesso do usuário!'
       updated: Usuário foi atualizado

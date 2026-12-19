@@ -2,6 +2,11 @@ const MAX_RETRIES = 30;
 const RETRY_INTERVAL = 250;
 
 export function getCSRFToken() {
+  const existingMetaTag = document.querySelector("meta[name='csrf-token']");
+  if (existingMetaTag) {
+    return Promise.resolve(existingMetaTag.getAttribute('content'));
+  }
+
   const promise = new Promise((resolve, reject) => {
     // eslint-disable-next-line consistent-return
     let i = 0;
@@ -17,11 +22,9 @@ export function getCSRFToken() {
 
       if (i === MAX_RETRIES) {
         clearInterval(waitingOnCSRF);
-        Honeybadger.notify(
-          `Could not locate CSRF metatag ${JSON.stringify(
-            localStorage.current_user,
-          )}`,
-        );
+        if (typeof Honeybadger !== 'undefined') {
+          Honeybadger.notify('Could not locate CSRF metatag');
+        }
         return reject(new Error('Could not locate CSRF meta tag on the page.'));
       }
     }, RETRY_INTERVAL);

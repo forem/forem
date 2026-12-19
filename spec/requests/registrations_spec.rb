@@ -64,6 +64,73 @@ RSpec.describe "Registrations" do
         get sign_up_path
         expect(response).to redirect_to("/?signin=true")
       end
+
+      it "redirects to a safe relative redirect_uri including paths sharing a prefix with /enter",
+         :aggregate_failures do
+        sign_in user
+
+        get sign_up_path, params: { redirect_uri: "/org/example-article?comments_sort=top" }
+        expect(response).to redirect_to("/org/example-article?comments_sort=top")
+
+        get sign_up_path, params: { redirect_uri: "/enterprises/hackathon-guide" }
+        expect(response).to redirect_to("/enterprises/hackathon-guide")
+      end
+
+      it "ignores unsafe or auth redirect_uri values", :aggregate_failures do
+        sign_in user
+
+        unsafe_uris = [
+          "https://evil.example.com/phish",
+          "//evil.example.com/phish",
+          "/\\evil.example.com",
+          "/enter",
+          "/enter/subpath",
+          "/signout_confirm",
+        ]
+        unsafe_uris.each do |unsafe|
+          get sign_up_path, params: { redirect_uri: unsafe }
+          expect(response).to redirect_to("/?signin=true")
+        end
+      end
+    end
+
+    context "when not logged in with a safe redirect_uri" do
+      it "stores the redirect_uri as the post-login destination" do
+        get sign_up_path, params: { redirect_uri: "/org/example-article" }
+
+        expect(response).to have_http_status(:ok)
+        expect(session["user_return_to"]).to eq("/org/example-article")
+      end
+
+      it "does not store an unsafe redirect_uri" do
+        get sign_up_path, params: { redirect_uri: "https://evil.example.com/phish" }
+
+        expect(response).to have_http_status(:ok)
+        expect(session["user_return_to"]).to be_nil
+      end
+
+      it "preserves a safe redirect_uri on account-switch links and omits unsafe values", :aggregate_failures do
+        get sign_up_path, params: { state: "new-user", redirect_uri: "/mlh/hackathon-guide" }
+        doc = Nokogiri::HTML(response.body)
+        login_switch = doc.css(".registration__actions a[href*='/enter']").detect do |a|
+          a["href"].exclude?("state=email_signup")
+        end
+        expect(Rack::Utils.parse_nested_query(URI.parse(login_switch["href"]).query)["redirect_uri"])
+          .to eq("/mlh/hackathon-guide")
+
+        get sign_up_path, params: { redirect_uri: "/mlh/hackathon-guide" }
+        doc = Nokogiri::HTML(response.body)
+        signup_switch = doc.at_css("#sign-in-password-form a[href*='state=new-user']")
+        expect(Rack::Utils.parse_nested_query(URI.parse(signup_switch["href"]).query)["redirect_uri"])
+          .to eq("/mlh/hackathon-guide")
+
+        get sign_up_path, params: { state: "new-user", redirect_uri: "https://evil.example.com/phish" }
+        doc = Nokogiri::HTML(response.body)
+        login_switch = doc.css(".registration__actions a[href*='/enter']").detect do |a|
+          a["href"].exclude?("state=email_signup")
+        end
+        expect(Rack::Utils.parse_nested_query(URI.parse(login_switch["href"]).query)).not_to have_key("redirect_uri")
+      end
     end
 
     context "when subforem redirect conditions are met" do
@@ -84,6 +151,19 @@ RSpec.describe "Registrations" do
         expected_url = URL.url("/enter?state=new-user", root_subforem)
         expect(response).to redirect_to(expected_url)
         expect(response).to have_http_status(:moved_permanently)
+      end
+
+      it "serializes state and redirect_uri safely as separate query parameters", :aggregate_failures do
+        raw_state = "new-user&redirect_uri=https://evil.example"
+        get sign_up_path,
+            params: { state: raw_state, redirect_uri: "/mlh/hackathon-guide" },
+            headers: { "HTTP_HOST" => subforem.domain.to_s }
+
+        expect(response).to have_http_status(:moved_permanently)
+        redirect_uri = URI.parse(response.location)
+        query = Rack::Utils.parse_nested_query(redirect_uri.query)
+        expect(query["state"]).to eq(raw_state)
+        expect(query["redirect_uri"]).to eq("/mlh/hackathon-guide")
       end
     end
 

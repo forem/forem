@@ -186,10 +186,12 @@ RSpec.describe "Api::V1::Docs::Users" do
           description "Flag a user as spammer.
 
 ### Spam Role Details:
-- Requires `admin` or `moderator` privileges.
-- Stops the user from creating new posts or comments, acting as a shadowban or block on activity.
-- Existing content remains but is hidden from search/feeds."
+- Requires `admin`, `super_moderator`, or a `UserModeration` single-resource admin grant with the `mark_spam` sub-permission.
+- Stops the user from creating new posts or comments, hides their profile and posts from non-admins, and hides their comments.
+- Idempotent when the user already has the `spam` role (does not create duplicate notes/audit logs or consume rate-limit quota).
+- Restricted `UserModeration` (`mark_spam`) grants cannot mark themselves, staff, moderators, trusted users, resource admins, or the mascot as spam."
           operationId "spamUser"
+          consumes "application/json"
           produces "application/json"
           parameter name: :id, in: :path, required: true,
                     description: "The ID of the user to assign the spam role.",
@@ -199,10 +201,25 @@ RSpec.describe "Api::V1::Docs::Users" do
                       minimum: 1
                     },
                     example: 1
+          parameter name: :body, in: :body, required: false,
+                    description: "Optional JSON payload containing a moderation note.",
+                    schema: {
+                      type: :object,
+                      properties: {
+                        note: {
+                          type: :string,
+                          description: "Optional moderation note recorded on the user's account when marking " \
+                                       "them as spam changes their role (not recorded on idempotent 204 " \
+                                       "responses when the user already has the spam role).",
+                          example: "Confirmed spam activity"
+                        }
+                      }
+                    }
 
           response "204", "Spam role assigned to the user successfully" do
             let(:"api-key") { api_secret.secret }
             let(:id) { banned_user.id }
+            let(:body) { { note: "Confirmed spam activity" } }
             add_examples
 
             run_test!
@@ -213,6 +230,7 @@ RSpec.describe "Api::V1::Docs::Users" do
             let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { banned_user.id }
+            let(:body) { {} }
             add_examples
 
             run_test!
@@ -221,6 +239,41 @@ RSpec.describe "Api::V1::Docs::Users" do
           response "404", "Unknown User ID" do
             let(:"api-key") { api_secret.secret }
             let(:id) { 10_000 }
+            let(:body) { {} }
+            add_examples
+
+            run_test!
+          end
+
+          response "422", "Target user is protected for restricted UserModeration grants" do
+            let(:restricted_bot) do
+              bot = create(:user)
+              bot.add_role(:single_resource_admin, UserModeration)
+              SubPermissions.update_grant(
+                user: bot,
+                resource_type: "UserModeration",
+                sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
+              )
+              bot
+            end
+            let(:restricted_api_secret) { create(:api_secret, user: restricted_bot) }
+            let(:"api-key") { restricted_api_secret.secret }
+            let(:id) { create(:user, :admin).id }
+            let(:body) { {} }
+            add_examples
+
+            run_test!
+          end
+
+          response "429", "Rate limit exceeded" do
+            let(:"api-key") { api_secret.secret }
+            let(:id) do
+              allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+              allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
+              banned_user.id
+            end
+            let(:body) { {} }
+
             add_examples
 
             run_test!

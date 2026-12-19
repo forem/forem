@@ -1,6 +1,42 @@
 ---
 pt:
   views:
+    embed_editor:
+      heading: "Editor de páginas incorporadas"
+      open: "Abrir editor"
+      untitled: "Página sem título"
+      view: "Layout do editor"
+      code: "Código"
+      split: "Dividir"
+      copy: "Copiar tag"
+      copied: "Copiado!"
+      copy_failed: "Selecione e copie a tag na barra lateral."
+      save: "Salvar"
+      unsaved: "Não salvo"
+      saving: "Salvando…"
+      saved: "Salvo"
+      save_failed: "Não foi possível salvar esta página. Suas alterações continuam no editor."
+      pages: "Páginas"
+      new_page: "Nova"
+      filter: "Filtrar páginas"
+      no_matches: "Nenhuma página encontrada"
+      details: "Detalhes da página"
+      optional: "Opcional"
+      blank: "Começar em branco"
+      find: "Buscar no código"
+      previous: "Resultado anterior"
+      next: "Próximo resultado"
+      close: "Fechar busca"
+      keyboard: "Esc e Tab para sair do editor"
+      cursor: "Lin. %{line}, Col. %{column}"
+      live: "Ao vivo"
+      width: "Largura da prévia"
+      fit: "Ajustar"
+      sandbox: "Isolado"
+      updating: "Atualizando…"
+      stale: "Desatualizado"
+      palette: "Paleta de cores"
+      shuffle: "Nova paleta"
     editor:
       meta:
         title: Editar Post
@@ -20,10 +56,91 @@ pt:
       modes: Visualizar modos de post
       new_title: Novo título de post aqui...
       preview: Visualizar
+      composer:
+        personal: Pessoal
+        reload: Recarregar o editor
+        add_image: Adicionar capa
+        change_cover: Alterar capa
+        generate: Gerar imagem
+        remove: Remover
+        reference: Referência rápida
+        liquid: Incorporações e Liquid
+        guide: Guia do editor
+        assistant: Assistente
+        upload: Enviar imagem
+        save_draft: Salvar rascunho
+        draft: Rascunho
+        revert: Desfazer alterações
+        revert_short: Desfazer
+        options: Opções avançadas
+        options_label: Opções avançadas do post
+        disclosure: Uso de IA
+        ai_options: Opções de declaração de uso de IA
+        scheduled: Agendado
+        canonical: URL canônica
+        title_tips:
+          heading: Como escolher um título
+          points:
+            - Conte o que o leitor vai aprender ou qual problema você resolveu.
+            - Inclua o nome da ferramenta ou da técnica que ele pode procurar.
+        tag_tips:
+          heading: Como escolher as tags
+          points:
+            - Adicione até quatro tags, separadas por vírgulas.
+            - Prefira tags existentes relacionadas ao assunto e confira as regras de publicação de cada uma.
+        publishing_tips:
+          heading: Antes de publicar
+          points:
+            - Confira os links, as imagens e os exemplos de código na prévia.
+            - Adicione uma imagem de capa para o feed e as redes sociais.
+            - Convide os leitores a fazer perguntas ou compartilhar suas experiências.
+        basic:
+          heading: Editor Markdown básico
+          description: Defina o título, as tags e o status de publicação no
+          settings: Trocar de editor nas configurações
+        formatting:
+          heading: Como formatar seu post
+          syntax: Sintaxe comum do Markdown
+          drag: Cole ou arraste imagens para o corpo da publicação.
+          embeds: Incorporações disponíveis
+          sessions: Enviar uma sessão de agente de programação
+          slices: Inclua a sessão inteira ou um trecho nomeado.
+      guide:
+        writing: Dicas de escrita
+        full: Ler o guia completo do editor
+        frontmatter:
+          heading: Cabeçalho YAML
+          points:
+            - Coloque o título e as tags entre as duas linhas de três traços no início do texto.
+            - "Use published: false para manter a publicação como rascunho."
+        structure:
+          heading: Títulos e acessibilidade
+          points:
+            - "O título do artigo é o título principal. Comece as seções com ## e as subseções com ###."
+            - Descreva o destino de cada link para que ele faça sentido fora de contexto.
+        images:
+          heading: Imagens e texto alternativo
+          points:
+            - Cole ou arraste uma imagem para o artigo. Substitua o texto entre colchetes por uma descrição.
+            - Para um gráfico, inclua a principal conclusão no texto do artigo.
+        troubleshooting:
+          heading: Ajustes de formatação
+          points:
+            - Se a lista recomeçar após uma imagem, recue a imagem para alinhá-la ao texto do item da lista.
+            - Se o artigo virar um bloco de código, confira se você fechou o bloco com uma linha de três crases.
       ai_helper:
-        sidecar_title: "Assistente do %{community_name}"
-        title: "Assistente do %{community_name}"
-        greeting: "Olá! Sou seu assistente de escrita. Conheço as diretrizes do editor do %{community_name}. Precisa de ajuda com markdown, incorporações, formatação ou conselhos sobre as diretrizes e expectativas da comunidade?"
+        title: Como posso ajudar?
+        greeting: Tire dúvidas sobre seu rascunho, Markdown, incorporações ou as diretrizes de escrita de %{community_name}.
+        prompts:
+          - Como posso melhorar meu título?
+          - Confira meu Markdown e minhas incorporações
+          - O que devo conferir antes de publicar?
+        placeholder: Pergunte sobre seu rascunho…
+        send: Enviar mensagem
+        context: Cada mensagem compartilha seu rascunho com a IA.
+        loading: Aguardando resposta
+        error: Nenhuma resposta recebida. Tente enviar sua mensagem novamente.
+        limit: Muitas mensagens. Aguarde um momento e tente novamente.
       video:
         progress:
           heading: "⏳ Transcodificação de Vídeo em Andamento ⏳"

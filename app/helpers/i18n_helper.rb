@@ -1,4 +1,8 @@
 module I18nHelper
+  DATA_TRANSLATIONS_CACHE = Concurrent::Map.new
+  MAX_DATA_TRANSLATIONS_CACHE_SIZE = 64
+  private_constant :DATA_TRANSLATIONS_CACHE, :MAX_DATA_TRANSLATIONS_CACHE_SIZE
+
   # Builds i18n translations hash with conditional loading based on controller/action
   #
   # This method ensures that only the necessary i18n translations are loaded
@@ -8,7 +12,7 @@ module I18nHelper
   #
   # @example
   #   # In a view template:
-  #   <div id="i18n-translations" data-translations="<%= i18n_translations_for_javascript.to_json %>"></div>
+  #   <div id="i18n-translations" data-translations="<%= i18n_translations_data_attribute %>"></div>
   def i18n_translations_for_javascript
     translations = {
       I18n.locale.to_sym => {
@@ -20,6 +24,27 @@ module I18nHelper
     add_conditional_translations(translations)
 
     translations
+  end
+
+  # Returns the pre-serialized and HTML-escaped JSON string for `data-translations`,
+  # cached per locale, page context, and underlying translation dictionary identity.
+  #
+  # @return [ActiveSupport::SafeBuffer]
+  def i18n_translations_data_attribute
+    locale = I18n.locale.to_sym
+    is_home_feed = home_feed_page?
+    core = I18n::JS.translations[locale][:core]
+    no_results = is_home_feed ? I18n.t("views.stories.feed.no_results") : nil
+    escape_json = ActiveSupport::JSON::Encoding.escape_html_entities_in_json
+
+    cache_key = [locale, is_home_feed, core.object_id, no_results, escape_json]
+    cached = DATA_TRANSLATIONS_CACHE[cache_key]
+    return cached if cached
+
+    DATA_TRANSLATIONS_CACHE.clear if DATA_TRANSLATIONS_CACHE.size >= MAX_DATA_TRANSLATIONS_CACHE_SIZE
+    DATA_TRANSLATIONS_CACHE.fetch_or_store(cache_key) do
+      ERB::Util.html_escape(i18n_translations_for_javascript.to_json).freeze
+    end
   end
 
   private

@@ -2,6 +2,7 @@
 pt:
   views:
     articles:
+      outline: Neste artigo
       meta:
         description: Um artigo da comunidade
       ai_disclosure:

@@ -1,0 +1,68 @@
+// Shared by the public events pages and the admin event manager.
+@mixin event-ui {
+  --event-radius: 14px;
+  --event-shadow: 0 1px 3px rgba(var(--black), 0.035);
+  --event-muted: color-mix(in srgb, var(--base-10) 50%, var(--card-bg));
+  --event-selected: color-mix(in srgb, var(--accent-brand) 9%, var(--card-bg));
+  --event-link: color-mix(in srgb, var(--accent-brand) 65%, var(--base-90));
+  --event-red: color-mix(in srgb, #e12f4d 73%, var(--base-100));
+  --event-pad: var(--su-4);
+  color: var(--card-color);
+  overflow-wrap: anywhere;
+
+  @media (min-width: $breakpoint-l) { --event-pad: var(--su-5); }
+
+  :is(button, a, summary, select, input, textarea):focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
+
+  .crayons-icon { flex-shrink: 0; }
+  :is(.crayons-btn, .c-btn, .crayons-textfield, .crayons-select) { border-radius: 9px; }
+  :is(.crayons-btn, .c-btn) { white-space: normal; max-width: 100%; }
+  :is(.crayons-select, .crayons-textfield) { min-width: 0; text-overflow: ellipsis; }
+  .crayons-select { cursor: pointer; }
+}
+
+@mixin event-panel {
+  min-width: 0;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--event-radius);
+  box-shadow: var(--event-shadow);
+}
+
+@mixin event-title {
+  margin: 0;
+  color: var(--base-100);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+@mixin event-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 11px;
+  box-shadow: var(--event-shadow);
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    color: var(--base-70);
+    font-size: var(--fs-s);
+    font-weight: 550;
+
+    &:hover { background: var(--event-muted); color: var(--base-100); text-decoration: none; }
+    &[aria-current] { color: var(--event-link); background: var(--event-selected); font-weight: 650; }
+  }
+}

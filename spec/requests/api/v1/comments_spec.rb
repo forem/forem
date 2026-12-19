@@ -1,19 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Comments" do
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
-  let(:root_comment) { create(:comment, commentable: article, user: user) }
-  let(:child_comment) do
-    create(:comment, commentable: article, parent: root_comment, user: user)
+
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
   end
-  let(:grandchild_comment) do
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:root_comment, refind: true) { create(:comment, commentable: article, user: user) }
+  let_it_be(:child_comment, refind: true) { create(:comment, commentable: article, parent: root_comment, user: user) }
+  let_it_be(:grandchild_comment, refind: true) do
     create(:comment, commentable: article, parent: child_comment, user: user)
   end
-  let(:great_grandchild_comment) do
+  let_it_be(:great_grandchild_comment, refind: true) do
     create(:comment, commentable: article, parent: grandchild_comment, user: user)
   end
+  let_it_be(:podcast, refind: true) { create(:podcast) }
+  let_it_be(:podcast_episode, refind: true) { create(:podcast_episode, podcast: podcast) }
+  let_it_be(:podcast_comment, refind: true) { create(:comment, commentable: podcast_episode, user: user) }
 
   def build_comment_tree
     great_grandchild_comment
@@ -125,9 +131,7 @@ RSpec.describe "Api::V1::Comments" do
     end
 
     context "when getting by podcast episode id" do
-      let(:podcast) { create(:podcast) }
-      let(:podcast_episode) { create(:podcast_episode, podcast: podcast) }
-      let(:comment) { create(:comment, commentable: podcast_episode, user: user) }
+      let(:comment) { podcast_comment }
 
       it "not found if bad podcast episode id" do
         get api_comments_path(p_id: "asdfghjkl"), headers: headers
@@ -260,6 +264,50 @@ RSpec.describe "Api::V1::Comments" do
         expect(response.parsed_body).to eq(native_body)
         expect(response.headers["surrogate-key"].split.to_set).to eq(native_keys)
       end
+
+      it "uses an (id, ancestry) skeleton pluck so off-page processed_html rows are not fetched",
+         :aggregate_failures do
+        build_comment_tree
+        off_page_root = create(:comment, commentable: article, user: user)
+        off_page_reply = create(:comment, commentable: article, parent: off_page_root, user: user)
+
+        comment_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+          next unless payload[:sql].include?('FROM "comments"')
+
+          id_binds = payload[:binds].filter_map { |bind| bind.value if bind.name == "id" }
+          comment_queries << { sql: payload[:sql], id_binds: id_binds }
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get api_comments_path(a_id: article.id, page: 1, per_page: 1), headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.size).to eq(1)
+        expect(response.parsed_body.first["id_code"]).to eq(root_comment.id_code_generated)
+
+        expect(comment_queries.size).to eq(2)
+        skeleton_query, hydration_query = comment_queries
+        expect(skeleton_query[:sql]).not_to include("processed_html")
+        expect(hydration_query[:sql]).to include("processed_html")
+        expect(hydration_query[:sql]).to include('"comments"."id" IN')
+        expect(hydration_query[:id_binds]).to contain_exactly(
+          root_comment.id, child_comment.id, grandchild_comment.id, great_grandchild_comment.id
+        )
+        expect(hydration_query[:id_binds]).not_to include(off_page_root.id, off_page_reply.id)
+
+        comment_queries.clear
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get api_comments_path(a_id: article.id, page: 99, per_page: 1), headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq([])
+        expect(comment_queries.size).to eq(1)
+        expect(comment_queries.first[:sql]).not_to include("processed_html")
+      end
     end
   end
 
@@ -289,23 +337,17 @@ RSpec.describe "Api::V1::Comments" do
     end
 
     it "returns not found when the comment belongs to an unreachable podcast episode" do
-      podcast = create(:podcast)
-      episode = create(:podcast_episode, podcast: podcast)
-      comment = create(:comment, commentable: episode, user: user)
-      episode.update!(reachable: false)
+      podcast_episode.update!(reachable: false)
 
-      get api_comment_path(comment.id_code_generated), headers: headers
+      get api_comment_path(podcast_comment.id_code_generated), headers: headers
 
       expect(response).to have_http_status(:not_found)
     end
 
     it "returns not found when the comment belongs to an unpublished podcast" do
-      podcast = create(:podcast)
-      episode = create(:podcast_episode, podcast: podcast)
-      comment = create(:comment, commentable: episode, user: user)
       podcast.update!(published: false)
 
-      get api_comment_path(comment.id_code_generated), headers: headers
+      get api_comment_path(podcast_comment.id_code_generated), headers: headers
 
       expect(response).to have_http_status(:not_found)
     end
@@ -348,15 +390,11 @@ RSpec.describe "Api::V1::Comments" do
     end
 
     it "includes podcast episode and podcast surrogate keys for a podcast comment", :aggregate_failures do
-      podcast = create(:podcast)
-      episode = create(:podcast_episode, podcast: podcast)
-      comment = create(:comment, commentable: episode, user: user)
-
-      get api_comment_path(comment.id_code_generated), headers: headers
+      get api_comment_path(podcast_comment.id_code_generated), headers: headers
 
       expect(response).to have_http_status(:ok)
       expect(response.headers["surrogate-key"].split).to include(
-        episode.record_key, "podcasts/#{podcast.slug}", "comments", comment.record_key
+        podcast_episode.record_key, "podcasts/#{podcast.slug}", "comments", podcast_comment.record_key
       )
     end
 

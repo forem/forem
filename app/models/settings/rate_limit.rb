@@ -28,14 +28,38 @@ module Settings
     setting :api_ai_image_generation_window_seconds,
             type: :integer, default: 86_400,
             validates: { numericality: { only_integer: true, greater_than: 0 } }
+    setting :api_badge_achievement_creation,
+            type: :integer, default: 1000,
+            validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :api_badge_achievement_creation_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     setting :api_image_upload, type: :integer, default: 10,
                                validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
     setting :api_image_upload_window_seconds,
             type: :integer, default: 3600,
             validates: { numericality: { only_integer: true, greater_than: 0 } }
+    setting :api_feedback_message_resolution,
+            type: :integer, default: 2000,
+            validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :api_feedback_message_resolution_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
+    setting :api_flag_appeal_resolution,
+            type: :integer, default: 1000,
+            validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :api_flag_appeal_resolution_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     setting :api_spam_report_creation, type: :integer, default: 60,
                                        validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
     setting :api_spam_report_creation_window_seconds,
+            type: :integer, default: 3600,
+            validates: { numericality: CREATION_WINDOW_NUMERICALITY }
+    setting :api_user_spam_marking,
+            type: :integer, default: 500,
+            validates: { numericality: { only_integer: true, greater_than_or_equal_to: 0 } }
+    setting :api_user_spam_marking_window_seconds,
             type: :integer, default: 3600,
             validates: { numericality: CREATION_WINDOW_NUMERICALITY }
     setting :article_update, type: :integer, default: 30

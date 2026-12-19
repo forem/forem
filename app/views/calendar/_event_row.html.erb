@@ -1,30 +1,37 @@
-<%
-  attending = @user_signup_event_ids.include?(event.id)
-  parent_events = defined?(@parent_events_by_child_id) ? Array(@parent_events_by_child_id&.[](event.id)) : []
-%>
-<div class="crayons-card calendar__event-card mb-4 flex justify-between items-center">
+<% host = event.organization || event.user %>
+<article class="calendar__event-card">
   <span class="calendar__accent <%= event_type_accent_class(event) %>" aria-hidden="true"></span>
-  <div class="calendar__event-body p-4">
-    <div class="flex items-center flex-wrap gap-2 mb-1">
-      <span class="fs-s fw-bold color-base-50"><%= event.type_of.to_s.titleize %></span>
-      <span class="fs-s color-base-40"><%= event_datetime_range(event) %></span>
-      <% parent_events.each do |parent| %>
-        <a href="<%= event_link_target(parent) %>" class="event-card-parent-chip">
-          <%= t("views.events.hierarchy.part_of_inline", title: parent.title) %>
-        </a>
+  <div class="event-card__body">
+    <div class="event-card__when">
+      <span class="event-type event-type--<%= event.type_of %>"><%= sidebar_event_type_label(event) %></span>
+      <time data-localized="true" datetime="<%= event.start_time.iso8601 %>">
+        <% if event.start_time.to_date == event.end_time.to_date %>
+          <%= event_time_slot_label(event, time_zone: Time.zone) %>
+        <% else %>
+          <%= event_datetime_range(event) %> <%= event.end_time.strftime("%Z") %>
+        <% end %>
+      </time>
+      <% if @user_signup_event_ids.include?(event.id) %>
+        <span class="calendar__attending">
+          <%= crayons_icon_tag("checkmark", width: 15, height: 15, aria_hidden: true) %>
+          <%= t("views.calendar.event.attending") %>
+        </span>
       <% end %>
     </div>
-    <h4 class="crayons-subtitle-3 mb-1"><%= event.title %></h4>
-    <% if event.organization.present? %>
-      <p class="fs-s color-base-60"><%= event.organization.name %></p>
-    <% elsif event.user.present? %>
-      <p class="fs-s color-base-60"><%= event.user.name %></p>
-    <% end %>
+    <h4 class="event-card-title">
+      <%= link_to event_link_target(event), class: "calendar__event-link" do %>
+        <span class="screen-reader-only"><%= t("views.calendar.event.view") %></span>
+        <%= event.title %>
+      <% end %>
+    </h4>
+    <div class="event-card__meta">
+      <% if host %>
+        <span><%= crayons_icon_tag("user-line", width: 15, height: 15, aria_hidden: true) %><%= host.name %></span>
+      <% end %>
+      <% @parent_events_by_child_id[event.id].each do |parent| %>
+        <%= link_to t("views.events.hierarchy.part_of_inline", title: parent.title), event_link_target(parent), class: "event-card__parent" %>
+      <% end %>
+    </div>
   </div>
-  <div class="calendar__event-actions flex flex-col items-end gap-2 p-4">
-    <% if attending %>
-      <span class="c-indicator c-indicator--success fw-bold"><%= t("views.calendar.event.attending") %></span>
-    <% end %>
-    <%= link_to t("views.calendar.event.view"), event_link_target(event), class: "crayons-btn crayons-btn--outlined whitespace-nowrap" %>
-  </div>
-</div>
+  <%= crayons_icon_tag("chevron-right", width: 21, height: 21, aria_hidden: true) %>
+</article>

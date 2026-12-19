@@ -57,8 +57,6 @@ RSpec.describe "Public Markdown renditions" do
     article = create(:article, with_main_image: false)
     get article.path
     expect_alternate("#{article.path}.md")
-    article_data = Nokogiri::HTML(response.body).at_xpath('//main/following::script[@type="application/ld+json"]')
-    expect(JSON.parse(article_data.text)["headline"]).to eq(article.title)
 
     get "#{article.path}.md"
     expect(response.media_type).to eq("text/markdown")
@@ -113,7 +111,7 @@ RSpec.describe "Public Markdown renditions" do
     event = create(:event, published: true, description: "Bring a project to the community demo night.")
     get "/events"
     main = Nokogiri::HTML(response.body).at_css("main")
-    expect(main.at_css("h1").text).to eq(I18n.t("views.events.meta.title"))
+    expect(main.at_css("h1").text.squish).to eq(I18n.t("views.events.gathering.events"))
     expect(main.text).to include(event.description)
 
     get "/events.md"
@@ -148,6 +146,60 @@ RSpec.describe "Public Markdown renditions" do
     get "http://blog.example.org/index.md"
     expect(response.body).to include("# #{org.name}")
     expect(response.headers["Link"]).to include("http://blog.example.org/>")
+  end
+
+  it "sends main-site Markdown requests on an organization custom domain back to the main site", :aggregate_failures do
+    create(:organization, custom_domain: "blog.example.org").then do |org|
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
+    end
+    tag = create(:tag)
+
+    ["/t/#{tag.name}/latest", "/t/#{tag.name}/top/week"].each do |path|
+      get "http://blog.example.org#{path}.md"
+      expect(response).to redirect_to("http://#{Settings::General.app_domain}#{path}.md")
+
+      get "http://blog.example.org#{path}", headers: { "Accept" => "text/markdown" }
+      expect(response).to redirect_to("http://#{Settings::General.app_domain}#{path}")
+    end
+  end
+
+  it "converts HTML-only pages for live agents, previews and fetchers at Markdown URLs", :aggregate_failures do
+    Settings::General.public_markdown_enabled = false
+    Settings::General.agent_pages_enabled = true
+    Settings::General.agent_pages_enabled_user_agents = ["chatgpt-user"]
+    allow(AgentPages::Config).to receive(:fetcher_key).and_return("fetcher-secret")
+    org = create(:organization)
+    clients = {
+      "agent" => [{}, { "User-Agent" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)" }],
+      "preview" => [{ agent_view: "md" }, {}],
+      "fetcher" => [{}, { "X-Forem-Agent-Fetcher-Key" => "fetcher-secret" }]
+    }
+
+    clients.each do |mode, (params, headers)|
+      ["/events.md", "/#{org.slug}/members.md"].each do |path|
+        get path, params: params, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq("text/markdown")
+        expect(response.headers["X-Forem-Agent-Mode"]).to eq(mode)
+        expect(response.headers["Link"]).to include("#{path.delete_suffix('.md')}>")
+      end
+    end
+
+    get "/#{org.slug}/members", headers: {
+      "User-Agent" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)",
+      "Accept" => "text/markdown, application/json;q=0.5"
+    }
+    expect(response.media_type).to eq("text/markdown")
+  end
+
+  it "keeps the sign-in form out of Markdown discovery", :aggregate_failures do
+    get "/magic_links/new"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include('type="text/markdown"')
+    expect(response.headers["Link"].to_s).not_to include("text/markdown")
+
+    get "/magic_links/new.md"
+    expect(response).to have_http_status(:not_found)
   end
 
   it "does not advertise a rendition outside the configured path prefixes" do
@@ -203,6 +255,22 @@ RSpec.describe "Public Markdown renditions" do
 
     allow(Settings::General).to receive(:app_domain).and_return("community.example")
     get "http://community.example/robots.txt"
+    expect(response.body).not_to include("Content-Signal:")
+  end
+
+  it "never declares content signals for a private Forem or an organization custom domain", :aggregate_failures do
+    allow(ApplicationConfig).to receive(:[]).and_call_original
+    allow(ApplicationConfig).to receive(:[]).with("ROBOTS_CONTENT_SIGNAL_SEARCH").and_return("yes")
+    allow(ApplicationConfig).to receive(:[]).with("ROBOTS_CONTENT_SIGNAL_AI_INPUT").and_return("yes")
+    org = create(:organization, custom_domain: "blog.example.org")
+    FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
+
+    get "http://blog.example.org/robots.txt"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("Content-Signal:")
+
+    allow(Settings::UserExperience).to receive(:public).and_return(false)
+    get "/robots.txt"
     expect(response.body).not_to include("Content-Signal:")
   end
 end

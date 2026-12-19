@@ -1,11 +1,15 @@
 class OrganizationSettingsController < ApplicationController
   include ImageUploads
   include OrganizationAdminScoped
+  before_action :set_no_cache_header, only: %i[edit]
 
   before_action :check_org_verification_feature, only: [:request_verification]
 
+  MEMBERS_PER_PAGE = 20
+
   def edit
     load_membership_data
+    render partial: "member_list" if params[:mode] == "members" && request.xhr?
   end
 
   def request_verification
@@ -56,12 +60,16 @@ class OrganizationSettingsController < ApplicationController
       return
     end
 
+    attributes = organization_params
+    return head :bad_request unless attributes
+
     was_verified = @organization.verified?
-    if @organization.update(organization_params.merge(profile_updated_at: Time.current))
+    @organization.related_tag_names_limit = Organization::PRO_RELATED_TAG_NAMES_MAX
+    if @organization.update(attributes.merge(profile_updated_at: Time.current))
       @organization.users.touch_all(:organization_info_updated_at)
       notice = I18n.t("organizations_controller.updated")
       if was_verified && !@organization.verified?
-        notice += " " + I18n.t("views.organization_settings.verification.reset_on_domain_change")
+        notice += " #{I18n.t('views.organization_settings.verification.reset_on_domain_change')}"
       end
       flash[:settings_notice] = notice
       redirect_to organization_settings_path(@organization.slug)
@@ -74,11 +82,8 @@ class OrganizationSettingsController < ApplicationController
   private
 
   def load_membership_data
-    @org_organization_memberships = @organization.organization_memberships.includes(:user)
-    @organization_membership = OrganizationMembership.find_by(
-      user_id: current_user.id,
-      organization_id: @organization.id,
-    )
+    @memberships = @organization.organization_memberships.includes(:user)
+      .order(:id).page(page_number_param).per(MEMBERS_PER_PAGE)
   end
 
   def organization_params
@@ -87,10 +92,10 @@ class OrganizationSettingsController < ApplicationController
       :location, :company_size, :tech_stack, :email, :story,
       :bg_color_hex, :text_color_hex, :twitter_username, :github_username,
       :cta_button_text, :cta_button_url, :cta_body_markdown,
-      :cover_image, :remove_cover_image, :directory_intro,
+      :cover_image, :remove_cover_image, :directory_intro, :related_tag_names, :related_tag_names_shown,
       directory_categories: [],
       social_links: Organization::SOCIAL_LINK_PLATFORMS,
-      header_cta: [:text, :url, links: [:text, :url, :logo_url]],
+      header_cta: [:text, :url, { links: %i[text url logo_url] }]
     )
 
     unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization])
@@ -98,36 +103,62 @@ class OrganizationSettingsController < ApplicationController
       permitted.delete(:directory_categories)
       permitted.delete(:cover_image)
       permitted.delete(:remove_cover_image)
+      permitted.delete(:related_tag_names)
+      permitted.delete(:related_tag_names_shown)
     end
 
-    result = permitted.to_h
+    result = related_tag_params(permitted.to_h)
+    return unless result
+
     result.transform_values! do |value|
       value.instance_of?(String) ? ActionController::Base.helpers.strip_tags(value) : value
     end
 
     if result["social_links"].present?
-      result["social_links"] = result["social_links"].transform_values do |v|
-        ActionController::Base.helpers.strip_tags(v.to_s).strip
-      end.reject { |_, v| v.blank? }
+      result["social_links"] = clean_link_fields(result["social_links"]).compact_blank
     end
-
-    if result["header_cta"].present?
-      cta = result["header_cta"]
-      cta["text"] = ActionController::Base.helpers.strip_tags(cta["text"].to_s).strip if cta["text"]
-      cta["url"] = ActionController::Base.helpers.strip_tags(cta["url"].to_s).strip if cta["url"]
-
-      if cta["links"].present?
-        cta["links"] = cta["links"].select { |l| l["text"].present? && l["url"].present? }.map do |link|
-          link.transform_values { |v| ActionController::Base.helpers.strip_tags(v.to_s).strip }
-        end
-        cta.delete("links") if cta["links"].empty?
-      end
-
-      # Clear the CTA entirely if the text is blank
-      result["header_cta"] = cta["text"].present? ? cta : {}
-    end
-
+    result["header_cta"] = clean_header_cta(result["header_cta"]) if result["header_cta"].present?
     result
+  end
+
+  # The form also sends the tags it showed. When the field is untouched, the tags are left alone,
+  # so a profile save from a page opened before a site admin changed them doesn't undo that change.
+  def related_tag_params(result)
+    shown = result.delete("related_tag_names_shown")
+    return result unless result.key?("related_tag_names")
+
+    value = result["related_tag_names"]
+    names = value.nil? ? [] : Organization.parse_related_tag_names(value)
+    return unless names
+
+    previous = Organization.parse_related_tag_names(shown) unless shown.nil?
+    return if !shown.nil? && previous.nil?
+
+    if names == previous
+      result.delete("related_tag_names")
+    else
+      result["related_tag_names"] = names
+    end
+    result
+  end
+
+  def clean_link_fields(fields)
+    fields.transform_values { |value| ActionController::Base.helpers.strip_tags(value.to_s).strip }
+  end
+
+  def clean_header_cta(cta)
+    %w[text url].each do |key|
+      cta[key] = ActionController::Base.helpers.strip_tags(cta[key].to_s).strip if cta[key]
+    end
+    if cta["links"].present?
+      cta["links"] = cta["links"].filter_map do |link|
+        clean_link_fields(link) if link["text"].present? && link["url"].present?
+      end
+      cta.delete("links") if cta["links"].empty?
+    end
+
+    # Clear the CTA entirely if the text is blank.
+    cta["text"].present? ? cta : {}
   end
 
   def valid_image?

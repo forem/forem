@@ -5,6 +5,14 @@ fr:
       meta:
         title: Calendrier
       heading: Calendrier
+      schedule:
+        label: Sélection d’événements
+        browse: Explorer
+        mine: Mon agenda
+        empty: Sélectionnez « %{interest} » sur la page d’un événement ou rejoignez un défi pour l’ajouter à votre agenda.
+        empty_type: Votre agenda ne contient aucun événement de ce type.
+        show_all: Voir tout mon agenda
+      day_heading: "%A %-d %B"
       range:
         from: Du
         to: Au
@@ -20,7 +28,8 @@ fr:
         - Jeu
         - Ven
         - Sam
-      hint: Cliquez sur un jour de début, puis sur un jour de fin pour définir une plage.
+      hint: Sélectionnez un jour, faites glisser pour en choisir plusieurs ou saisissez une période.
+      full_month: Voir le mois entier
       legend:
         selected: Sélectionné
         today: Aujourd'hui

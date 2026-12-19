@@ -105,6 +105,52 @@ RSpec.describe VerificationMailer do
     end
   end
 
+  describe "Customer.io magic link delivery without an MLH identity" do
+    before do
+      allow(ForemInstance).to receive(:customerio_enabled?).and_return(true)
+      allow(Settings::General).to receive(:customerio_cdp_enabled).and_return(true)
+      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
+      FeatureFlag.enable(:dev_core_user_sync, FeatureFlag::Actor[user])
+      user.update_columns(sign_in_token: "valid_token", sign_in_token_sent_at: Time.current)
+    end
+
+    def magic_link(attempt:)
+      described_class.with(user_id: user.id, customerio_link_hold: attempt).magic_link.message
+    end
+
+    it "waits briefly for an MLH identity and then sends to the confirmed DEV address", :aggregate_failures do
+      expect do
+        expect(magic_link(attempt: 0).perform_deliveries).to be(false)
+      end.to have_enqueued_mail(described_class, :magic_link)
+
+      message = nil
+      expect do
+        message = magic_link(attempt: Deliverable::SECURITY_LINK_HOLD_ATTEMPTS)
+      end.not_to have_enqueued_mail(described_class, :magic_link)
+
+      expect(message.perform_deliveries).to be(true)
+      expect(message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
+      expect(message.delivery_method.settings).to include(
+        identifiers: { email: user.email },
+        tracked: false,
+        disable_message_retention: true,
+      )
+      expect(user.identities.where(provider: "mlh")).to be_empty
+    end
+
+    it "continues to hold mail to a new, unconfirmed account" do
+      user.update_columns(confirmed_at: nil)
+
+      expect(magic_link(attempt: Deliverable::SECURITY_LINK_HOLD_ATTEMPTS).perform_deliveries).to be(false)
+    end
+
+    it "does not use the fallback for a DEV-suspended account" do
+      user.add_role(:suspended)
+
+      expect(magic_link(attempt: Deliverable::SECURITY_LINK_HOLD_ATTEMPTS).perform_deliveries).to be(false)
+    end
+  end
+
   describe "#magic_link" do
     before do
       allow(Settings::SMTP).to receive(:provided_minimum_settings?).and_return(true)

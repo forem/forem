@@ -6,8 +6,18 @@ module Events
       )
     end
 
-    def self.serialize_single(event, include_drafts: false, at: Time.current)
-      new(include_drafts: include_drafts, at: at).serialize_single(event)
+    def self.serialize_single(
+      event,
+      include_drafts: false,
+      include_admin_details: false,
+      include_signups_count: false,
+      at: Time.current
+    )
+      new(include_drafts: include_drafts, at: at).serialize_single(
+        event,
+        include_admin_details: include_admin_details,
+        include_signups_count: include_signups_count,
+      )
     end
 
     def self.serialize_membership(membership, at: Time.current)
@@ -16,6 +26,64 @@ module Events
 
     def self.serialize_memberships_payload(event, include_drafts: false, at: Time.current)
       new(include_drafts: include_drafts, at: at).serialize_memberships_payload(event)
+    end
+
+    def self.serialize_signups_payload(event, signups, page:, per_page:)
+      {
+        event_id: event.id,
+        total_count: signups.total_count,
+        page: page,
+        per_page: per_page,
+        signups: signups.map do |signup|
+          user = signup.user
+          {
+            id: signup.id,
+            user_id: signup.user_id,
+            created_at: signup.created_at,
+            notified_1_day_before: signup.notified_1_day_before,
+            notified_1_hour_before: signup.notified_1_hour_before,
+            user: if user
+                    {
+                      id: user.id,
+                      name: user.name,
+                      username: user.username,
+                      profile_image: user.profile_image_url_for(length: 50)
+                    }
+                  end
+          }
+        end
+      }
+    end
+
+    def self.serialize_billboards(billboards)
+      billboards.map do |billboard|
+        {
+          id: billboard.id,
+          event_id: billboard.event_id,
+          name: billboard.name,
+          placement_area: billboard.placement_area,
+          approved: billboard.approved,
+          published: billboard.published,
+          render_mode: billboard.render_mode,
+          isolate_content: billboard.isolate_content,
+          template: billboard.template,
+          special_behavior: billboard.special_behavior,
+          processed_html: billboard.processed_html,
+          created_at: billboard.created_at,
+          updated_at: billboard.updated_at
+        }
+      end
+    end
+
+    def self.serialize_page(page)
+      suffix = page.slug.to_s.split("/").last
+      payload = page.as_json
+      payload["slug_suffix"] = suffix
+      payload["path"] = page.path
+      payload["is_showcase"] = page.event_showcase?
+      payload["is_embed"] = page.embed_html?
+      payload["embed_url"] = URL.url("/#{page.slug}") if page.embed_html?
+      payload
     end
 
     def initialize(include_drafts: false, at: Time.current)
@@ -43,6 +111,9 @@ module Events
         )
 
         payload = event.as_json
+        payload["start_time"] = event.start_time.utc.iso8601(6)
+        payload["end_time"] = event.end_time.utc.iso8601(6)
+        payload["updated_at"] = event.updated_at.utc.iso8601(6)
         payload["banner_image_url"] = event.banner_image_url
         payload["social_image_url"] = event.social_image_url
         payload["parent_event_ids"] = parent_memberships.map(&:parent_event_id)
@@ -56,8 +127,16 @@ module Events
       end
     end
 
-    def serialize_single(event)
-      serialize_collection([event], include_hierarchy: true).first
+    def serialize_single(event, include_admin_details: false, include_signups_count: false)
+      payload = serialize_collection([event], include_hierarchy: true).first
+      if include_admin_details
+        payload["body_markdown"] = event.body_markdown
+        payload["pages_count"] = event.pages.count
+        payload["billboards_count"] = event.billboards.count
+        payload["tagged_articles_count"] = event.articles.count
+        payload["signups_count"] = event.event_signups.count if include_signups_count
+      end
+      payload
     end
 
     def serialize_membership(membership)

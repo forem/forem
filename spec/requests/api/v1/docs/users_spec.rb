@@ -16,7 +16,7 @@ RSpec.describe "Api::V1::Docs::Users" do
       { "iss" => "https://issuer.example.test", "aud" => "https://community.example.test", "sub" => "core-1",
         "iat" => Time.current.to_i, "nbf" => Time.current.to_i, "exp" => 30.seconds.from_now.to_i,
         "jti" => SecureRandom.uuid, "https://issuer.example.test/claims/user_id" => user.id.to_s },
-      OpenSSL::PKey::RSA.generate(2048), "RS256", { kid: "k1", typ: "at+jwt" }
+      DelegatedAccessTestKeys.primary_key, "RS256", { kid: "k1", typ: "at+jwt" }
     )
   end
   let(:article) { create(:article, user: banned_user, published: true) }

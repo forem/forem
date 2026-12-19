@@ -58,6 +58,30 @@ RSpec.describe Articles::LabelCleanupWorker, type: :worker do
         expect(Articles::HandleSpamWorker).to have_received(:perform_async).with(middle_article.id).ordered
         expect(Articles::HandleSpamWorker).not_to have_received(:perform_async).with(newest_article.id)
       end
+
+      it "plucks only article IDs in a single query without hydrating full Article records", :aggregate_failures do
+        article1 = create_cleanup_article(published_at: 2.hours.ago)
+        article2 = create_cleanup_article(published_at: 1.hour.ago)
+
+        article_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          article_queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          perform_cleanup
+        end
+
+        expect(article_queries.size).to eq(1)
+        expect(article_queries.first).to include('SELECT "articles"."id"')
+        expect(article_queries.first).not_to include(
+          '"articles".*', "body_markdown", "body_html", "processed_html", "semantic_embedding"
+        )
+        expect(Articles::HandleSpamWorker).to have_received(:perform_async).with(article1.id).ordered
+        expect(Articles::HandleSpamWorker).to have_received(:perform_async).with(article2.id).ordered
+      end
     end
 
     context "when there are no eligible articles" do

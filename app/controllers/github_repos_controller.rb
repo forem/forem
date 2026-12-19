@@ -1,5 +1,6 @@
 class GithubReposController < ApplicationController
   before_action :authenticate_user!
+  before_action :set_no_cache_header
   after_action :verify_authorized
 
   def index

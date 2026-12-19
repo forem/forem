@@ -1,11 +1,14 @@
 import { h } from 'preact';
 import PropTypes from 'prop-types';
+import { Icon } from '@crayons/Icons';
+import PencilIcon from '@images/pencil.svg';
+import EyeIcon from '@images/eye.svg';
 
-export const Tabs = ({ onPreview, previewShowing }) => {
+export const Tabs = ({ onPreview, previewShowing, labels }) => {
   return (
     <nav
       className="crayons-article-form__tabs crayons-tabs ml-auto"
-      aria-label="View post modes"
+      aria-label={labels?.modes || 'View post modes'}
     >
       <ul className="crayons-tabs__list">
         <li>
@@ -20,7 +23,8 @@ export const Tabs = ({ onPreview, previewShowing }) => {
             type="button"
             aria-current={previewShowing ? null : 'page'}
           >
-            Edit
+            {labels && <Icon src={PencilIcon} aria-hidden="true" />}
+            {labels?.edit || 'Edit'}
           </button>
         </li>
         <li>
@@ -35,7 +39,8 @@ export const Tabs = ({ onPreview, previewShowing }) => {
             type="button"
             aria-current={previewShowing ? 'page' : null}
           >
-            Preview
+            {labels && <Icon src={EyeIcon} aria-hidden="true" />}
+            {labels?.preview || 'Preview'}
           </button>
         </li>
       </ul>
@@ -44,6 +49,7 @@ export const Tabs = ({ onPreview, previewShowing }) => {
 };
 
 Tabs.propTypes = {
+  labels: PropTypes.object,
   previewShowing: PropTypes.bool.isRequired,
   onPreview: PropTypes.func.isRequired,
 };

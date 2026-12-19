@@ -59,6 +59,46 @@ RSpec.describe "Api::V1::Analytics" do
     end
   end
 
+  describe "shared cache headers across GET /api/analytics/:endpoint" do
+    let(:v1_accept) { { "Accept" => "application/vnd.forem.api-v1+json" } }
+    let(:queries) do
+      {
+        "totals" => "", "historical" => "start=2019-03-29", "past_day" => "", "referrers" => "",
+        "top_contributors" => "", "follower_engagement" => "", "dashboard" => "start=2019-03-29&end=2019-04-01",
+        "heatmap" => "end=2019-04-01"
+      }
+    end
+
+    def expect_uncacheable(status, request_headers, endpoint, query)
+      get "/api/analytics/#{endpoint}?#{query}", headers: request_headers
+      expect(response).to have_http_status(status), "#{endpoint}?#{query} returned #{response.status}"
+      expect(response.headers["Cache-Control"]).to include("no-store"), "#{endpoint} Cache-Control"
+      expect(response.headers["Surrogate-Control"]).to eq("no-store"), "#{endpoint} Surrogate-Control"
+      expect(response.headers["Cache-Control"]).not_to include("public"), "#{endpoint} Cache-Control"
+    end
+
+    # Fastly ignores a bare `no-store` and its cache key does not include the api-key header, so an
+    # authenticated payload must be marked private and Surrogate-Control: no-store to stay out of the
+    # shared cache; otherwise an anonymous request for the same URL receives it.
+    it "marks authenticated and rejected responses as private and never edge-cacheable", :aggregate_failures do
+      queries.each do |endpoint, query|
+        expect_uncacheable(:ok, headers, endpoint, query)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect_uncacheable(:unauthorized, v1_accept, endpoint, query)
+        expect(response.parsed_body).to eq("error" => "unauthorized", "status" => 401)
+      end
+
+      sign_in api_secret.user
+      queries.each do |endpoint, query|
+        expect_uncacheable(:ok, v1_accept, endpoint, query)
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      end
+
+      expect_uncacheable(:unprocessable_entity, v1_accept, "dashboard", "start=2019/3/29")
+      expect_uncacheable(:unprocessable_entity, v1_accept, "heatmap", "end=not-a-date")
+    end
+  end
+
   describe "GET /api/analytics/historical" do
     it "fails with 422 when start is missing or has an incorrect format", :aggregate_failures do
       get "/api/analytics/historical", headers: headers
@@ -255,7 +295,8 @@ RSpec.describe "Api::V1::Analytics" do
       get "/api/analytics/heatmap", headers: v1_headers
 
       expect(response).to have_http_status(:ok)
-      expect(response.headers["Cache-Control"]).to eq("no-store")
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
       body = response.parsed_body
       expect(body.keys).to match_array(%w[start_date end_date days totals max])
       expect(body["days"].length).to eq(365)

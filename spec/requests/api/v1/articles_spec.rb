@@ -1,4 +1,5 @@
 require "rails_helper"
+require "requests/shared_examples/featured_api_article"
 
 RSpec.describe "Api::V1::Articles" do
   let(:default_user) { create(:user) }
@@ -43,7 +44,7 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "GET /api/articles" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"
@@ -536,6 +537,25 @@ RSpec.describe "Api::V1::Articles" do
         end
       end
 
+      it "uses video_thumbnail_url ahead of stored social_image for coverless video posts and matches Jbuilder",
+         :aggregate_failures do
+        video_thumb = "https://image.mux.com/abc123/thumbnail.webp"
+        video_article = create(:article, published: true, featured: true, with_main_image: false)
+        video_article.update_columns(
+          main_image: nil,
+          social_image: "https://example.com/old-card.png",
+          video_thumbnail_url: video_thumb,
+        )
+
+        get api_article_path(video_article.id), headers: headers
+        native_body = response.body
+        expect(response.parsed_body["social_image"]).to include(video_thumb)
+
+        allow(ForemNative).to receive(:available?).and_return(false)
+        get api_article_path(video_article.id), headers: headers
+        expect(response.body).to eq(native_body)
+      end
+
       it "skips FlareTag.tags_by_id when no article on the page has a configured flare tag", :aggregate_failures do
         stub_flare_tag
         allow(ENV).to receive(:[]).and_call_original
@@ -942,7 +962,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it { is_expected.to have_http_status(:unauthorized) }
-    end      
+    end
 
     context "when security comparision fails" do
       before { allow(ActiveSupport::SecurityUtils).to receive(:secure_compare).and_return(false) }
@@ -1114,7 +1134,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "creates an article belonging to a subforem" do
-        subforem = create(:subforem)
+        create(:subforem)
         second_subforem = create(:subforem, domain: "other-domain.com")
         post_article(
           title: Faker::Book.title,
@@ -1302,7 +1322,7 @@ RSpec.describe "Api::V1::Articles" do
     let(:article)       { create(:article, user: user, published: false, published_at: nil) }
     let(:path)          { api_article_path(article.id) }
     let(:organization) { create(:organization) }
-    let(:tomorrow)      { Date.tomorrow }
+    let(:tomorrow) { Date.tomorrow }
     let(:formatted_future_time) { "#{tomorrow.strftime('%Y-%m-%d')} 18:00 UTC" }
 
     describe "when unauthorized" do
@@ -1695,7 +1715,6 @@ RSpec.describe "Api::V1::Articles" do
           article.reload
         end.not_to change(article, :cached_label_list)
       end
-
     end
 
     describe "when authorized as super_admin" do
@@ -1733,8 +1752,6 @@ RSpec.describe "Api::V1::Articles" do
           article.reload
         end.to change(article, :body_markdown) && change(article, :cached_label_list)
       end
-
-
 
       it "does not update the labels if not included in the request" do
         article.update_column(:cached_label_list, %w[meta discussion])
@@ -1945,7 +1962,7 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "GET /api/articles/search" do
-    before { article }
+    include_context "with a featured API article"
 
     it "returns CORS headers" do
       origin = "http://example.com"
@@ -2155,7 +2172,11 @@ RSpec.describe "Api::V1::Articles" do
     end
 
     before do
-      allow_any_instance_of(Ai::Embedding).to receive(:call).and_return(query_embedding)
+      allow(Ai::Embedding).to receive(:new).and_wrap_original do |constructor, **options|
+        constructor.call(**options).tap do |embedding|
+          allow(embedding).to receive(:call).and_return(query_embedding)
+        end
+      end
     end
 
     it "requires api-key" do
@@ -2166,14 +2187,14 @@ RSpec.describe "Api::V1::Articles" do
     it "requires q parameter" do
       get "/api/articles/semantic_search", headers: auth_headers
       expect(response).to have_http_status(:bad_request)
-      expect(JSON.parse(response.body)["error"]).to eq("q parameter is required")
+      expect(response.parsed_body["error"]).to eq("q parameter is required")
     end
 
     it "returns semantically matching articles with distance and similarity metrics" do
       embedded_article
       get "/api/articles/semantic_search", params: { q: "testing query" }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
       expect(json.length).to eq(1)
       expect(json[0]["id"]).to eq(embedded_article.id)
       expect(json[0]).to have_key("distance")
@@ -2185,14 +2206,14 @@ RSpec.describe "Api::V1::Articles" do
       # Ensure it matches the index minimum score check if necessary
       keyword_article.update_column(:score, 100)
       keyword_article.update_column(:semantic_embedding, nil)
-      
+
       # The search query has "fable" which matches keyword_article
       get "/api/articles/semantic_search", params: { q: "fable" }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
-      
+      json = response.parsed_body
+
       # The keyword match should be present
-      matching_item = json.find { |item| item["id"] == keyword_article.id }
+      matching_item = json.detect { |item| item["id"] == keyword_article.id }
       expect(matching_item).to be_present
       expect(matching_item["distance"]).to be_nil
       expect(matching_item["similarity"]).to be_nil
@@ -2213,8 +2234,8 @@ RSpec.describe "Api::V1::Articles" do
       # both_match_article will be at the top of semantic search, and also present in keyword search.
       get "/api/articles/semantic_search", params: { q: "UniqueKeywordMatch" }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
-      
+      json = response.parsed_body
+
       # both_match_article should be ranked first (since it appears in both lists)
       expect(json.first["id"]).to eq(both_match_article.id)
     end
@@ -2229,7 +2250,7 @@ RSpec.describe "Api::V1::Articles" do
 
       get "/api/articles/semantic_search", params: { q: "RecencyMatch" }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
 
       # The newer article should be ranked before the older article
       newer_index = json.index { |item| item["id"] == newer_article.id }
@@ -2250,7 +2271,7 @@ RSpec.describe "Api::V1::Articles" do
 
       get "/api/articles/semantic_search", params: { q: "QualityMatch" }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
 
       # The higher score article should be ranked before the lower score article
       higher_index = json.index { |item| item["id"] == higher_score_article.id }
@@ -2264,7 +2285,7 @@ RSpec.describe "Api::V1::Articles" do
       embedded_article
       get "/api/articles/semantic_search", params: { q: "testing query", threshold: 0.001 }, headers: auth_headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
       expect(json).to eq([])
     end
 
@@ -2285,13 +2306,14 @@ RSpec.describe "Api::V1::Articles" do
         algolia_article = create(:article, title: "Algolia Match Title", published: true)
         algolia_article.update_columns(score: 100, semantic_embedding: Array.new(768, 0.1))
 
-        expect(Article).to receive(:raw_search)
+        allow(Article).to receive(:raw_search)
           .with("fable", hash_including(hitsPerPage: 250))
           .and_return({ "hits" => [{ "objectID" => algolia_article.id.to_s }] })
 
         get "/api/articles/semantic_search", params: { q: "fable" }, headers: auth_headers
+        expect(Article).to have_received(:raw_search).once
         expect(response).to be_successful
-        json = JSON.parse(response.body)
+        json = response.parsed_body
         expect(json.length).to eq(1)
         expect(json[0]["id"]).to eq(algolia_article.id)
       end
@@ -2301,15 +2323,13 @@ RSpec.describe "Api::V1::Articles" do
         low_score_article = create(:article, title: "Algolia Low Score", published: true)
         low_score_article.update_columns(score: -10)
 
-        expect(Article).to receive(:raw_search)
-          .and_return({ "hits" => [
-            { "objectID" => draft_article.id.to_s },
-            { "objectID" => low_score_article.id.to_s }
-          ] })
+        hits = [{ "objectID" => draft_article.id.to_s }, { "objectID" => low_score_article.id.to_s }]
+        allow(Article).to receive(:raw_search).and_return({ "hits" => hits })
 
         get "/api/articles/semantic_search", params: { q: "fable" }, headers: auth_headers
+        expect(Article).to have_received(:raw_search).once
         expect(response).to be_successful
-        json = JSON.parse(response.body)
+        json = response.parsed_body
         expect(json).to eq([])
       end
 
@@ -2358,7 +2378,8 @@ RSpec.describe "Api::V1::Articles" do
           )
           .and_return({ "hits" => [] })
 
-        get "/api/articles/semantic_search", params: { q: "What is the best Rust async runtime?" }, headers: auth_headers
+        get "/api/articles/semantic_search", params: { q: "What is the best Rust async runtime?" },
+                                             headers: auth_headers
         expect(response).to be_successful
         expect(Article).to have_received(:raw_search)
       end
@@ -2511,12 +2532,13 @@ RSpec.describe "Api::V1::Articles" do
         db_article = create(:article, title: "Database Match Fable", published: true)
         db_article.update_columns(score: 100, semantic_embedding: nil)
 
-        expect(Article).to receive(:raw_search).and_raise(StandardError.new("Algolia Error"))
+        allow(Article).to receive(:raw_search).and_raise(StandardError.new("Algolia Error"))
 
         get "/api/articles/semantic_search", params: { q: "fable" }, headers: auth_headers
+        expect(Article).to have_received(:raw_search).once
         expect(response).to be_successful
-        json = JSON.parse(response.body)
-        expect(json.find { |item| item["id"] == db_article.id }).to be_present
+        json = response.parsed_body
+        expect(json.detect { |item| item["id"] == db_article.id }).to be_present
       end
     end
 
@@ -2524,9 +2546,8 @@ RSpec.describe "Api::V1::Articles" do
       memory_store = ActiveSupport::Cache.lookup_store(:memory_store)
       allow(Rails).to receive(:cache).and_return(memory_store)
 
-      embedding_mock = instance_double(Ai::Embedding)
-      expect(Ai::Embedding).to receive(:new).once.and_return(embedding_mock)
-      expect(embedding_mock).to receive(:call).once.and_return(query_embedding)
+      embedding_mock = instance_double(Ai::Embedding, call: query_embedding)
+      allow(Ai::Embedding).to receive(:new).and_return(embedding_mock)
 
       # First request: should call the service
       get "/api/articles/semantic_search", params: { q: "cache query" }, headers: auth_headers
@@ -2535,6 +2556,8 @@ RSpec.describe "Api::V1::Articles" do
       # Second request: should read from cache and not call the service again
       get "/api/articles/semantic_search", params: { q: "cache query" }, headers: auth_headers
       expect(response).to be_successful
+      expect(Ai::Embedding).to have_received(:new).once
+      expect(embedding_mock).to have_received(:call).once
     end
 
     it "strips stop words and contractions from database keyword query" do
@@ -2542,18 +2565,20 @@ RSpec.describe "Api::V1::Articles" do
 
       embedding_mock = instance_double(Ai::Embedding)
       allow(Ai::Embedding).to receive(:new).and_return(embedding_mock)
-      expect(embedding_mock).to receive(:call)
+      allow(embedding_mock).to receive(:call)
         .with("what's the latest with anthropic fable", task_type: "RETRIEVAL_QUERY", output_dimensionality: 768)
         .and_return(query_embedding)
 
       keyword_article = create(:article, title: "An amazing latest news fable by anthropic", published: true)
       keyword_article.update_columns(score: 100, semantic_embedding: nil)
 
-      get "/api/articles/semantic_search", params: { q: "what's the latest with anthropic fable" }, headers: auth_headers
+      get "/api/articles/semantic_search", params: { q: "what's the latest with anthropic fable" },
+                                           headers: auth_headers
+      expect(embedding_mock).to have_received(:call).once
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
 
-      matching_item = json.find { |item| item["id"] == keyword_article.id }
+      matching_item = json.detect { |item| item["id"] == keyword_article.id }
       expect(matching_item).to be_present
     end
   end

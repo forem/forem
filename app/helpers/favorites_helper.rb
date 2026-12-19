@@ -13,8 +13,14 @@ module FavoritesHelper
     favoritable = favoritable.object if favoritable.try(:decorated?)
 
     favorited = favoritable.favorited_by_user_id.present?
-    label = favorited ? t("favorites.favorited") : t("favorites.favorite")
-    confirm_copy = favorite_confirm_copy(favoritable)
+    # A literal namespace hides individual keys from i18n-tasks. CommentsHelper covers all but these two.
+    # i18n-tasks-use t("favorites.confirm.title_article")
+    # i18n-tasks-use t("favorites.confirm.body_article")
+    namespace = "favorites"
+    translations = t(namespace, default: {})
+    copy = ->(*keys) { translations.dig(*keys) || t("favorites.#{keys.join('.')}") }
+    label = copy.call(favorited ? :favorited : :favorite)
+    comment = favoritable.is_a?(Comment)
 
     inner_content = case variant.to_sym
                     when :article
@@ -90,45 +96,30 @@ module FavoritesHelper
         favoritable_user_id: favoritable.user_id,
         favorited: favorited,
         favorited_by_user_id: favoritable.favorited_by_user_id,
-        label_favorite: t("favorites.favorite"),
-        label_favorited: t("favorites.favorited"),
-        label_favorited_by_you: t("favorites.favorited_by_you"),
-        confirm_title: confirm_copy[:title],
-        confirm_body: confirm_copy[:body],
-        confirm_submit: t("favorites.confirm.submit"),
-        confirm_cancel: t("favorites.confirm.cancel"),
-        modal_title: t("favorites.modal.title"),
-        modal_body: t("favorites.modal.body"),
-        modal_remaining_zero: t("favorites.modal.remaining_zero"),
-        modal_remaining_one: t("favorites.modal.remaining_one"),
-        modal_remaining_other: t("favorites.modal.remaining_other"),
-        modal_remaining_unlimited: t("favorites.modal.remaining_unlimited"),
-        modal_remaining_earned_zero: t("favorites.modal.remaining_earned_zero"),
-        modal_remaining_earned_one: t("favorites.modal.remaining_earned_one"),
-        modal_remaining_earned_other: t("favorites.modal.remaining_earned_other"),
-        modal_close: t("favorites.modal.close"),
-        modal_exhausted_title: t("favorites.modal_exhausted.title"),
-        modal_exhausted_body: t("favorites.modal_exhausted.body"),
-        modal_exhausted_body_earned: t("favorites.modal_exhausted.body_earned"),
-        modal_exhausted_close: t("favorites.modal_exhausted.close")
+        label_favorite: copy.call(:favorite),
+        label_favorited: copy.call(:favorited),
+        label_favorited_by_you: copy.call(:favorited_by_you),
+        confirm_title: copy.call(:confirm, comment ? :title_comment : :title_article),
+        confirm_body: copy.call(:confirm, comment ? :body_comment : :body_article),
+        confirm_submit: copy.call(:confirm, :submit),
+        confirm_cancel: copy.call(:confirm, :cancel),
+        modal_title: copy.call(:modal, :title),
+        modal_body: copy.call(:modal, :body),
+        modal_remaining_zero: copy.call(:modal, :remaining_zero),
+        modal_remaining_one: copy.call(:modal, :remaining_one),
+        modal_remaining_other: copy.call(:modal, :remaining_other),
+        modal_remaining_unlimited: copy.call(:modal, :remaining_unlimited),
+        modal_remaining_earned_zero: copy.call(:modal, :remaining_earned_zero),
+        modal_remaining_earned_one: copy.call(:modal, :remaining_earned_one),
+        modal_remaining_earned_other: copy.call(:modal, :remaining_earned_other),
+        modal_close: copy.call(:modal, :close),
+        modal_exhausted_title: copy.call(:modal_exhausted, :title),
+        modal_exhausted_body: copy.call(:modal_exhausted, :body),
+        modal_exhausted_body_earned: copy.call(:modal_exhausted, :body_earned),
+        modal_exhausted_close: copy.call(:modal_exhausted, :close)
       },
     ) do
       inner_content
-    end
-  end
-
-  private
-
-  # Wording for the dialog shown before a gem is given, so the user is told
-  # whether they're about to give it to a post or to a comment.
-  #
-  # @param favoritable [Article, Comment] the content the gem is given to
-  # @return [Hash{Symbol => String}] the translated +:title+ and +:body+ of the dialog
-  def favorite_confirm_copy(favoritable)
-    if favoritable.is_a?(Comment)
-      { title: t("favorites.confirm.title_comment"), body: t("favorites.confirm.body_comment") }
-    else
-      { title: t("favorites.confirm.title_article"), body: t("favorites.confirm.body_article") }
     end
   end
 end

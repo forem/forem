@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comment do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
+  # Group setup runs before the per-example subforem reset. Re-fetch both
+  # records after rollback so roles, counters and timestamps stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user) }
   let(:comment) { create(:comment, user: user, commentable: article) }
 
   # Comment model specs do not exercise user profiles/avatars or article tags/main images;
@@ -19,12 +25,6 @@ RSpec.describe Comment do
       options[:user] = user unless options.key?(:user) || options.key?(:user_id)
       options[:commentable] = article unless options.key?(:commentable) || options.key?(:commentable_id)
     end
-    super
-  end
-
-  def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if %i[user article comment].include?(name)
-
     super
   end
 
@@ -81,8 +81,6 @@ RSpec.describe Comment do
   end
 
   describe "validations" do
-    subject { comment }
-
     describe "builtin validations" do
       subject { described_class.new }
 
@@ -104,16 +102,18 @@ RSpec.describe Comment do
       it { is_expected.to validate_numericality_of(:public_reactions_count).is_greater_than_or_equal_to(0) }
     end
 
-    it do
-      skip "validate_uniqueness_of does not support array. Replace with custom validation"
+    it "rejects duplicate markdown only for the same author, ancestry and commentable", :aggregate_failures do
+      attributes = { user: user, commentable: article, body_markdown: comment.body_markdown }
+      duplicate = build(:comment, **attributes)
 
-      # rubocop:disable RSpec/NamedSubject
-      subject.commentable = article
-      subject.user = user
-      expect(subject).to(
-        validate_uniqueness_of(:body_markdown).scoped_to(:user_id, :ancestry, :commentable_id, :commentable_type),
-      )
-      # rubocop:enable RSpec/NamedSubject
+      expect(duplicate).not_to be_valid
+      expect(duplicate.errors).to be_of_kind(:body_markdown, :taken)
+      expect(build(:comment, **attributes, user: create(:user))).to be_valid
+      expect(build(:comment, **attributes, parent: comment)).to be_valid
+      expect(build(:comment, **attributes, commentable: create(:article, user: user))).to be_valid
+
+      episode = build_stubbed(:podcast_episode, id: article.id)
+      expect(build(:comment, **attributes, commentable: episode)).to be_valid
     end
 
     # rubocop:disable RSpec/NamedSubject

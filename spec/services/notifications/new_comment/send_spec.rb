@@ -1,32 +1,41 @@
 require "rails_helper"
 
 RSpec.describe Notifications::NewComment::Send, type: :service do
-  let(:user)                 { create(:user) }
-  let(:user2)                { create(:user) }
-  let(:user3)                { create(:user) }
-  let(:top_level_subscriber) { create(:user) }
-  let(:organization)         { create(:organization) }
-  let(:subforem)             { create(:subforem) }
-  let(:article)              { create(:article, :with_notification_subscription, user_id: user.id, subforem_id: subforem.id) }
-  let(:comment)              { create(:comment, commentable: article, user: user2) }
-  let(:author_comment)       { create(:comment, commentable: article, user: user) }
-  let!(:child_comment)       { create(:comment, commentable: article, parent: comment, user: user3) }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let(:user2) { create(:user, :without_profile, profile_image: nil) }
+  let(:user3) { create(:user, :without_profile) }
+  let(:top_level_subscriber) { create(:user, :without_profile, profile_image: nil) }
+  let(:organization) { create(:organization) }
+  let(:subforem) { create(:subforem) }
+  let(:article) do
+    create(:article, :with_notification_subscription, user: user, subforem: subforem,
+                                                      with_tags: false, with_main_image: false)
+  end
+  let(:comment) { create(:comment, commentable: article, user: user2) }
+  let(:author_comment) { create(:comment, commentable: article, user: user) }
+  let!(:child_comment) { create(:comment, commentable: article, parent: comment, user: user3) }
 
-  it "creates users notifications" do
+  it "notifies the article and parent comment authors with the reply details", :aggregate_failures do
     expect do
       described_class.call(child_comment)
     end.to change(Notification, :count).by(2)
-  end
 
-  it "creates a correct user notification" do
-    described_class.call(child_comment)
+    notifications = child_comment.notifications.reload
+    expect(notifications.pluck(:user_id)).to contain_exactly(user.id, user2.id)
 
-    notification = child_comment.notifications.last
+    notifications.each do |notification|
+      expect(notification.action).to be_nil
+      expect(notification.subforem_id).to eq(subforem.id)
+      expect(notification.json_data["user"]).to include("id" => user3.id, "username" => user3.username)
 
-    expect(notification.action).to be_nil
-    expect(notification.subforem_id).to eq(subforem.id)
-    expect(notification.json_data["user"]["id"]).to eq(child_comment.user.id)
-    expect(notification.json_data["user"]["username"]).to eq(child_comment.user.username)
+      reply = notification.json_data["comment"]
+      expect(reply["id"]).to eq(child_comment.id)
+      expect(Time.zone.parse(reply["created_at"]).to_i).to eq(child_comment.created_at.to_i)
+      expect(Time.zone.parse(reply["updated_at"]).to_i).to eq(child_comment.updated_at.to_i)
+      expect(reply["ancestors"]).to contain_exactly(include("id" => comment.id))
+      expect(reply["commentable"]).to include("id" => article.id)
+      expect(reply["processed_html"]).to be_present.and eq(child_comment.processed_html)
+    end
   end
 
   it "does not send if comment has negative score already" do
@@ -34,27 +43,6 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
     child_comment.update_column(:score, -1)
     described_class.call(child_comment)
     expect(Notification.all.size).to eq prior_notification_size
-  end
-
-  it "creates the correct comment data for the notification" do
-    described_class.call(child_comment)
-
-    notification = child_comment.notifications.last
-    json_data = notification.json_data
-
-    expect(json_data["comment"]["id"]).to eq(child_comment.id)
-    expect(Time.zone.parse(json_data["comment"]["created_at"]).to_i).to eq(child_comment.created_at.to_i)
-    expect(Time.zone.parse(json_data["comment"]["updated_at"]).to_i).to eq(child_comment.updated_at.to_i)
-    expect(json_data["comment"]["ancestors"]).to be_present
-    expect(json_data["comment"]["commentable"]).to be_present
-    expect(json_data["comment"]["processed_html"]).to be_present
-  end
-
-  it "creates notifications for the article author and the parent comment author" do
-    described_class.call(child_comment)
-    child_comment.reload
-    notified_user_ids = Notification.where(notifiable_type: "Comment", notifiable_id: child_comment.id).pluck(:user_id)
-    expect(notified_user_ids.sort).to eq([user.id, user2.id].sort)
   end
 
   it "creates notifications for all subscribed users" do
@@ -108,7 +96,7 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
 
     described_class.call(comment)
     expect(PushNotifications::Send).to have_received(:call).with hash_including(
-      user_ids: [author_comment.user_id],
+      user_ids: [article.user_id],
     )
   end
 
@@ -146,7 +134,7 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
   end
 
   it "only notifies recipients who can still view the target content", :aggregate_failures do
-    org_admin = create(:user)
+    org_admin = create(:user, :without_profile, profile_image: nil)
     create(:organization_membership, user: org_admin, organization: organization, type_of_user: "admin")
     create(:notification_subscription, user: org_admin, notifiable: article)
     create(:notification_subscription, user: user3, notifiable: article)
@@ -166,7 +154,7 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
   end
 
   it "restricts notifications to admins when the article author is marked as spam", :aggregate_failures do
-    admin = create(:user, :admin)
+    admin = create(:user, :admin, :without_profile, profile_image: nil)
     create(:notification_subscription, user: admin, notifiable: article)
     create(:notification_subscription, user: user3, notifiable: article)
     user.add_role(:spam)
@@ -181,7 +169,7 @@ RSpec.describe Notifications::NewComment::Send, type: :service do
   end
 
   it "suppresses non-admin notifications when the comment is hidden", :aggregate_failures do
-    admin = create(:user, :admin)
+    admin = create(:user, :admin, :without_profile, profile_image: nil)
     create(:notification_subscription, user: admin, notifiable: article)
     create(:notification_subscription, user: user3, notifiable: article)
     comment.update_column(:hidden_by_commentable_user, true)

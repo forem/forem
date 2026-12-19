@@ -92,6 +92,12 @@ en:
       deleted: Email has been deleted!
       updated: Email has been updated!
       wrong: Something went wrong with deleting the Email.
+    events_controller:
+      created: Event created successfully.
+      updated: Event updated successfully.
+      destroyed: Event destroyed successfully.
+      broadcast_ended: Broadcast manually ended. Billboards are being deactivated locally.
+      broadcast_end_failed: Failed to end broadcast.
     user_queries_controller:
       created: User query was successfully created.
       updated: User query was successfully updated.
@@ -158,6 +164,8 @@ en:
       credit_updated: Successfully updated credits
       deletion_scheduled: 'Organization, "%{organization_name}", deletion is scheduled.'
       error: 'Your organization, %{organization_name}, could not be deleted: %{error}.'
+      related_cards_invalid: "Related card settings were not changed: the request had an unexpected value."
+      related_cards_updated: "Related card settings updated."
       fully_trusted_enabled: Fully trusted status has been enabled for this organization.
       fully_trusted_disabled: Fully trusted status has been disabled for this organization.
       baseline_score_updated: Baseline score updated!
@@ -255,6 +263,7 @@ en:
       rejected: Appeal rejected.
       invalid_action: Invalid resolution action.
       already_resolved: This appeal has already been resolved.
+      restricted_refused: This appeal cannot be resolved with your current permissions.
     users_controller:
       exported: Data exported to the %{receiver}. The job will complete momentarily.
       email_fail: Email failed to send!

@@ -507,6 +507,23 @@ RSpec.describe "StoriesShow" do
         expect(response.headers["Surrogate-Control"]).to be_nil
         expect(response.headers["Cache-Control"]).to include("private")
       end
+
+      it "scopes darkened custom-domain search icon color to light theme and preserves dark theme color" do
+        custom_org.update!(bg_color_hex: "#d7ff64", text_color_hex: "#111111")
+        published_article = create(:article, user: user, organization: custom_org, published: true)
+
+        get "/#{published_article.slug}",
+            headers: { "Host" => "custom.example.com" },
+            env: { "forem.custom_domain_org" => custom_org }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to match(
+          /body:not\(\.dark-theme\)\s+#topbar\s+\.crayons-header--search\s+\.c-btn\s*\{\s*color:\s*#61732d/i,
+        )
+        expect(response.body).to match(
+          /body\.dark-theme\s+#topbar\s+\.crayons-header--search\s+\.c-btn\s*\{\s*color:\s*#d7ff64/i,
+        )
+      end
     end
   end
 
@@ -659,6 +676,46 @@ RSpec.describe "StoriesShow" do
       org_colors = org.decorate.enriched_colors
       expected_org = Color::CompareHex.new([org_colors[:bg], org_colors[:text]]).brightness(0.88)
       expect(response.body).to include("border-top-color: #{expected_org};")
+    end
+  end
+
+  describe "CSRF tokens on edge-cached signed-in pages" do
+    around do |example|
+      original = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = true
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = original
+    end
+
+    before do
+      sign_in user
+      cookies["remember_user_token"] = "remember-token"
+    end
+
+    # The comment form ships a static "NOTHING" placeholder that client code replaces at runtime.
+    def embedded_authenticity_tokens
+      response.body.scan(/name="authenticity_token" value="([^"]*)"/).flatten - ["NOTHING"]
+    end
+
+    it "does not embed a per-session authenticity_token in a cached article page", :aggregate_failures do
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+      expect(response.body).to include('id="hide-comments-modal__form"')
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
+    end
+
+    it "does not embed a per-session authenticity_token in a cached profile page", :aggregate_failures do
+      get user.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
     end
   end
 

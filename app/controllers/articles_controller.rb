@@ -1,6 +1,8 @@
 class ArticlesController < ApplicationController
   include ApplicationHelper
 
+  before_action :require_editor_document, only: %i[new edit]
+
   # NOTE: It seems quite odd to not authenticate the user for the :new action.
   before_action :authenticate_user!, except: %i[feed new short_link]
   before_action :set_article, only: %i[edit manage update destroy stats admin_unpublish admin_featured_toggle
@@ -120,12 +122,43 @@ class ArticlesController < ApplicationController
   def manage
     authorize @article
 
-    @article = @article.decorate
-    @discussion_lock = @article.discussion_lock
-    @user = @article.user
-    @organizations = @user&.member_organizations
-    # TODO: fix this for multi orgs
-    @org_members = @organization.users.pluck(:name, :id) if @organization
+    if policy(@article).manage_organization_notice?
+      @organization_notice = organization_notice_for(@article) || ArticleNotice.new(placement: "body")
+    end
+    load_manage_details
+  end
+
+  def save_organization_notice
+    saved = with_organization_notice_article do
+      @organization_notice = organization_notice_for(@article) ||
+        @article.article_notices.build(owner: @article.organization)
+      authorize @organization_notice, :manage_as_organization?
+      next false unless @organization_notice.update(params.expect(article_notice: %i[body_markdown placement]))
+
+      if @organization_notice.saved_changes?
+        log_organization_notice(@organization_notice.previously_new_record? ? :create : :update, @organization_notice)
+      end
+      true
+    end
+
+    if saved
+      redirect_to_organization_notice(:saved)
+    else
+      load_manage_details
+      render :manage, status: :unprocessable_entity
+    end
+  end
+
+  def remove_organization_notice
+    with_organization_notice_article do
+      notice = organization_notice_for(@article)
+      if notice
+        authorize notice, :destroy_as_organization?
+        notice.destroy!
+        log_organization_notice(:remove, notice)
+      end
+    end
+    redirect_to_organization_notice(:removed)
   end
 
   def preview
@@ -329,6 +362,70 @@ class ArticlesController < ApplicationController
 
   private
 
+  def with_organization_notice_article
+    organization = Organization.find_by!(slug: params[:username])
+    Article.transaction do
+      @article = organization.articles.lock.find_by!(slug: params[:slug])
+      authorize @article, :manage_organization_notice?
+      yield
+    end
+  end
+
+  def organization_notice_for(article)
+    article.article_notices.organization_owned.where(owner_id: article.organization_id).order(:id).first
+  end
+
+  def log_organization_notice(operation, notice)
+    Audit::Logger.log(
+      :moderator,
+      current_user,
+      { "action" => "#{operation}_organization_notice", "article_id" => @article.id,
+        "article_notice_id" => notice.id, "organization_id" => @article.organization_id },
+    )
+  end
+
+  def redirect_to_organization_notice(status)
+    redirect_to article_manage_path(username: @article.organization.slug, slug: @article.slug,
+                                    anchor: "section-organization-notice"),
+                status: :see_other, flash: { success: I18n.t("views.manager.organization_notice.#{status}") }
+  end
+
+  def load_manage_details
+    @article = @article.decorate
+    @discussion_lock = @article.discussion_lock
+    @user = @article.user
+    @organizations = @user&.member_organizations
+    # TODO: fix this for multi orgs
+    @org_members = @organization.users.pluck(:name, :id) if @organization
+  end
+
+  # Already-open pages may still run an older InstantClick bundle. It stores
+  # successful HTML responses in memory independently of HTTP cache headers.
+  # A 204 makes it navigate to the original URL on click, never on hover.
+  def require_editor_document
+    response.headers["Cache-Control"] = "private, no-store"
+    return unless internal_navigation?
+
+    # A bookmarked internal URL needs a real page too. Preserve query order
+    # and escaping because the complete URL identifies a local draft.
+    if editor_document_navigation?
+      query = request.query_string.split("&").reject { |part| CGI.unescape(part.partition("=").first) == "i" }
+      redirect_to [request.path, query.join("&").presence].compact.join("?")
+    else
+      head :no_content
+    end
+  end
+
+  def editor_document_navigation?
+    mode = request.headers["Sec-Fetch-Mode"]
+    return mode == "navigate" if mode.present?
+    return false if request.xhr? || request.headers["Sec-Fetch-Dest"] == "empty"
+
+    # Browsers without fetch metadata request HTML for a document. Forem's
+    # InstantClick uses the default XMLHttpRequest Accept header (*/*).
+    request.headers["Accept"].to_s.include?("text/html")
+  end
+
   def base_editor_assignments
     @user = current_user
     @version = @user.setting.editor_version if @user
@@ -430,21 +527,22 @@ class ArticlesController < ApplicationController
   def native_rss_channel_fields
     community = community_name
     custom_domain = request.env["forem.custom_domain_org"].present?
+    self_href = utf8_request_url(request.original_url)
 
     if @user
       title = "#{community}: #{@user.name}"
       user_handle = @user.instance_of?(User) ? "@#{@user.username}" : @user.slug
       description = "The latest articles on #{community} by #{@user.name} (#{user_handle})."
-      channel_link = custom_domain ? request.base_url : app_url(@user.path)
+      channel_link = custom_domain ? utf8_request_url(request.base_url) : app_url(@user.path)
       image_url = app_url(@user.profile_image_90)
-      [title, description, channel_link, true, image_url, title, channel_link, request.original_url, "en"]
+      [title, description, channel_link, true, image_url, title, channel_link, self_href, "en"]
     elsif @tag
       [
         "#{community}: #{@tag.name}",
         "The latest articles tagged '#{@tag.name}' on #{community}.",
         tag_url(@tag),
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     elsif @latest
@@ -453,7 +551,7 @@ class ArticlesController < ApplicationController
         "The most recent articles on #{community}.",
         "#{app_url}/latest",
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     else
@@ -462,7 +560,7 @@ class ArticlesController < ApplicationController
         "The most recent home feed on #{community}.",
         app_url,
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     end
@@ -470,7 +568,7 @@ class ArticlesController < ApplicationController
 
   def native_rss_items_flat(descriptions)
     custom_domain = request.env["forem.custom_domain_org"].present?
-    base_url = request.base_url if custom_domain
+    base_url = utf8_request_url(request.base_url) if custom_domain
     is_user = @user.instance_of?(User)
     user_name = @user.name if is_user
 
@@ -495,6 +593,15 @@ class ArticlesController < ApplicationController
       idx += 8
     end
     items_flat
+  end
+
+  # Puma provides Rack URL strings as ASCII-8BIT; ForemNative requires UTF-8-compatible
+  # encodings and otherwise returns nil, causing production feeds to fall back to Builder.
+  def utf8_request_url(url)
+    return url unless url.is_a?(String) && url.encoding == Encoding::ASCII_8BIT
+
+    utf8 = url.dup.force_encoding(Encoding::UTF_8)
+    utf8.valid_encoding? ? utf8 : url
   end
 
   def record_spam_moderation(reason:, content:)

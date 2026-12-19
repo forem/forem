@@ -69,6 +69,14 @@ Upload the Fastly VCL **before serving the new Rails release**. The Heroku relea
 
 Once the VCL and Rails release are live, enable **Offer public Markdown links and Accept negotiation to signed-out readers** under Admin → Customization → Config → Agent Pages. To roll back just public Markdown, uncheck the same setting. Rails stops advertising and serving it, and the Fastly dictionary sync disables reader routing. Existing cached HTML may advertise a link until expiry or a content purge. Other agent modes keep their own settings.
 
+Before enabling readers in production, check both directions on staging. The Rails setting and the asynchronous Fastly dictionary sync protect different parts of delivery, so verify each:
+
+1. Enable the setting, then confirm the `forem_agent_routing` dictionary entry for public readers has converged and that `/index.md` returns Markdown through Fastly.
+2. Disable it, then confirm the dictionary entry clears and that a fresh origin response neither serves `/index.md` nor advertises a Markdown alternate.
+3. Check browser HTML through Fastly separately. A cached page can keep an old alternate link until it expires or is purged; that is not evidence that the origin still serves Markdown.
+
+If the queue or the sync fails, run `rake fastly:sync_agent_routing` to push the current settings to the dictionary.
+
 | Layer | Initial State on Deploy | Live Impact |
 | --- | --- | --- |
 | `Settings::General.agent_pages_enabled` | `false` | Live User-Agent routing is completely off in Rails. |

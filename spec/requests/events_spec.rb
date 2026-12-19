@@ -632,4 +632,55 @@ RSpec.describe "Events" do
       end
     end
   end
+
+  describe "archived replay player and landing archive pagination" do
+    it "hides stale YouTube live chat and forces autoplay=0 on ended events" do
+      ended = create(
+        :event,
+        title: "Archived Talk",
+        published: true,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      )
+      ended.update_columns(
+        primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
+        data: { "chat_url" => "https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=example.com" },
+      )
+
+      get ended.path
+
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(response.body).not_to include("youtube.com/live_chat")
+    end
+
+    it "paginates past conferences across pages and guards malformed page params", :aggregate_failures do
+      stub_const("EventsController::PAST_LANDING_LIMIT", 2)
+      upcoming = create(:event, title: "Upcoming Conf", type_of: :conference, published: true,
+                                start_time: 2.days.from_now, end_time: 3.days.from_now)
+      newest_past = create(:event, title: "Past Conf 1", type_of: :conference, published: true,
+                                   start_time: 2.days.ago, end_time: 1.day.ago)
+      middle_past = create(:event, title: "Past Conf 2", type_of: :conference, published: true,
+                                   start_time: 4.days.ago, end_time: 3.days.ago)
+      oldest_past = create(:event, title: "Past Conf 3", type_of: :conference, published: true,
+                                   start_time: 6.days.ago, end_time: 5.days.ago)
+
+      get conferences_path
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include(upcoming.title, newest_past.title, middle_past.title)
+      expect(response.body).not_to include(oldest_past.title)
+      expect(response.body).to include("#{conferences_path}?page=2")
+
+      get conferences_path(page: 2)
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include(oldest_past.title, "Back to upcoming")
+      expect(response.body).not_to include(upcoming.title, newest_past.title)
+      expect(response.body).to include("rel=\"canonical\" href=\"#{URL.url("#{conferences_path}?page=2")}\"")
+
+      get "#{conferences_path}?page[]=2"
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include(upcoming.title, newest_past.title)
+    end
+  end
 end

@@ -6,7 +6,7 @@ module Users
 
     def perform(user_id)
       user = User.find_by(id: user_id)
-      return unless user
+      return unless user&.spam_or_suspended?
 
       Users::ResolveSpamReports.call(user)
     end

@@ -202,10 +202,24 @@ RSpec.describe "Stories::Feeds" do
 
         PinnedArticle.set(article)
 
-        get stories_feed_path
+        article_id_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          sql = payload[:sql]
+          next unless sql.include?('FROM "articles"') && sql.include?('"articles"."id" =')
+          next if sql.include?("SELECT 1 AS one")
+
+          article_id_queries << sql
+        end
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get stories_feed_path
+        end
 
         pinned_item = response.parsed_body.detect { |item| item["pinned"] == true }
         expect(pinned_item["id"]).to eq(article.id)
+        expect(article_id_queries).to be_empty
       end
     end
 

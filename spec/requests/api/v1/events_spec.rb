@@ -1,0 +1,350 @@
+require "rails_helper"
+
+RSpec.describe "Api::V1::Events" do
+  let(:v1_accept) { "application/vnd.forem.api-v1+json" }
+  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let(:admin_headers) { api_headers_for(super_admin) }
+  let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let(:user_headers) { api_headers_for(regular_user) }
+
+  def api_headers_for(user, json: true)
+    secret = create(:api_secret, user: user).secret
+    headers = { "Accept" => v1_accept, "api-key" => secret }
+    headers["Content-Type"] = "application/json" if json
+    headers
+  end
+
+  def restricted_event_admin(*clauses)
+    create(:user, :without_profile, profile_image: nil).tap do |u|
+      u.add_role(:single_resource_admin, Event)
+      SubPermissions.update_grant(
+        user: u,
+        resource_type: "Event",
+        sub_permissions: SubPermissions.build(allow: clauses),
+      )
+    end
+  end
+
+  describe "V1 routing, filtering, pagination, and admin show fields" do
+    let!(:org) { create(:organization) }
+    let!(:published_event) do
+      create(
+        :event,
+        title: "AI Summit London",
+        event_name_slug: "ai-summit",
+        event_variation_slug: "london-2026",
+        published: true,
+        elevated: true,
+        priority_elevation: true,
+        organization: org,
+        body_markdown: "## Full Schedule\n\nDetails here.",
+      )
+    end
+    let!(:draft_event) do
+      create(
+        :event,
+        title: "Hidden Workshop",
+        event_name_slug: "hidden-workshop",
+        event_variation_slug: "2026",
+        published: false,
+      )
+    end
+
+    it "serves /api/events on V1 without V0 deprecation warning and supports admin filters and pagination",
+       :aggregate_failures do
+      get "/api/events", params: { q: "summit", status: "published", organization_id: org.id,
+                                   elevated: "true", priority_elevation: "true" },
+                         headers: admin_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Warning"]).to be_nil
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.parsed_body.pluck("id")).to eq([published_event.id])
+
+      get "/api/events", params: { status: "draft" }, headers: admin_headers
+      expect(response.parsed_body.pluck("id")).to eq([draft_event.id])
+
+      get "/api/events", params: { status: "draft" }, headers: { "Accept" => v1_accept }
+      expect(response.parsed_body).to eq([])
+
+      get "/api/events", params: { page: 1, per_page: 1 }, headers: admin_headers
+      expect(response.parsed_body.size).to eq(1)
+    end
+
+    it "returns body_markdown and admin counts to admins, omitting signups_count without view_signups",
+       :aggregate_failures do
+      create(:event_signup, event: published_event, user: regular_user)
+
+      get "/api/events/#{published_event.id}", headers: { "Accept" => v1_accept }
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("body_markdown")
+      expect(response.parsed_body).not_to have_key("signups_count")
+
+      get "/api/events/#{published_event.id}", headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["body_markdown"]).to eq("## Full Schedule\n\nDetails here.")
+      expect(response.parsed_body["signups_count"]).to eq(1)
+      expect(response.parsed_body["pages_count"]).to eq(0)
+      expect(response.parsed_body["billboards_count"]).to eq(0)
+      expect(response.parsed_body["tagged_articles_count"]).to eq(0)
+
+      restricted_headers = api_headers_for(restricted_event_admin)
+      get "/api/events/#{published_event.id}", headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["body_markdown"]).to eq("## Full Schedule\n\nDetails here.")
+      expect(response.parsed_body).not_to have_key("signups_count")
+    end
+  end
+
+  describe "media removal flags via PATCH /api/events/:id" do
+    let(:image_file) { fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png") }
+    let(:second_image_file) { fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png") }
+    let(:event) { create(:event, published: false, cover_image: image_file, banner_image: second_image_file) }
+
+    it "removes cover_image and banner_image when flags are passed", :aggregate_failures do
+      expect(event.cover_image).to be_present
+      expect(event.banner_image).to be_present
+
+      patch "/api/events/#{event.id}",
+            params: { event: { remove_cover_image: true, remove_banner_image: true } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:ok)
+      event.reload
+      expect(event.cover_image.file).to be_nil
+      expect(event.banner_image.file).to be_nil
+    end
+  end
+
+  describe "POST /api/events/:id/fork" do
+    let!(:draft_parent) { create(:event, published: false, type_of: :conference) }
+    let!(:published_parent) { create(:event, published: true, type_of: :conference) }
+    let!(:source_event) do
+      create(
+        :event,
+        title: "Global Summit 2026",
+        event_name_slug: "global-summit",
+        event_variation_slug: "2026",
+        published: true,
+        elevated: true,
+        priority_elevation: true,
+        broadcast_config: :global_broadcast,
+        manual_broadcast_end: true,
+        tag_list: "ruby, rails",
+      )
+    end
+
+    before do
+      create(:event_membership, parent_event: draft_parent, child_event: source_event)
+      create(:event_membership, parent_event: published_parent, child_event: source_event)
+      Audit::Subscribe.listen :admin_api
+    end
+
+    after { Audit::Subscribe.forget :admin_api }
+
+    it "forks an event into a draft with auto-generated variation slug and audit log", :aggregate_failures do
+      post "/api/events/#{source_event.id}/fork", headers: admin_headers
+
+      expect(response).to have_http_status(:created)
+      body = response.parsed_body
+      expect(body["title"]).to eq("Global Summit 2026")
+      expect(body["event_variation_slug"]).to eq("2026-copy")
+      expect(body["published"]).to be(false)
+      expect(body["tag_list"]).to contain_exactly("ruby", "rails")
+      expect(body["parent_event_ids"]).to contain_exactly(draft_parent.id, published_parent.id)
+
+      log = AuditLog.last
+      expect(log.slug).to eq("api_event_fork")
+      expect(log.data).to eq(
+        "action" => "api_event_fork", "event_id" => body["id"], "source_event_id" => source_event.id,
+      )
+    end
+
+    it "strips privileged source fields for restricted admins and enforces explicit overrides", :aggregate_failures do
+      restricted_headers = api_headers_for(restricted_event_admin)
+
+      post "/api/events/#{source_event.id}/fork", headers: restricted_headers
+      expect(response).to have_http_status(:created)
+      body = response.parsed_body
+      expect(body["published"]).to be(false)
+      expect(body["elevated"]).to be(false)
+      expect(body["priority_elevation"]).to be(false)
+      expect(body["broadcast_config"]).to eq("no_broadcast")
+      expect(body["manual_broadcast_end"]).to be(false)
+      expect(body["parent_event_ids"]).to eq([draft_parent.id])
+
+      post "/api/events/#{source_event.id}/fork",
+           params: { event: { published: true, event_variation_slug: "2027" } }.to_json,
+           headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["error"]).to include(SubPermissions.clause_label("Event", "publish"))
+    end
+  end
+
+  describe "PATCH /api/events/:id/end_broadcast" do
+    let(:event) { create(:event, published: true, manual_broadcast_end: true, broadcast_ended_at: nil) }
+
+    before { Audit::Subscribe.listen :admin_api }
+    after { Audit::Subscribe.forget :admin_api }
+
+    it "ends broadcast, enqueues billboard worker, audits, and enforces broadcast clause", :aggregate_failures do
+      allow(Events::ManageBroadcastBillboardsWorker).to receive(:perform_async)
+
+      restricted_headers = api_headers_for(restricted_event_admin("publish"))
+      patch "/api/events/#{event.id}/end_broadcast", headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["error"]).to include(SubPermissions.clause_label("Event", "broadcast"))
+      expect(event.reload.broadcast_ended_at).to be_nil
+
+      broadcaster_headers = api_headers_for(restricted_event_admin("broadcast"))
+      patch "/api/events/#{event.id}/end_broadcast", headers: broadcaster_headers
+      expect(response).to have_http_status(:ok)
+      expect(event.reload.broadcast_ended_at).to be_within(2.seconds).of(Time.current)
+      expect(Events::ManageBroadcastBillboardsWorker).to have_received(:perform_async).once
+      expect(AuditLog.last.slug).to eq("api_event_end_broadcast")
+    end
+  end
+
+  describe "GET /api/events/:id/signups" do
+    let(:event) { create(:event, published: true) }
+    let!(:attendee) { create(:user, name: "Jane Doe", username: "janedoe", email: "private-jane@example.com") }
+
+    before { create(:event_signup, event: event, user: attendee) }
+
+    it "enforces view_signups clause and returns paginated signups without private emails", :aggregate_failures do
+      get "/api/events/#{event.id}/signups", headers: user_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      restricted_headers = api_headers_for(restricted_event_admin("publish"))
+      get "/api/events/#{event.id}/signups", headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.parsed_body["error"]).to include(SubPermissions.clause_label("Event", "view_signups"))
+
+      viewer_headers = api_headers_for(restricted_event_admin("view_signups"))
+      get "/api/events/#{event.id}/signups", params: { page: 1, per_page: 10 }, headers: viewer_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      body = response.parsed_body
+      expect(body["event_id"]).to eq(event.id)
+      expect(body["total_count"]).to eq(1)
+      expect(body["signups"].first["user"]).to include(
+        "id" => attendee.id, "username" => "janedoe", "name" => "Jane Doe",
+      )
+      expect(body["signups"].first["user"]).not_to have_key("email")
+      expect(response.body).not_to include("private-jane@example.com")
+    end
+  end
+
+  describe "GET /api/events/:id/billboards" do
+    let(:event) { create(:event, published: true) }
+    let!(:billboard) { create(:billboard, event: event, name: "Stream Feed Banner", placement_area: "feed_first") }
+
+    it "returns event billboards to Event admins and blocks regular users", :aggregate_failures do
+      get "/api/events/#{event.id}/billboards", headers: user_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      restricted_headers = api_headers_for(restricted_event_admin)
+      get "/api/events/#{event.id}/billboards", headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.parsed_body.first).to include(
+        "id" => billboard.id,
+        "event_id" => event.id,
+        "name" => "Stream Feed Banner",
+        "placement_area" => "feed_first",
+      )
+    end
+  end
+
+  describe "fine-grained Event sub-permissions on CRUD" do
+    let(:draft_payload) do
+      {
+        event: {
+          title: "Draft Meetup",
+          event_name_slug: "draft-meetup",
+          event_variation_slug: "2026",
+          start_time: 1.day.from_now.iso8601,
+          end_time: 2.days.from_now.iso8601,
+          type_of: "meetup",
+          published: false
+        }
+      }
+    end
+
+    before { Audit::Subscribe.listen :admin_api }
+    after { Audit::Subscribe.forget :admin_api }
+
+    it "allows restricted baseline draft creation, draft edits, and pure unpublish takedown", :aggregate_failures do
+      restricted_headers = api_headers_for(restricted_event_admin)
+
+      post "/api/events", params: draft_payload.to_json, headers: restricted_headers
+      expect(response).to have_http_status(:created)
+      draft_id = response.parsed_body["id"]
+
+      patch "/api/events/#{draft_id}",
+            params: { event: { title: "Updated Draft Meetup" } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(draft_id).title).to eq("Updated Draft Meetup")
+
+      live_event = create(:event, published: true)
+      patch "/api/events/#{live_event.id}",
+            params: { event: { published: false } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(live_event.reload.published).to be(false)
+    end
+
+    it "blocks missing clauses with 403 and no audit entry, and allows once granted", :aggregate_failures do
+      restricted_headers = api_headers_for(restricted_event_admin)
+      page = create(:page)
+
+      # Create with gated flags blocked
+      post "/api/events",
+           params: { event: draft_payload[:event].merge(published: true, elevated: true,
+                                                        broadcast_config: "global_broadcast",
+                                                        delegate_to_page: true, page_id: page.id) }.to_json,
+           headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(AuditLog.where(category: AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)).not_to exist
+
+      # Delete blocked without delete clause
+      target = create(:event, published: false)
+      delete "/api/events/#{target.id}", headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(Event.exists?(target.id)).to be(true)
+
+      # Grant delete clause -> delete succeeds
+      deleter_headers = api_headers_for(restricted_event_admin("delete"))
+      delete "/api/events/#{target.id}", headers: deleter_headers
+      expect(response).to have_http_status(:no_content)
+      expect(Event.exists?(target.id)).to be(false)
+
+      # Elevate & broadcast clauses unlock their respective settings on drafts
+      elevate_headers = api_headers_for(restricted_event_admin("elevate"))
+      draft = create(:event, published: false)
+      patch "/api/events/#{draft.id}",
+            params: { event: { priority_elevation: true } }.to_json,
+            headers: elevate_headers
+      expect(response).to have_http_status(:ok)
+      expect(draft.reload.priority_elevation).to be(true)
+
+      broadcast_headers = api_headers_for(restricted_event_admin("broadcast"))
+      patch "/api/events/#{draft.id}",
+            params: { event: { broadcast_config: "tagged_broadcast", manual_broadcast_end: true } }.to_json,
+            headers: broadcast_headers
+      expect(response).to have_http_status(:ok)
+      expect(draft.reload).to have_attributes(broadcast_config: "tagged_broadcast", manual_broadcast_end: true)
+
+      embed_headers = api_headers_for(restricted_event_admin("manage_embed_pages"))
+      plain_draft = create(:event, published: false)
+      patch "/api/events/#{plain_draft.id}",
+            params: { event: { delegate_to_page: true, page_id: page.id } }.to_json,
+            headers: embed_headers
+      expect(response).to have_http_status(:ok)
+      expect(plain_draft.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
+    end
+  end
+end

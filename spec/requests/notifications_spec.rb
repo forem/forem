@@ -96,6 +96,23 @@ RSpec.describe "NotificationsIndex" do
         expect(controller.instance_variable_get(:@last_user_comment)).to eq(latest_comment.id)
       end
 
+      it "fetches both activity ids in one query when only the reaction exists", :aggregate_failures do
+        reaction = create(:reaction, user: user, reactable: create(:comment))
+        sign_in user
+
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get "/notifications"
+        end
+
+        activity_queries = queries.grep(/FROM "(?:reactions|comments)"/)
+        expect(activity_queries.size).to eq(1)
+        expect(activity_queries.first).to include("MAX(reactions.id + 0)", "MAX(comments.id + 0)")
+        expect(controller.instance_variable_get(:@last_user_reaction)).to eq(reaction.id)
+        expect(controller.instance_variable_get(:@last_user_comment)).to be_nil
+      end
+
       it "does not render the signup cue and assigns nil ids when the user has no reactions or comments",
          :aggregate_failures do
         sign_in user

@@ -3,8 +3,16 @@ class BadgesController < ApplicationController
   # No authorization required for entirely public controller
 
   def index
-    @badges = Badge.order(:created_at)
-    @earned_badge_achievements = user_signed_in? ? current_user.badge_achievements.pluck(:badge_id) : []
+    @badges = Badge.order(:created_at).to_a
+    return unless user_signed_in? && @badges.any?
+
+    @award_counts = current_user.badge_achievements.pluck(:badge_id).tally
+    earned, unearned = @badges.partition { |badge| @award_counts.key?(badge.id) }
+    groups = { "all" => @badges, "earned" => earned, "unearned" => unearned }
+
+    @badge_counts = groups.transform_values(&:size)
+    @filter = params[:filter].presence_in(groups.keys) || "all"
+    @badges = groups.fetch(@filter)
   end
 
   def show

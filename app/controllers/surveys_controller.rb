@@ -4,7 +4,8 @@ class SurveysController < ApplicationController
   before_action :authenticate_user!, only: [:votes]
 
   rescue_from ActiveRecord::RecordNotFound do
-    no_store
+    # Fastly honors private but ignores no-store alone.
+    response.headers["Cache-Control"] = "private, no-store"
     render file: Rails.root.join("public/404.html"), layout: false, status: :not_found
   end
 

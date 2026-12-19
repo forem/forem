@@ -2,7 +2,33 @@
 en:
   views:
     events:
+      interest:
+        join: I'm Interested
+        joined: Interested
+        cancel: Are you sure you want to cancel your interest?
+      worldwide: Everywhere, Worldwide
+      digital: Digital
       challenge:
+        status: "Challenge Status:"
+        join: Join Challenge
+        joined: Joined
+        cancel: Are you sure you want to leave this challenge?
+        join_heading: Join the Challenge
+        reminders: Join to receive challenge reminders and updates.
+        prompt: Challenge Prompt
+        criteria: Judging Criteria
+        template: Use Submission Template
+        how_to_participate: How To Participate
+        faq_markdown: Frequently Asked Questions
+        rules_markdown: Rules
+        key_dates: Key Dates
+        start: Contest Start
+        due: Submissions Due
+        winners: Winners Announced
+        badges: Badge Rewards
+        more: Find Out More
+        discuss: Ask questions and share ideas on the launch post.
+        launch: View Launch Post
         upcoming: UPCOMING
         starts_on: "Starts on %{date}"
       meta:
@@ -11,9 +37,24 @@ en:
       view_on_calendar: View on Calendar
       no_events: No upcoming events scheduled right now. Check back soon!
       nav:
-        all_events: All Events
-        meetups: Meetups
-        conferences: Conferences
+        all_events: All events
+        meetup: Meetups
+        conference: Conferences
+        live_stream: Live streams
+        challenge: Challenges
+        takeover: Takeovers
+        other: Other events
+        by_type: Event type
+        by_date: Browse by date
+        this_weekend: This weekend
+        next_week: Next 7 days
+        view: Event view
+        list: List
+      directory:
+        live: Live now
+        upcoming: Upcoming events
+        clear: View all events
+        breadcrumbs: Breadcrumbs
       landings:
         meetup:
           meta:

@@ -1,0 +1,112 @@
+<% saved_slug = @page.slug_in_database %>
+<% suffix = @page.slug.to_s.split("/").last %>
+<% editor_data = {
+     embed_editor: true, preview_url: preview_path, max_bytes: Page::MAX_EMBED_HTML_BYTES,
+     starter: @page.new_record? && @page.errors.empty?, invalid: @page.errors.any?
+   } %>
+<%= form_for @page, url: update_path || index_path, html: { id: "#{prefix}-embed-html-editor", class: "studio", data: editor_data } do |f| %>
+  <%= f.hidden_field :template, value: Page::EMBED_HTML_TEMPLATE %>
+  <header class="toolbar">
+    <div class="brand">
+      <%= link_to index_path, class: "icon-button", title: t("views.organization_settings.pages.back_to_pages"), aria: { label: t("views.organization_settings.pages.back_to_pages") } do %>
+        <%= crayons_icon_tag("chevron-left", aria_hidden: true) %>
+      <% end %>
+      <button type="button" id="toggle-pages" class="icon-button enhanced" aria-controls="sidebar" title="<%= t("views.embed_editor.pages") %>" aria-label="<%= t("views.embed_editor.pages") %>">
+        <%= crayons_icon_tag("folder", aria_hidden: true) %>
+      </button>
+      <h1><%= t("views.embed_editor.heading") %></h1>
+      <span class="owner" title="<%= owner_name %>"><%= owner_name %></span>
+    </div>
+    <div class="modes enhanced" role="group" aria-label="<%= t("views.embed_editor.view") %>">
+      <button type="button" data-embed-tab="edit"><%= crayons_icon_tag("code", aria_hidden: true) %><%= t("views.embed_editor.code") %></button>
+      <button type="button" data-embed-tab="split"><span class="split-icon" aria-hidden="true"></span><%= t("views.embed_editor.split") %></button>
+      <button type="button" data-embed-tab="preview"><%= crayons_icon_tag("eye", aria_hidden: true) %><%= t("views.organization_settings.page.preview") %></button>
+    </div>
+    <div class="actions">
+      <span id="save-status" role="status"></span>
+      <button type="button" class="secondary enhanced" id="copy-tag" <%= "disabled" unless saved_slug %>>
+        <%= crayons_icon_tag("copy", aria_hidden: true) %><span><%= t("views.embed_editor.copy") %></span>
+      </button>
+      <button type="submit" class="primary" id="save-page" aria-keyshortcuts="Control+s Meta+s"><%= t("views.embed_editor.save") %></button>
+    </div>
+  </header>
+  <div id="save-error" class="error" role="alert" <%= "hidden" if @page.errors.empty? %>><%= @page.errors.full_messages.to_sentence %></div>
+
+  <main id="main-content">
+    <aside id="sidebar">
+      <div class="bar">
+        <h2><%= t("views.embed_editor.pages") %></h2>
+        <%= link_to new_path, class: "new-page" do %>
+          <%= crayons_icon_tag("plus", aria_hidden: true) %><%= t("views.embed_editor.new_page") %>
+        <% end %>
+      </div>
+      <nav aria-label="<%= t("views.embed_editor.pages") %>">
+        <% if @embed_pages.size > 1 %>
+          <label class="filter enhanced">
+            <%= crayons_icon_tag("search", aria_hidden: true) %>
+            <input id="filter" type="search" autocomplete="off" placeholder="<%= t("views.embed_editor.filter") %>" aria-label="<%= t("views.embed_editor.filter") %>">
+          </label>
+        <% end %>
+        <div id="files">
+          <% if @page.new_record? %>
+            <a aria-current="page" href="<%= new_path %>"><%= crayons_icon_tag("code", aria_hidden: true) %><span><%= t("views.embed_editor.untitled") %></span></a>
+          <% end %>
+          <% @embed_pages.each do |page| %>
+            <%= link_to edit_path.call(page), aria: { current: ("page" if page == @page) }, title: page.slug do %>
+              <%= crayons_icon_tag("code", aria_hidden: true) %><span><%= page.title %></span>
+            <% end %>
+          <% end %>
+          <p id="no-matches" hidden><%= t("views.embed_editor.no_matches") %></p>
+        </div>
+      </nav>
+      <section class="details">
+        <h2><%= t("views.embed_editor.details") %></h2>
+        <%= f.label :title, t("views.organization_settings.pages.title") %>
+        <%= f.text_field :title, required: true, autocomplete: "off", placeholder: t("views.embed_editor.untitled") %>
+        <%= label_tag :page_slug_suffix, t("views.organization_settings.pages.slug") %>
+        <%= text_field_tag "page[slug_suffix]", suffix, required: true, pattern: "[a-z0-9\\-]+", placeholder: "demo", autocomplete: "off", title: t("views.organization_settings.pages.slug_help"), aria: { describedby: "slug-prefix" } %>
+        <small id="slug-prefix">/<%= slug_prefix %><strong><%= suffix %></strong></small>
+        <%= f.label :description, t("views.organization_settings.pages.description") %>
+        <%= f.text_area :description, rows: 3, placeholder: t("views.embed_editor.optional") %>
+        <div id="embed-tag" <%= "hidden" unless saved_slug %>>
+          <h2><%= t("views.organization_settings.pages.embed_usage_label") %></h2>
+          <code><%= "{% embed #{URL.url("/#{saved_slug}")} %}" if saved_slug %></code>
+        </div>
+      </section>
+    </aside>
+
+    <section class="pane source" data-embed-pane="edit">
+      <div class="bar">
+        <label class="filename" for="<%= prefix %>_embed_body_html">
+          <%= crayons_icon_tag("code", aria_hidden: true) %><span><%= suffix.presence || "index" %>.html</span>
+        </label>
+        <button type="button" class="enhanced" id="clear-starter" hidden><%= t("views.embed_editor.blank") %></button>
+        <button type="button" id="find" class="icon-button enhanced" aria-label="<%= t("views.embed_editor.find") %>" title="<%= t("views.embed_editor.find") %>">
+          <%= crayons_icon_tag("search", aria_hidden: true) %>
+        </button>
+      </div>
+      <div id="find-bar" hidden>
+        <input type="search" autocomplete="off" id="query" aria-label="<%= t("views.embed_editor.find") %>" placeholder="<%= t("views.embed_editor.find") %>">
+        <span role="status"></span>
+        <% { previous: "chevron-left", next: "chevron-right", close: "x" }.each do |action, icon| %>
+          <button type="button" class="icon-button" id="find-<%= action %>" aria-label="<%= t("views.embed_editor.#{action}") %>"><%= crayons_icon_tag(icon, aria_hidden: true) %></button>
+        <% end %>
+      </div>
+      <div class="buffer" dir="ltr">
+        <pre class="gutter enhanced" aria-hidden="true"></pre>
+        <pre class="tokens enhanced" aria-hidden="true"></pre>
+        <%= f.text_area :body_html, id: "#{prefix}_embed_body_html", required: true, wrap: "off",
+                                    data: { embed_input: "body_html" }, spellcheck: false, autocorrect: "off", autocapitalize: "off",
+                                    autocomplete: "off", aria: { describedby: "keyboard-help" }, placeholder: "<html>…" %>
+      </div>
+      <footer>
+        <span id="cursor"></span>
+        <span id="keyboard-help"><%= t("views.embed_editor.keyboard") %></span>
+        <span id="size"></span>
+      </footer>
+    </section>
+    <div id="splitter" role="separator" tabindex="0" aria-orientation="vertical" class="enhanced"
+         aria-valuemin="35" aria-valuemax="65" aria-valuenow="50" aria-label="<%= t("views.embed_editor.width") %>"></div>
+    <%= render "embed_pages/preview", prefix: prefix %>
+  </main>
+<% end %>

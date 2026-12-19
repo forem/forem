@@ -82,4 +82,44 @@ RSpec.describe Concepts::DailyMetricsWorker, type: :worker do
 
     expect(Rails.logger).to have_received(:error).with(/invalid date_str/)
   end
+
+  it "aggregates independently across multiple concepts, shared articles, and inactive concepts" do
+    other_concept = create(:concept)
+    inactive_concept = create(:concept)
+    create(:concept_membership, concept: other_concept, record: article)
+
+    described_class.new.perform
+
+    primary_metric = ConceptDailyMetric.find_by!(concept: concept, date: Date.yesterday)
+    other_metric = ConceptDailyMetric.find_by!(concept: other_concept, date: Date.yesterday)
+    inactive_metric = ConceptDailyMetric.find_by!(concept: inactive_concept, date: Date.yesterday)
+
+    expect(primary_metric.articles_count).to eq(1)
+    expect(primary_metric.comments_count).to eq(2)
+
+    expect(other_metric.articles_count).to eq(1)
+    expect(other_metric.page_views).to eq(15)
+    expect(other_metric.reactions_count).to eq(2)
+    expect(other_metric.comments_count).to eq(1)
+
+    expect(inactive_metric.articles_count).to eq(0)
+    expect(inactive_metric.page_views).to eq(0)
+    expect(inactive_metric.reactions_count).to eq(0)
+    expect(inactive_metric.comments_count).to eq(0)
+    expect(inactive_metric.popularity_score).to eq(0.0)
+  end
+
+  it "preserves created_at when re-run for an existing concept and date" do
+    described_class.new.perform
+    metric = ConceptDailyMetric.find_by!(concept: concept, date: Date.yesterday)
+    original_created_at = 2.hours.ago.change(usec: 0)
+    metric.update_column(:created_at, original_created_at)
+
+    create(:page_view, article: article, counts_for_number_of_views: 5, created_at: 1.day.ago)
+    described_class.new.perform
+
+    metric.reload
+    expect(metric.page_views).to eq(20)
+    expect(metric.created_at).to eq(original_created_at)
+  end
 end

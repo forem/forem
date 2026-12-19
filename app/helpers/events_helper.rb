@@ -1,4 +1,14 @@
 module EventsHelper
+  DIRECTORY_TYPES = {
+    nil => "stack-line",
+    "meetup" => "group-2-line",
+    "conference" => "organization",
+    "live_stream" => "play",
+    "challenge" => "small-medal",
+    "takeover" => "lightning",
+    "other" => "calendar"
+  }.freeze
+
   EVENT_TYPE_ACCENTS = {
     "live_stream" => "calendar__accent--live_stream",
     "takeover" => "calendar__accent--takeover",
@@ -73,6 +83,21 @@ module EventsHelper
     end
   end
 
+  def event_directory_path(type)
+    case type
+    when "meetup" then meetups_path
+    when "conference" then conferences_path
+    else events_path(type_of: type)
+    end
+  end
+
+  def event_directory_links(calendar:, range: {})
+    DIRECTORY_TYPES.map do |type, icon|
+      path = calendar ? calendar_path(**range, type_of: type) : event_directory_path(type)
+      { type: type, label: t("views.events.nav.#{type || 'all_events'}"), icon: icon, path: path }
+    end
+  end
+
   def calendar_range_header(range_start, range_end)
     return t("views.calendar.today") if range_start == range_end && range_start == Time.zone.today
     return l(range_start, format: "%a, %b %-d") if range_start == range_end
@@ -92,6 +117,16 @@ module EventsHelper
 
   def event_pill_class(event)
     EVENT_PILL_CLASSES.fetch(event.format_pill_label.downcase, "event-pill--default")
+  end
+
+  def event_location_label(event)
+    event.data&.dig("location") || t("views.events.worldwide")
+  end
+
+  def event_format_label(event)
+    return event.format_pill_label if event.data&.dig("format").present?
+
+    (event.live_stream? ? t("views.events.digital") : sidebar_event_type_label(event)).upcase
   end
 
   def safe_event_url(url)
@@ -256,13 +291,11 @@ module EventsHelper
   def event_datetime_range(event)
     start_at = event.start_time
     end_at = event.end_time
-    return start_at.to_fs(:short) if end_at.blank?
+    start_label = l(start_at, format: "%d %b %H:%M")
+    return start_label if end_at.blank?
 
-    if start_at.to_date == end_at.to_date
-      "#{start_at.to_fs(:short)} – #{end_at.strftime('%H:%M')}"
-    else
-      "#{start_at.to_fs(:short)} – #{end_at.to_fs(:short)}"
-    end
+    end_format = start_at.to_date == end_at.to_date ? "%H:%M" : "%d %b %H:%M"
+    "#{start_label} – #{l(end_at, format: end_format)}"
   end
 
   def sidebar_events_heading(events, now: Time.current)

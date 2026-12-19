@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe User do
   def user_from_authorization_service(service_name, signed_in_resource = nil, cta_variant = "navbar_basic")
@@ -27,9 +28,18 @@ RSpec.describe User do
     provider_class.new(auth_payload).user_nickname
   end
 
-  let(:user) { create(:user) }
-  let(:other_user) { create(:user) }
-  let(:org) { create(:organization) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:org, refind: true) { create(:organization) }
+
+  def clear_shared_users
+    Users::Setting.delete_all
+    Users::NotificationSetting.delete_all
+    described_class.delete_all
+  end
 
   # Most User model specs do not exercise profile creation, CarrierWave avatars,
   # or article tags/main images; omit them by default unless explicitly requested.
@@ -64,7 +74,6 @@ RSpec.describe User do
   end
 
   before do
-    omniauth_mock_providers_payload
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with("ENABLE_REFRESH_SEGMENT_WORKERS").and_return("true")
     allow(SegmentedUserRefreshWorker).to receive(:perform_async)
@@ -100,7 +109,6 @@ RSpec.describe User do
     end
 
     it "ships a curated JSON-safe payload with unsubscribe/footer links and nil mlh_user_id", :aggregate_failures do
-      user = create(:user)
       payload = user.trackable_payload
 
       expect(payload.keys).to contain_exactly(
@@ -134,7 +142,6 @@ RSpec.describe User do
     # can only learn the state of an account that never toggles anything from
     # this payload, so all nine consents have to ride along.
     it "seeds every email consent Core mirrors, not just the newsletter and digest" do
-      user = create(:user)
       user.notification_setting.update!(email_comment_notifications: false,
                                         email_follower_notifications: false,
                                         email_mention_notifications: true,
@@ -156,7 +163,6 @@ RSpec.describe User do
     # event attribute the triggering event does not carry, and fails on the first
     # such reference -- so these three must always be present, even when blank.
     it "always carries the three email footer keys, whatever else is missing" do
-      user = create(:user)
       allow(Users::EmailFooterPayload).to receive(:unsubscribe_token).and_raise(StandardError, "boom")
 
       payload = user.trackable_payload
@@ -182,7 +188,6 @@ RSpec.describe User do
     end
 
     it "reflects registration, confirmation, and email consent state in the payload" do
-      user = create(:user)
       user.notification_setting.update!(email_newsletter: true, email_digest_periodic: true)
       payload = user.reload.trackable_payload
 
@@ -195,7 +200,6 @@ RSpec.describe User do
     # The two consents are independent: EmailDigest selects on
     # email_digest_periodic alone, so the payload must carry them separately.
     it "carries digest consent independently of newsletter consent" do
-      user = create(:user)
       user.notification_setting.update!(email_newsletter: false, email_digest_periodic: true)
 
       payload = user.reload.trackable_payload
@@ -206,7 +210,6 @@ RSpec.describe User do
 
     it "includes the Core user id from the mlh identity in the payload" do
       omniauth_mock_mlh_payload
-      user = create(:user)
       create(:identity, user: user, provider: "mlh", uid: "424242")
 
       expect(user.trackable_payload["mlh_user_id"]).to eq("424242")
@@ -233,7 +236,6 @@ RSpec.describe User do
     end
 
     it "emits user_updated when profile_updated_at is touched" do
-      user = create(:user)
       enable_sync(actor: user)
       user.touch(:profile_updated_at)
       expect(Trackable::DispatchWorker).to have_received(:perform_async)
@@ -241,7 +243,6 @@ RSpec.describe User do
     end
 
     it "does not emit user_updated for non-profile row changes" do
-      user = create(:user)
       enable_sync(actor: user)
       user.update!(last_comment_at: 1.day.ago)
       expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
@@ -249,7 +250,6 @@ RSpec.describe User do
     end
 
     it "emits user_updated when the email column actually changes" do
-      user = create(:user)
       enable_sync(actor: user)
       user.skip_reconfirmation!
       user.update!(email: "new-address@example.com")
@@ -262,7 +262,6 @@ RSpec.describe User do
     # not touch profile_updated_at — so the email/confirmed_at keys must
     # trigger user_updated on their own.
     it "emits user_updated with the new email when a pending email change is confirmed" do
-      user = create(:user)
       enable_sync(actor: user)
       user.update!(email: "pending-address@example.com")
       expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
@@ -290,7 +289,6 @@ RSpec.describe User do
       end
 
       it "emits user_engaged when an activity timestamp advances" do
-        user = create(:user)
         enable_sync(actor: user)
         user.touch(:last_comment_at)
         expect(Trackable::DispatchWorker).to have_received(:perform_async)
@@ -299,7 +297,6 @@ RSpec.describe User do
       end
 
       it "throttles repeat activity inside the emit interval" do
-        user = create(:user)
         enable_sync(actor: user)
         user.touch(:last_comment_at)
         user.touch(:last_comment_at)
@@ -309,7 +306,6 @@ RSpec.describe User do
       end
 
       it "does not emit user_engaged for spam or suspended users" do
-        user = create(:user)
         enable_sync(actor: user)
         described_class.skip_trackable_events { user.add_role(:spam) }
         user.touch(:last_comment_at)
@@ -318,7 +314,6 @@ RSpec.describe User do
       end
 
       it "does not emit user_engaged for non-activity changes" do
-        user = create(:user)
         enable_sync(actor: user)
         user.touch(:profile_updated_at)
         expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
@@ -328,7 +323,6 @@ RSpec.describe User do
       # update_presence! writes via update_column, which bypasses callbacks, so
       # the engagement event has to be emitted explicitly from that path.
       it "emits user_engaged from a presence ping" do
-        user = create(:user)
         enable_sync(actor: user)
         user.update_presence!
         expect(Trackable::DispatchWorker).to have_received(:perform_async)
@@ -337,7 +331,6 @@ RSpec.describe User do
       end
 
       it "throttles repeat presence pings inside the emit interval" do
-        user = create(:user)
         enable_sync(actor: user)
         user.update_presence!
         Timecop.travel(2.hours.from_now) { user.update_presence! }
@@ -346,7 +339,6 @@ RSpec.describe User do
       end
 
       it "does not emit user_engaged from a presence ping for spam or suspended users" do
-        user = create(:user)
         enable_sync(actor: user)
         described_class.skip_trackable_events { user.add_role(:spam) }
         user.update_presence!
@@ -356,32 +348,66 @@ RSpec.describe User do
     end
 
     describe "#request_customerio_profile" do
-      # The throttle needs a real cache; the suite default is :null_store.
       before do
-        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        omniauth_mock_mlh_payload
+        create(:identity, provider: "mlh", user: user, uid: "core-1")
       end
 
-      it "asks Core once per interval" do
-        user = create(:user)
+      it "asks Core once per mlh identity and records the request on it" do
         enable_sync(actor: user)
         2.times { user.request_customerio_profile }
         expect(Trackable::DispatchWorker).to have_received(:perform_async)
           .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_present
       end
 
-      it "asks again once the interval has passed" do
-        user = create(:user)
+      it "records without asking for someone already asked under the old cache throttle" do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        Rails.cache.write("customerio_profile_request:#{user.id}", true)
+        user.identities.find_by(provider: "mlh").update_columns(updated_at: 31.days.ago)
         enable_sync(actor: user)
         user.request_customerio_profile
-        Timecop.travel(described_class::CUSTOMERIO_PROFILE_REQUEST_INTERVAL.from_now + 1.minute) do
-          user.request_customerio_profile
-        end
-        expect(Trackable::DispatchWorker).to have_received(:perform_async)
-          .with(anything, "user_customerio_profile_requested", anything, anything, anything).twice
+        expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", anything, anything, anything)
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_present
       end
 
-      it "keeps the slot free while the sync is off for the user" do
-        user = create(:user)
+      it "asks for a link made since the old cache throttle wrote its key" do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        Rails.cache.write("customerio_profile_request:#{user.id}", true)
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).once
+      end
+
+      it "asks again when the mlh link is repointed to another Core account" do
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        user.identities.find_by(provider: "mlh").update!(uid: "core-2")
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "keeps the claim free while no tracking adapter is active" do
+        enable_sync(actor: user)
+        allow(Trackable::Registry).to receive(:active_names).and_return([])
+        user.request_customerio_profile
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_nil
+      end
+
+      it "asks again for a new mlh link" do
+        enable_sync(actor: user)
+        user.request_customerio_profile
+        user.identities.where(provider: "mlh").destroy_all
+        create(:identity, provider: "mlh", user: user, uid: "core-2")
+        user.request_customerio_profile
+        expect(Trackable::DispatchWorker).to have_received(:perform_async)
+          .with(anything, "user_customerio_profile_requested", [user.id], anything, anything).twice
+      end
+
+      it "keeps the claim free while the sync is off for the user" do
         user.request_customerio_profile
         enable_sync(actor: user)
         user.request_customerio_profile
@@ -390,12 +416,12 @@ RSpec.describe User do
       end
 
       it "reports a failed enqueue without raising and asks again on the next send" do
-        user = create(:user)
         enable_sync(actor: user)
         allow(Trackable::DispatchWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
         allow(Rails.error).to receive(:report)
         expect { user.request_customerio_profile }.not_to raise_error
         expect(Rails.error).to have_received(:report).with(an_instance_of(Redis::CannotConnectError))
+        expect(user.identities.find_by(provider: "mlh").customerio_profile_requested_at).to be_nil
 
         allow(Trackable::DispatchWorker).to receive(:perform_async)
         user.request_customerio_profile
@@ -404,7 +430,6 @@ RSpec.describe User do
       end
 
       it "does not ask for spam or suspended users" do
-        user = create(:user)
         enable_sync(actor: user)
         described_class.skip_trackable_events { user.add_role(:spam) }
         user.request_customerio_profile
@@ -434,7 +459,6 @@ RSpec.describe User do
     end
 
     it "does not emit user_destroyed when a synced user is deleted (deletes are out of scope)" do
-      user = create(:user)
       enable_sync(actor: user)
       user.destroy!
       expect(Trackable::DispatchWorker).not_to have_received(:perform_async)
@@ -442,8 +466,6 @@ RSpec.describe User do
     end
 
     describe "moderation role events" do
-      let(:user) { create(:user) }
-
       before { enable_sync(actor: user) }
 
       it "emits user_suspended when the suspended role is added" do
@@ -501,8 +523,6 @@ RSpec.describe User do
     end
 
     describe "Core trust role events" do
-      let(:user) { create(:user) }
-
       before { enable_sync(actor: user) }
 
       def roles_updated_with(roles)
@@ -821,7 +841,6 @@ RSpec.describe User do
       end
 
       it "does not invalidate existing persisted accounts with legacy email formats on unrelated updates" do
-        user = create(:user)
         user.update_column(:email, "member@example,com")
         user.reload
 
@@ -897,14 +916,11 @@ RSpec.describe User do
     end
 
     it "rejects changing an existing username to a protected term" do
-      user = create(:user)
-
       expect(user.update(username: "signup")).to be(false)
       expect(user.errors[:username]).to include("is reserved")
     end
 
     it "allows unrelated updates for existing accounts with protected usernames" do
-      user = create(:user)
       user.update_column(:username, "login")
       user.reload
 
@@ -940,7 +956,6 @@ RSpec.describe User do
     end
 
     it "validates can_send_confirmation_email for existing user" do
-      user = create(:user)
       limiter = RateLimitChecker.new(user)
       allow(user).to receive(:rate_limiter).and_return(limiter)
       allow(limiter).to receive(:limit_by_action).and_return(true)
@@ -953,7 +968,6 @@ RSpec.describe User do
     end
 
     it "validates update_rate_limit for existing user" do
-      user = create(:user)
       limiter = RateLimitChecker.new(user)
       allow(user).to receive(:rate_limiter).and_return(limiter)
       allow(limiter).to receive(:limit_by_action).and_return(true)
@@ -1028,7 +1042,7 @@ RSpec.describe User do
     let(:user) { create(:user, email: nil) }
 
     describe "#send_welcome_notification" do
-      let(:mascot_account) { create(:user) }
+      let(:mascot_account) { other_user }
       let!(:set_up_profile_broadcast) { create(:set_up_profile_broadcast) }
 
       before do
@@ -1037,7 +1051,7 @@ RSpec.describe User do
 
       it "sends a setup welcome notification when an active broadcast exists" do
         new_user = nil
-        sidekiq_perform_enqueued_jobs do
+        sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
           new_user = create(:user)
         end
         expect(new_user.reload.notifications.count).to eq(1)
@@ -1047,7 +1061,7 @@ RSpec.describe User do
       it "does not send a setup welcome notification without an active broadcast" do
         set_up_profile_broadcast.update!(active: false)
         new_user = nil
-        sidekiq_perform_enqueued_jobs do
+        sidekiq_perform_enqueued_jobs(only: Notifications::WelcomeNotificationWorker) do
           new_user = create(:user)
         end
         expect(new_user.reload.notifications.count).to eq(0)
@@ -1117,93 +1131,124 @@ RSpec.describe User do
     end
   end
 
-  describe "user registration", vcr: { cassette_name: "fastly_sloan" } do
-    let(:user) { create(:user) }
-
+  describe "user registration" do
     before do
       omniauth_mock_providers_payload
+      Authentication::Providers.available.each do |provider_name|
+        OmniAuth.config.mock_auth[provider_name] = OmniAuth.config.mock_auth[provider_name].deep_dup
+      end
     end
 
-    Authentication::Providers.available.each do |provider_name|
-      it "finds user by email and assigns identity to that if exists for #{provider_name}" do
-        OmniAuth.config.mock_auth[provider_name].info.email = user.email
+    def candidate_for_provider(provider_name)
+      provider_class = Authentication::Providers.get!(OmniAuth.config.mock_auth[provider_name].provider)
+      attrs = provider_class.new(OmniAuth.config.mock_auth[provider_name]).new_user_data
+      described_class.new(attrs.merge(encrypted_password: "hashed-test-password")).tap(&:validate)
+    end
 
-        new_user = user_from_authorization_service(provider_name)
-        expect(new_user.id).to eq(user.id)
-      end
+    it "links by email, preserves returning CTA, disambiguates taken usernames, and sets registration fields",
+       :aggregate_failures do
+      auth = OmniAuth.config.mock_auth[:github]
+      auth.uid = "gh-link-uid"
+      auth.info.email = user.email
+      expect(user_from_authorization_service(:github).id).to eq(user.id)
 
-      it "assigns random username if username is taken on registration for #{provider_name}" do
-        OmniAuth.config.mock_auth[provider_name].info.nickname = user.username
-        OmniAuth.config.mock_auth[provider_name].info.first_name = user.username
+      other_user.update_column(:signup_cta_variant, nil)
+      auth.uid = "gh-returning-uid"
+      auth.info.email = other_user.email
+      expect(user_from_authorization_service(:github, other_user, "hey-hey-hey").signup_cta_variant).to be_nil
 
-        new_user = user_from_authorization_service(provider_name)
+      auth.uid = "gh-taken-uid"
+      auth.info.email = "taken-oauth@example.com"
+      auth.info.nickname = user.username
+      taken_user = user_from_authorization_service(:github)
+      expect(taken_user).to be_persisted
+      expect(taken_user.username).not_to eq(user.username)
 
-        expect(new_user.persisted?).to be(true)
-        expect(new_user.username).not_to eq(user.username)
-      end
+      auth.uid = "gh-fresh-uid"
+      auth.info.email = "fresh-oauth@example.com"
+      mock_username(:github, "valid_username")
+      new_user = user_from_authorization_service(:github, nil, "hey-hey-hey")
+      expect(new_user).to have_attributes(
+        signup_cta_variant: "hey-hey-hey", registered_at: be_present, username: "valid_username",
+      )
+      identity = new_user.identities.last
+      expect(identity.auth_data_dump.provider).to eq(identity.provider)
+    end
 
-      it "assigns signup_cta_variant, social username, registered_at, and identity payload for #{provider_name}",
-         :aggregate_failures do
-        mock_username(provider_name, "valid_username")
-        new_user = user_from_authorization_service(provider_name, nil, "hey-hey-hey")
+    it "derives, sanitizes, and disambiguates usernames for every provider", :aggregate_failures do
+      allow(Images::ProfileImageGenerator).to receive(:call).and_return(nil)
+      username_cases = {
+        "valid_username" => { apple: /\Avalid_username_[a-z]+\z/, facebook: /fname_lname_\S*\z/,
+                              google_oauth2: "fname_lname", mlh: "mlh", default: "valid_username" },
+        "invalid.username" => { apple: /\Ainvalidusername_[a-z]+\z/, facebook: /fname_lname_\S*\z/,
+                                google_oauth2: "fname_lname", mlh: "mlh", default: "invalidusername" }
+      }
 
-        expect(new_user.signup_cta_variant).to eq("hey-hey-hey")
-        expect(new_user.registered_at).not_to be_nil
+      Authentication::Providers.available.each do |provider_name|
+        OmniAuth.config.mock_auth[provider_name].info.merge!(
+          nickname: user.username, first_name: user.username, user_nickname: user.username,
+        )
+        taken_candidate = candidate_for_provider(provider_name)
+        expect(taken_candidate).to be_valid
+        expect(taken_candidate.username).not_to eq(user.username)
 
-        case provider_name
-        when :apple
-          expect(new_user.username).to match(/valid_username_\w+/)
-        when :facebook, :google_oauth2
-          expect(new_user.username).to match(/fname_lname_\S*\z/)
-        when :mlh
-          expect(new_user.username).to eq("mlh")
-        else
-          expect(new_user.username).to eq("valid_username")
+        username_cases.each do |input, expectations|
+          mock_username(provider_name, input)
+          candidate = candidate_for_provider(provider_name)
+          expect(candidate).to be_valid
+          expected = expectations.fetch(provider_name, expectations[:default])
+          expect(candidate.username).to(expected.is_a?(Regexp) ? match(expected) : eq(expected))
         end
+      end
+    end
 
-        identity = new_user.identities.last
-        expect(identity.auth_data_dump.provider).to eq(identity.provider)
+    it "does not allow previously banished users to sign up again for any provider", :aggregate_failures do
+      allow(Images::ProfileImageGenerator).to receive(:call).and_return(nil)
+
+      Authentication::Providers.available.each do |provider_name|
+        mock_username(provider_name, "SpammyMcSpamface")
+        banished = create(:banished_user, username: provider_username(provider_name))
+        candidate = candidate_for_provider(provider_name)
+        expect(candidate).not_to be_valid
+        expect(candidate.errors.full_messages).to include("Username has been banished.")
+        banished.destroy!
       end
 
-      it "does not assign signup_cta_variant to non-new users for #{provider_name}" do
-        returning_user = create(:user, signup_cta_variant: nil)
-        new_user = user_from_authorization_service(provider_name, returning_user, "hey-hey-hey")
-        expect(new_user.signup_cta_variant).to be_nil
-      end
+      mock_username(:github, "SpammyMcSpamface")
+      create(:banished_user, username: provider_username(:github))
+      expect do
+        user_from_authorization_service(:github, nil, "navbar_basic")
+      end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+    end
 
-      it "assigns modified username if the username is invalid for #{provider_name}" do
-        mock_username(provider_name, "invalid.username")
+    it "blocks pre-PR banished Google users whose display names had extra spaces or punctuation" do
+      OmniAuth.config.mock_auth[:google_oauth2].info.name = "Ada Mary-Jane"
+      legacy_banished_username = provider_username(:google_oauth2).downcase.gsub(/[^0-9a-z_]/, "")
+      create(:banished_user, username: legacy_banished_username)
+
+      expect do
+        user_from_authorization_service(:google_oauth2, nil, "navbar_basic")
+      end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+    end
+
+    %i[apple google_oauth2].each do |provider_name|
+      it "blocks deleted suspended #{provider_name} accounts from re-registering" do
         new_user = user_from_authorization_service(provider_name)
+        new_user.add_role(:suspended)
+        Users::Delete.call(new_user)
 
-        case provider_name
-        when :apple
-          expect(new_user.username).to match(/invalidusername_\w+/)
-        when :facebook, :google_oauth2
-          expect(new_user.username).to match(/fname_lname_\S*\z/)
-        when :mlh
-          expect(new_user.username).to eq("mlh")
-        else
-          expect(new_user.username).to eq("invalidusername")
-        end
-      end
-
-      it "does not allow previously banished users to sign up again for #{provider_name}" do
-        banished_name = "SpammyMcSpamface"
-        mock_username(provider_name, banished_name)
-
-        create(:banished_user, username: provider_username(provider_name))
         expect do
-          user_from_authorization_service(provider_name, nil, "navbar_basic")
-        end.to raise_error(ActiveRecord::RecordInvalid, /Username has been banished./)
+          user_from_authorization_service(provider_name)
+        end.to raise_error(Authentication::Errors::PreviouslySuspended)
       end
     end
 
-    it "assigns multiple identities to the same user", :aggregate_failures, vcr: { cassette_name: "fastly_sloan" } do
+    it "assigns multiple identities to the same user", :aggregate_failures do
       providers = Authentication::Providers.available
 
       users = []
       Authentication::Providers.available.each do |provider_name|
-        OmniAuth.config.mock_auth[provider_name].info.email = "person1@example.com"
+        OmniAuth.config.mock_auth[provider_name].info.email = "multi-identity@example.com"
 
         users.append(user_from_authorization_service(provider_name))
       end
@@ -1215,10 +1260,18 @@ RSpec.describe User do
   it "does not allow an existing user to change their name to a banished one" do
     banished_name = "SpammyMcSpamface"
     create(:banished_user, username: banished_name)
-    user = create(:user)
 
     user.update(username: banished_name)
     expect(user.errors.full_messages).to include("Username has been banished.")
+  end
+
+  it "allows an existing user to change their username when a linked provider username is banished" do
+    banished_name = "alice"
+    user = create(:user, github_username: banished_name, apple_username: banished_name)
+    create(:banished_user, username: banished_name)
+
+    expect(user.update(username: "clean_new_handle")).to be(true)
+    expect(user.reload.username).to eq("clean_new_handle")
   end
 
   describe "#follow and #all_follows" do
@@ -1324,7 +1377,7 @@ RSpec.describe User do
       user.add_role(:tag_moderator, tags.first)
       user.add_role(:tag_moderator, tags.second)
       user.add_role(:trusted, tags.last)
-      create(:user).add_role(:tag_moderator, tags.last)
+      other_user.add_role(:tag_moderator, tags.last)
 
       expect(user.moderator_for_tags_not_cached).to contain_exactly(tags.first.name, tags.second.name)
       expect(user.moderator_for_tags_not_cached)
@@ -1340,7 +1393,7 @@ RSpec.describe User do
   end
 
   describe "#followed_articles" do
-    let!(:another_user) { create(:user) }
+    let!(:another_user) { other_user }
     let!(:articles) { create_list(:article, 2, user: another_user) }
 
     before do
@@ -1357,7 +1410,7 @@ RSpec.describe User do
   end
 
   describe "#good_standing_followers_count" do
-    let!(:good_user) { create(:user) }
+    let!(:good_user) { other_user }
     let!(:suspended_user) { create(:user, :suspended) }
     let!(:spam_user) { create(:user, :spam) }
 
@@ -1443,6 +1496,7 @@ RSpec.describe User do
 
   describe "#set_initial_roles!" do
     it "adds creator roles if waiting on first user" do
+      clear_shared_users
       allow(Settings::General).to receive(:waiting_on_first_user).and_return(true)
 
       user = create(:user)
@@ -1455,6 +1509,7 @@ RSpec.describe User do
     end
 
     it "does not add creator roles from a stale first_user value once the grant is claimed", :aggregate_failures do
+      clear_shared_users
       first = create(:user)
       first.set_initial_roles!(first_user: true)
       second = create(:user)
@@ -1615,9 +1670,9 @@ RSpec.describe User do
     end
 
     it "returns cached ids of published articles that have been saved to their readinglist" do
-      article = create(:article)
-      article2 = create(:article)
-      article3 = create(:article)
+      article = create(:article, user: other_user)
+      article2 = create(:article, user: other_user)
+      article3 = create(:article, user: other_user)
 
       create(:reading_reaction, user: user, reactable: article)
       create(:reading_reaction, user: user, reactable: article2)
@@ -1644,13 +1699,10 @@ RSpec.describe User do
     end
 
     it "uses user_activity.alltime_reading_list_articles if present before falling back to Reaction query" do
-      article1 = create(:article)
-      article2 = create(:article)
-
-      create(:user_activity, user: user, alltime_reading_list_articles: [article1.id, article2.id])
+      create(:user_activity, user: user, alltime_reading_list_articles: [101, 102])
 
       allow(Reaction).to receive(:readinglist_for_user)
-      expect(user.cached_reading_list_article_ids).to contain_exactly(article1.id, article2.id)
+      expect(user.cached_reading_list_article_ids).to contain_exactly(101, 102)
       expect(Reaction).not_to have_received(:readinglist_for_user)
     end
 
@@ -1840,6 +1892,8 @@ RSpec.describe User do
   describe "#authenticated_through?" do
     let(:provider) { Authentication::Providers.available.first }
 
+    before { omniauth_mock_providers_payload }
+
     it "returns false if provider is not known" do
       expect(build_stubbed(:user).authenticated_through?(:unknown)).to be(false)
     end
@@ -1863,6 +1917,8 @@ RSpec.describe User do
 
   describe "#authenticated_with_all_providers?" do
     let(:provider) { (Authentication::Providers.available - [:apple]).first }
+
+    before { omniauth_mock_providers_payload }
 
     it "returns false if the user has no related identity" do
       expect(user.authenticated_with_all_providers?).to be(false)
@@ -1906,7 +1962,9 @@ RSpec.describe User do
     let(:later) { build(:user) }
 
     before do
-      later.save!
+      Timecop.travel(1.minute.from_now) do
+        later.save!
+      end
 
       Timecop.travel(5.days.ago) do
         early.save!
@@ -1944,6 +2002,8 @@ RSpec.describe User do
 
   describe ".above_average and .average_x_count" do
     context "when there are not yet any articles with score above 0" do
+      before { clear_shared_users }
+
       it "works as expected" do
         expect(described_class.average_articles_count).to be_within(0.1).of(0.0)
         expect(described_class.average_comments_count).to be_within(0.1).of(0.0)
@@ -2102,7 +2162,6 @@ RSpec.describe User do
     end
 
     it "updates user index if user's name has changed" do
-      user = create(:user)
       allow(AlgoliaSearch::SearchIndexWorker).to receive(:perform_async)
       user.update(name: "New Name")
       expect(AlgoliaSearch::SearchIndexWorker).to have_received(:perform_async).with("User", user.id, false).once
@@ -2337,7 +2396,6 @@ RSpec.describe User do
 
   describe "#favorite_allowance" do
     it "returns earned_favorites_count for a non-leader" do
-      user = create(:user)
       user.update!(earned_favorites_count: 3)
       expect(user.favorite_allowance).to eq(3)
     end
@@ -2352,7 +2410,7 @@ RSpec.describe User do
         community_leader_l1_favorite_allowance: 5, community_leader_favorite_refresh_hours: 24,
       )
       leader = create(:user, :community_leader_level_1)
-      create(:article, favorited_by_user: leader, favorited_at: 1.hour.ago)
+      create(:article, user: other_user, favorited_by_user: leader, favorited_at: 1.hour.ago)
 
       expect(leader.favorite_allowance).to eq(4)
     end
@@ -2362,7 +2420,7 @@ RSpec.describe User do
         community_leader_l1_favorite_allowance: 5, community_leader_favorite_refresh_hours: 24,
       )
       leader = create(:user, :community_leader_level_1)
-      create(:article, favorited_by_user: leader, favorited_at: 2.days.ago)
+      create(:article, user: other_user, favorited_by_user: leader, favorited_at: 2.days.ago)
 
       expect(leader.favorite_allowance).to eq(5)
     end
@@ -2372,7 +2430,7 @@ RSpec.describe User do
         community_leader_l1_favorite_allowance: 1, community_leader_favorite_refresh_hours: 24,
       )
       admin_curator = create(:user, :admin, :community_leader_level_1)
-      create(:article, favorited_by_user: admin_curator, favorited_at: 1.hour.ago)
+      create(:article, user: other_user, favorited_by_user: admin_curator, favorited_at: 1.hour.ago)
 
       expect(admin_curator.favorite_allowance).to eq(Float::INFINITY)
     end

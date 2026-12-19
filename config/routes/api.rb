@@ -46,6 +46,7 @@ namespace :followers do
   get :organizations
 end
 resources :readinglist, only: [:index]
+get "/notifications/count", to: "notifications#count"
 
 get "/analytics/totals", to: "analytics#totals"
 get "/analytics/historical", to: "analytics#historical"
@@ -81,6 +82,32 @@ resources :surveys, only: %i[index show create update destroy], param: :id_or_sl
   member do
     get :poll_votes
     get :poll_text_responses
+  end
+end
+
+resources :events, only: %i[index show create update destroy] do
+  member do
+    patch :end_broadcast
+    post :fork, action: :fork_event
+    get :signups
+    get :billboards
+  end
+  resources :memberships,
+            only: %i[index create update destroy],
+            controller: "event_memberships" do
+    member do
+      patch :reorder
+    end
+  end
+  resources :pages,
+            only: %i[index show create update destroy],
+            controller: "event_pages" do
+    member do
+      patch :reorder
+    end
+    collection do
+      post :preview
+    end
   end
 end
 

@@ -1,7 +1,8 @@
 class OrganizationsController < ApplicationController
   skip_before_action :verify_private_forem, only: :confirm_invitation
+  before_action :authenticate_user!, except: %i[members confirm_invitation]
   after_action :verify_authorized
-  skip_after_action :verify_authorized, only: [:members, :confirm_invitation]
+  skip_after_action :verify_authorized, only: %i[members confirm_invitation]
 
   ORGANIZATIONS_PERMITTED_PARAMS = %i[
     id
@@ -54,8 +55,8 @@ class OrganizationsController < ApplicationController
   def update
     @user = current_user
     @tab = "organization"
-    @organizations = current_user.organizations.order(name: :asc)
     set_organization
+    @organizations = current_user.organizations.order(name: :asc)
 
     unless valid_image?
       render template: "users/edit"
@@ -77,6 +78,7 @@ class OrganizationsController < ApplicationController
 
   def destroy
     organization = Organization.find_by(id: params[:id])
+    not_found unless organization
     authorize organization
 
     Organizations::DeleteWorker.perform_async(organization.id, current_user.id, true)
@@ -106,11 +108,14 @@ class OrganizationsController < ApplicationController
       end
       return
     end
-    @members = @organization.active_users
-
     respond_to do |format|
-      format.json { render json: @members.to_json(only: %i[id name username]) }
-      format.html
+      format.json do
+        @members = @organization.active_users.select(:id, :name, :username)
+        render json: @members.to_json(only: %i[id name username])
+      end
+      format.html do
+        @members = @organization.active_users
+      end
     end
   end
 

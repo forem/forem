@@ -1,18 +1,18 @@
 require "rails_helper"
 
-describe Rack, ".attack", throttle: true, type: :request do
-  before do
-    @old_store = Rack::Attack.cache.store
+RSpec.describe Rack, ".attack", :throttle, type: :request do
+  around do |example|
+    previous_store = Rack::Attack.cache.store
+    previous_fastly_key = ENV.fetch("FASTLY_API_KEY", nil)
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
-    allow(Honeycomb).to receive(:add_field)
     ENV["FASTLY_API_KEY"] = "12345"
+    example.run
+  ensure
+    ENV["FASTLY_API_KEY"] = previous_fastly_key
+    Rack::Attack.cache.store = previous_store
   end
 
-  after do
-    ENV["FASTLY_API_KEY"] = nil
-    Rack::Attack.cache.store.clear
-    Rack::Attack.cache.store = @old_store
-  end
+  before { allow(Honeycomb).to receive(:add_field) }
 
   describe "search_throttle" do
     it "throttles signed-out /search endpoints after 4 requests per second based on IP" do
@@ -113,21 +113,26 @@ describe Rack, ".attack", throttle: true, type: :request do
   end
 
   describe "search_feed_content_throttle" do
+    let(:params) { { feed_params: { class_name: "Article", sort_by: "hotness_score" } } }
+
     before do
       allow(Homepage::FetchArticles).to receive(:call).and_return([])
       allow(Search::Article).to receive(:search_documents).and_return([])
     end
 
     it "throttles signed-out /search/feed_content after 10 requests per minute" do
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
         valid_responses = (1..10).map do |i|
           Timecop.travel(start_time + i.seconds)
-          get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
+          get "/search/feed_content", params: params, headers: headers
         end
         Timecop.travel(start_time + 11.seconds)
-        throttled_response = get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
-        new_ip_response = get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "HTTP_FASTLY_CLIENT_IP" => "1.1.1.1" }
+        throttled_response = get "/search/feed_content", params: params, headers: headers
+        new_ip_response = get "/search/feed_content", params: params,
+                                                      headers: { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.2" }
 
         valid_responses.each { |r| expect(r).not_to eq(429) }
         expect(throttled_response).to eq(429)
@@ -137,8 +142,7 @@ describe Rack, ".attack", throttle: true, type: :request do
 
     it "allows up to 60 requests per minute for signed-in users on /search/feed_content", :aggregate_failures do
       sign_in create(:user)
-      params = { feed_params: { class_name: "Article", sort_by: "hotness_score" } }
-      headers = { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
 
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
@@ -155,15 +159,17 @@ describe Rack, ".attack", throttle: true, type: :request do
     end
 
     it "falls back to Rails remote_ip if HTTP_FASTLY_CLIENT_IP is blank/missing" do
+      headers = { "REMOTE_ADDR" => "192.0.2.3" }
+
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
         valid_responses = (1..10).map do |i|
           Timecop.travel(start_time + i.seconds)
-          get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "REMOTE_ADDR" => "9.9.9.9" }
+          get "/search/feed_content", params: params, headers: headers
         end
         Timecop.travel(start_time + 11.seconds)
-        throttled_response = get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "REMOTE_ADDR" => "9.9.9.9" }
-        new_ip_response = get "/search/feed_content", params: { feed_params: { class_name: "Article", sort_by: "hotness_score" } }, headers: { "REMOTE_ADDR" => "1.1.1.1" }
+        throttled_response = get "/search/feed_content", params: params, headers: headers
+        new_ip_response = get "/search/feed_content", params: params, headers: { "REMOTE_ADDR" => "192.0.2.2" }
 
         valid_responses.each { |r| expect(r).not_to eq(429) }
         expect(throttled_response).to eq(429)
@@ -174,8 +180,7 @@ describe Rack, ".attack", throttle: true, type: :request do
     it "throttles /search/feed_content/ with trailing slash" do
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
-        params = { feed_params: { class_name: "Article", sort_by: "hotness_score" } }
-        headers = { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
+        headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
 
         valid_responses = (1..10).map do |i|
           Timecop.travel(start_time + i.seconds)
@@ -485,8 +490,12 @@ describe Rack, ".attack", throttle: true, type: :request do
           get api_articles_path, headers: { "HTTP_FASTLY_CLIENT_IP" => "10.0.0.#{i}", "api-key" => api_secret.secret }
         end
         Timecop.travel(start_time + 41.seconds)
-        throttled_response = get api_articles_path, headers: { "HTTP_FASTLY_CLIENT_IP" => "10.0.0.99", "api-key" => api_secret.secret }
-        new_key_response = get api_articles_path, headers: { "HTTP_FASTLY_CLIENT_IP" => "10.0.0.100", "api-key" => another_api_secret.secret }
+        throttled_response = get api_articles_path,
+                                 headers: { "HTTP_FASTLY_CLIENT_IP" => "10.0.0.99", "api-key" => api_secret.secret }
+        new_key_response = get api_articles_path,
+                               headers: {
+                                 "HTTP_FASTLY_CLIENT_IP" => "10.0.0.100", "api-key" => another_api_secret.secret
+                               }
 
         valid_responses.each { |r| expect(r).not_to eq(429) }
         expect(throttled_response).to eq(429)
@@ -528,14 +537,14 @@ describe Rack, ".attack", throttle: true, type: :request do
     end
 
     it "throttles api write endpoints when multiple API keys are used from the same IP" do
-      api_secret_1 = create(:api_secret)
-      api_secret_2 = create(:api_secret)
+      first_headers = headers
+      second_headers = dif_headers
       params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
 
       Timecop.freeze do
-        valid_response = post api_articles_path, params: params, headers: { "api-key" => api_secret_1.secret, "content-type" => "application/json", "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
+        valid_response = post api_articles_path, params: params, headers: first_headers
         # Same IP, different API key - should be throttled by IP limit
-        throttled_response = post api_articles_path, params: params, headers: { "api-key" => api_secret_2.secret, "content-type" => "application/json", "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
+        throttled_response = post api_articles_path, params: params, headers: second_headers
 
         expect(valid_response).not_to eq(429)
         expect(throttled_response).to eq(429)
@@ -649,40 +658,6 @@ describe Rack, ".attack", throttle: true, type: :request do
         expect(responses).to all(eq(200))
       end
     end
-  end
-
-  describe "tag_throttle" do
-    let(:user) { create(:user) }
-    let(:headers) { { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" } }
-    let(:dif_headers) { { "HTTP_FASTLY_CLIENT_IP" => "1.1.1.1" } }
-
-    before do
-      sign_in user
-    end
-
-    # rubocop:disable RSpec/AnyInstance, RSpec/ExampleLength
-    it "no longer throttles tag pages (edge cached)", :aggregate_failures do
-      allow_any_instance_of(Stories::TaggedArticlesController).to receive(:tagged_count).and_return(0)
-      allow_any_instance_of(Stories::TaggedArticlesController).to receive(:stories_by_timeframe)
-        .and_return(Article.none)
-      allow(Articles::Feeds::Tag).to receive(:call).and_return(Article.none)
-      tag_path = "/t/#{create(:tag).name}"
-
-      get tag_path, headers: headers # warm up the slow endpoint
-
-      Timecop.freeze do
-        # Tag pages are now edge cached, so no throttling should occur
-        valid_responses = Array.new(50).map do
-          get tag_path, headers: headers
-        end
-        new_response = get tag_path, headers: dif_headers
-
-        # All requests should succeed (no throttling for edge-cached content)
-        valid_responses.each { |r| expect(r).not_to eq(429) }
-        expect(new_response).not_to eq(429)
-      end
-    end
-    # rubocop:enable RSpec/AnyInstance, RSpec/ExampleLength
   end
 
   describe "forgot_password_throttle" do
@@ -832,39 +807,58 @@ describe Rack, ".attack", throttle: true, type: :request do
     end
   end
 
-  describe "edge-cached page throttling removal" do
-    it "confirms that edge-cached pages are no longer throttled" do
-      # These pages are edge-cached globally, so Rack Attack rules were removed
-      # to reduce Redis overhead since they rarely apply
-      
+  describe "edge-cached pages" do
+    let(:middleware) { Rack::Attack.new(->(_env) { [204, {}, []] }) }
+
+    def expect_no_throttle(env)
+      expect(env["rack.attack.called"]).to be(true)
+      expect(env["rack.attack.throttle_data"]).to be_nil
+    end
+
+    def expect_unthrottled_get(path, ip: "192.0.2.1")
+      get path, headers: { "HTTP_FASTLY_CLIENT_IP" => ip }
+      expect(response).to have_http_status(:ok)
+      expect_no_throttle(request.env)
+    end
+
+    def expect_unthrottled_burst(path, signed_in: false)
+      aggregate_failures(path) do
+        expect_unthrottled_get(path)
+
+        # Exercise the same rules and counters between the first and last full Rails requests.
+        headers = request.env.slice("HTTP_FASTLY_CLIENT_IP", "REMOTE_ADDR", "HTTP_COOKIE")
+        headers["rack.session"] = request.session.to_hash
+        48.times do
+          env = Rack::MockRequest.env_for(path, headers)
+          status, = middleware.call(env)
+          expect(status).to eq(204)
+          expect(Rack::Attack.user_signed_in?(Rack::Attack::Request.new(env))).to be(signed_in)
+          expect_no_throttle(env)
+        end
+
+        expect_unthrottled_get(path)
+      end
+    end
+
+    it "does not throttle signed-out home, latest, article or tag pages", :aggregate_failures do
       Timecop.freeze do
-        # Homepage should not be throttled (edge cached)
-        homepage_responses = Array.new(50).map do
-          get "/", headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
-        end
-        
-        # Latest should not be throttled (edge cached)
-        latest_responses = Array.new(50).map do
-          get "/latest", headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
-        end
-        
-        # Article pages should not be throttled (edge cached)
+        expect_unthrottled_burst("/")
+        expect_unthrottled_burst("/latest")
+
         article = create(:article, published: true)
-        article_responses = Array.new(50).map do
-          get "/#{article.user.username}/#{article.slug}", headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
-        end
-        
-        # Tag pages should not be throttled (edge cached)
-        tag = create(:tag)
-        tag_responses = Array.new(50).map do
-          get "/t/#{tag.name}", headers: { "HTTP_FASTLY_CLIENT_IP" => "5.6.7.8" }
-        end
-        
-        # All should succeed (no throttling for edge-cached content)
-        homepage_responses.each { |r| expect(r).not_to eq(429) }
-        latest_responses.each { |r| expect(r).not_to eq(429) }
-        article_responses.each { |r| expect(r).not_to eq(429) }
-        tag_responses.each { |r| expect(r).not_to eq(429) }
+        expect_unthrottled_burst("/#{article.user.username}/#{article.slug}")
+        expect_unthrottled_burst("/t/#{create(:tag).name}")
+      end
+    end
+
+    it "does not throttle signed-in tag requests from the same or a different IP", :aggregate_failures do
+      sign_in create(:user)
+      path = "/t/#{create(:tag).name}"
+      expect_unthrottled_get(path)
+
+      Timecop.freeze do
+        expect_unthrottled_burst(path, signed_in: true)
+        expect_unthrottled_get(path, ip: "192.0.2.2")
       end
     end
   end
@@ -878,6 +872,19 @@ describe Rack, ".attack", throttle: true, type: :request do
         expect(Rack::Attack::Request.new(env)).to be_agent_view_request
       end
       expect(Rack::Attack::Request.new(Rack::MockRequest.env_for("/terms"))).not_to be_agent_view_request
+    end
+
+    it "keeps authorized fetchers and enabled live agents out of the anonymous Markdown budget" do
+      allow(AgentPages::Config).to receive(:fetcher_key).and_return("fetcher-secret")
+      Settings::General.agent_pages_enabled = true
+      Settings::General.agent_pages_enabled_user_agents = ["chatgpt-user"]
+      markdown = ->(headers) { Rack::Attack::Request.new(Rack::MockRequest.env_for("/index.md").merge(headers)) }
+
+      expect(markdown.call("HTTP_X_FOREM_AGENT_FETCHER_KEY" => "fetcher-secret")).not_to be_agent_view_request
+      expect(markdown.call("HTTP_USER_AGENT" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)"))
+        .not_to be_agent_view_request
+      expect(markdown.call("HTTP_X_FOREM_AGENT_FETCHER_KEY" => "wrong")).to be_agent_view_request
+      expect(markdown.call("HTTP_USER_AGENT" => "Mozilla/5.0 (compatible; ClaudeBot/1.0)")).to be_agent_view_request
     end
 
     it "throttles unauthenticated ?agent_view=1 previews even with spoofed api-key or remember cookie" do

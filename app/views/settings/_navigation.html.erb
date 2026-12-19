@@ -1,0 +1,30 @@
+<aside class="crayons-layout__sidebar-left">
+  <nav class="settings-nav" aria-label="<%= t("views.settings.meta.title") %>" id="<%= personal ? "user-settings-nav" : "org-settings-nav" %>">
+    <div class="settings-nav__controls">
+      <select class="crayons-select m:hidden" hidden id="<%= personal ? "mobile-page-selector" : "org-section-selector" %>"
+              aria-label="<%= t("views.settings.navigation.section") %>">
+        <% links.each do |key, label, path| %>
+          <%= tag.option label, value: path, selected: current == key %>
+        <% end %>
+      </select>
+      <label class="settings-search" hidden>
+        <%= crayons_icon_tag("search", width: 18, height: 18, aria_hidden: true) %>
+        <input id="settings-search" class="crayons-textfield" type="search" autocomplete="off"
+               aria-label="<%= t("views.settings.navigation.search") %>" aria-controls="settings-results"
+               placeholder="<%= t("views.settings.navigation.prompt") %>">
+      </label>
+    </div>
+    <div id="settings-results" hidden data-sections="<%= (personal ? settings_search_sections : {}).to_json %>">
+      <p role="status" hidden><%= t("views.settings.navigation.empty") %></p>
+    </div>
+    <div class="settings-nav__links">
+      <% links.each do |key, label, path, icon| %>
+        <% indicator = path.start_with?("#") ? "location" : "page" %>
+        <%= link_to path, class: "settings-nav__link", data: { section: key }, aria: { current: (indicator if current == key) } do %>
+          <%= crayons_icon_tag(icon, width: 19, height: 19, aria_hidden: true) %>
+          <span><%= label %></span>
+        <% end %>
+      <% end %>
+    </div>
+  </nav>
+</aside>

@@ -344,6 +344,7 @@ en:
               resource_admin_organization_directory: "Organization Directory Admin"
               resource_admin_organization_page_management: Organization Page Management Admin
               resource_admin_spam_report: "Spam Report Admin"
+              resource_admin_user_moderation: "User Moderation Admin"
               resource_admin_podcast: Podcast Admin
               resource_admin_navigation_link: Navigation Link Admin
               resource_admin_request_redirect: Request Redirect Admin
@@ -527,6 +528,7 @@ en:
           "Resource Admin: OrganizationDirectory": "Organization Directory Admin"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: SpamReport": "Spam Report Admin"
+          "Resource Admin: UserModeration": "User Moderation Admin"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"
@@ -657,6 +659,18 @@ en:
           revoke: Revoke Verification
           verified_notice: "This organization is verified (since %{date})."
           verification_url: Verification URL
+        related_cards:
+          heading: "Related cards"
+          description: "Articles that mention this organization, or carry one of its related tags, can show its card in the post sidebar."
+          tags_label: "Related tags"
+          tags_description: "Up to %{max} tags, separated by commas. Articles with any of these tags show this organization's card."
+          tags_placeholder: "e.g. observability, tracing"
+          tags_submit: "Save tags"
+          hide_label: "Hide related cards"
+          hide_description: "Stops this organization's cards, and billboards made for it in the related slot, from showing next to articles."
+          hide: "Hide related cards"
+          show: "Show related cards"
+          hidden_notice: "Related cards for this organization are hidden."
         fully_trusted:
           label: Fully Trusted Organization
           description: When enabled, this organization can add members directly without requiring confirmation. Members will receive a notification email instead of an invitation.
@@ -773,6 +787,98 @@ en:
           threshold: "Threshold"
           default: "default"
       events:
+        fields:
+          title_example: Open Source Summit 2027
+          slug_hint: Use lowercase letters, numbers and dashes, like open-source.
+          variation_hint: Identify the edition or session, like 2027 or keynote.
+          description: Description
+          description_hint: Summarize the event in one or two sentences for social previews and billboards. This also appears on the page when the body is blank.
+          tags_hint: Separate tags with commas. The first tag determines which community posts appear.
+          location_hint: A venue, city or online meeting place.
+          format_hint: Use a short label like In person, Online or Hybrid.
+          body: Page body (Markdown)
+          body_hint: Supports Markdown and Liquid tags. Leave blank to use the description.
+          details_hint: Share the full agenda, speaker bios, rules or FAQs with API clients. This field does not appear on the public event page.
+          stream_hint: YouTube, Twitch and StreamYard links become embed URLs when saved.
+          chat: Chat embed URL
+          chat_hint: Optional link to a YouTube or Twitch live chat.
+          billboard: Billboard broadcast
+          broadcast_hint: Choose who sees the event billboard.
+          no_broadcast: No broadcast
+          tagged_broadcast: Match event tags
+          global_broadcast: Everyone
+          follow_tags: Tags to follow on challenge signup
+          follow_hint: People who join automatically follow these comma-separated tags.
+          published_hint: Make the event public. Leave unchecked to save an admin-only draft.
+          elevated_hint: Highlight the event in the home page sidebar.
+          manual: End broadcast manually
+          manual_hint: Keep billboards active past the event end time until you stop them.
+          target: Destination page
+          target_hint: Choose an existing page for the redirect.
+          no_target: No redirect
+          delegate: Redirect to page
+          delegate_hint: Send visitors directly to the selected page.
+          remove_parent: Remove %{title}
+        create: Create event
+        update: Save changes
+        errors:
+          one: 1 error prohibited this event from being saved
+          other: "%{count} errors prohibited this event from being saved"
+        basics: Basics
+        branding: Branding
+        parents: Parents
+        content: Content
+        publishing: Publishing
+        event_name_slug: Event name slug
+        event_variation_slug: Event variation slug
+        tags: Tags
+        host: Host organization
+        timing: Schedule and broadcast
+        broadcast: Broadcast
+        manual_end: Manual end
+        closed: Closed
+        waiting: Waiting for a manual stop
+        starts: Start time
+        ends: End time
+        automatic: Automatic
+        custom: Custom
+        stream_data: Stream and event data
+        stream_url: Primary stream URL
+        full_details: API and agent context
+        no_details: No additional details provided.
+        billboards: Generated billboards
+        end_broadcast: End Broadcast
+        end_confirm: End this broadcast and remove all active billboards?
+        test_stream: Test stream transition
+        display_area: Display area
+        billboard_settings: Admin settings
+        broadcast_live: Broadcasting now
+        broadcast_scheduled: Scheduled to go live with the event
+        broadcast_off: Unpublished
+        no_billboards: No billboards yet. Check the broadcast settings or wait for generation to finish.
+        email_signups: Email all signups
+        deleted_user: Deleted user
+        role_for: Track or role for %{title}
+        edit_short: Edit
+        preview_short: View
+        menu: Admin menu
+        heading: Events
+        new: New event
+        edit: Edit event
+        edit_title: Edit %{title}
+        directory: View directory
+        preview: View event
+        preview_title: View %{title}
+        manage_title: Manage %{title}
+        delete: Delete
+        delete_confirm: Delete %{title}?
+        sections: Event sections
+        view: List layout
+        title: Title
+        type: Type
+        status_label: Status
+        actions: Actions
+        schedule: Schedule
         fork: "Fork"
         fork_event: "Fork Event"
         status:

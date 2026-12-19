@@ -10,28 +10,58 @@ module Authentication
     USED_JTI_CACHE_KEY_PREFIX = "auth_pass_token:used".freeze
 
     class << self
-      def encode_auth_pass(user)
+      def encode_auth_pass(user, target_origin:)
+        normalized_origin = normalize_target_origin(target_origin)
+        raise ArgumentError, "target_origin must be a valid http(s) origin" if normalized_origin.blank?
+
         now_time = Time.current
         now_sec = now_time.to_i
         payload = {
           user_id: user.id,
           exp: now_sec + AUTH_PASS_EXPIRY.to_i,
           iat: now_sec,
-          iat_ms: timestamp_ms(now_time),
+          iat_ms: issued_at_ms_for(user.id, now_time),
           jti: SecureRandom.uuid,
           purpose: AUTH_PASS_PURPOSE,
-          salt: salt_fingerprint(user)
+          salt: salt_fingerprint(user),
+          aud: normalized_origin
         }
         JWT.encode(payload, auth_pass_secret, "HS256")
       end
 
-      def decode_auth_pass(token)
+      def decode_auth_pass(token, expected_origin: nil)
         return unless token.is_a?(String) && token.present?
 
         payload = verify_jwt(token, auth_pass_secret)
         return unless valid_auth_pass_claims?(payload)
+        return unless expected_origin.nil? || valid_auth_pass_origin?(payload, expected_origin)
 
         payload
+      end
+
+      def valid_auth_pass_origin?(payload, expected_origin)
+        return false unless payload.is_a?(Hash)
+
+        token_origin = payload["aud"]
+        normalized_expected = normalize_target_origin(expected_origin)
+        return false unless non_empty_string?(token_origin) && non_empty_string?(normalized_expected)
+
+        token_origin.bytesize == normalized_expected.bytesize &&
+          ActiveSupport::SecurityUtils.secure_compare(token_origin, normalized_expected)
+      end
+
+      def normalize_target_origin(origin)
+        return unless origin.is_a?(String) && origin.valid_encoding? && origin.present?
+
+        uri = URI.parse(origin.strip)
+        scheme = uri.scheme&.downcase
+        host = uri.host&.downcase
+        return unless %w[http https].include?(scheme) && host.present?
+
+        port_suffix = uri.port && [80, 443].exclude?(uri.port) ? ":#{uri.port}" : ""
+        "#{scheme}://#{host}#{port_suffix}"
+      rescue URI::InvalidURIError
+        nil
       end
 
       def consume_auth_pass_jti!(payload)
@@ -54,7 +84,7 @@ module Authentication
           user_id: user.id,
           exp: now_sec + MOBILE_API_EXPIRY.to_i,
           iat: now_sec,
-          iat_ms: timestamp_ms(now_time),
+          iat_ms: issued_at_ms_for(user.id, now_time),
           purpose: MOBILE_API_PURPOSE,
           salt: salt_fingerprint(user)
         }
@@ -89,11 +119,12 @@ module Authentication
       def revoke_for_user!(user_id)
         return if user_id.blank?
 
-        Rails.cache.write(
-          "#{REVOCATION_CACHE_KEY_PREFIX}:#{user_id}",
-          timestamp_ms(Time.current),
-          expires_in: MOBILE_API_EXPIRY,
-        )
+        key = "#{REVOCATION_CACHE_KEY_PREFIX}:#{user_id}"
+        existing = Rails.cache.read(key)
+        revoked_ms = timestamp_ms(Time.current)
+        revoked_ms = existing + 1 if existing.is_a?(Integer) && revoked_ms <= existing
+
+        Rails.cache.write(key, revoked_ms, expires_in: MOBILE_API_EXPIRY)
       end
 
       def revoked_at_for(user_id)
@@ -114,6 +145,7 @@ module Authentication
         return false unless payload.is_a?(Hash) && payload["purpose"] == AUTH_PASS_PURPOSE
         return false unless payload["user_id"].present? && non_empty_string?(payload["jti"])
         return false unless non_empty_string?(payload["salt"])
+        return false unless non_empty_string?(payload["aud"])
 
         valid_auth_pass_timestamps?(payload)
       end
@@ -144,6 +176,14 @@ module Authentication
         else
           false
         end
+      end
+
+      def issued_at_ms_for(user_id, now_time)
+        now_ms = timestamp_ms(now_time)
+        revoked_at_ms = revoked_at_ms_for(user_id)
+        return now_ms unless revoked_at_ms.is_a?(Integer) && now_ms <= revoked_at_ms
+
+        revoked_at_ms + 1
       end
 
       def timestamp_ms(time)

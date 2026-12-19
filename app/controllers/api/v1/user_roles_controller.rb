@@ -2,20 +2,25 @@ module Api
   module V1
     class UserRolesController < ApiController
       before_action :authenticate_with_api_key!
+      before_action :set_no_cache_header
 
       # 'suspended' is also known as 'suspend' for historical reasons
       SUSPEND_MODE = %w[suspend suspended].freeze
       ROLES = (SUSPEND_MODE + %w[limited spam trusted base_subscriber]).freeze
 
       before_action :check_role
-      before_action :set_target_user
       before_action :authorize_role_management
+      before_action :set_target_user
 
       rescue_from StandardError, with: :unprocessable_error
+      rescue_from Pundit::NotAuthorizedError, with: :error_unauthorized
+      rescue_from RateLimitChecker::LimitReached, with: :error_too_many_requests
 
       def update
         if suspend_mode? # suspend user requires more data, such as note
           suspend_target_user
+        elsif spam_role?
+          return unless mark_target_user_as_spam
         elsif base_subscriber? && @target_user.base_subscriber?
           # Idempotent: granting again would re-send the base subscriber email
           nil
@@ -53,13 +58,44 @@ module Api
       end
 
       def authorize_role_management
-        authorize(@target_user, :manage_user_roles?)
+        if spam_update_action?
+          authorize(:user_moderation, :mark_spam?)
+        else
+          authorize(User, :manage_user_roles?)
+        end
       rescue Pundit::NotAuthorizedError
         error_unauthorized
       end
 
       def base_subscriber?
         params[:role] == "base_subscriber"
+      end
+
+      def spam_role?
+        params[:role] == "spam"
+      end
+
+      def spam_update_action?
+        action_name == "update" && spam_role?
+      end
+
+      def mark_target_user_as_spam
+        result = Users::MarkAsSpam.call(
+          actor: @user,
+          target_user: @target_user,
+          note: params[:note],
+          audit_channel: :admin_api,
+          enforce_rate_limit: true,
+        )
+        return true if result.status == :ok
+
+        error_unprocessable_entity(result.error)
+        false
+      end
+
+      def set_no_cache_header
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Surrogate-Control"] = "no-store"
       end
 
       def check_role

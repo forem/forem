@@ -16,7 +16,20 @@ fr:
         one: Show one badge
         other: Show all %{count} badges
       heading: Badges
-      desc: Receive badges for being awesome! Click on a badge to see how you can earn it.
+      desc: Ouvrez un badge pour savoir comment l’obtenir.
+      back: Retour aux badges
+      filters:
+        label: Filtrer les badges
+        all: "Tous (%{total})"
+        earned: "Obtenus (%{total})"
+        unearned: "Non obtenus (%{total})"
+      earned:
+        one: Obtenu
+        other: "Obtenu %{count} fois"
+      empty:
+        all: Cette communauté n’a pas encore de badges.
+        earned: Vous n’avez pas encore de badge. Sélectionnez « Tous » et ouvrez un badge pour savoir comment l’obtenir.
+        unearned: Vous avez obtenu tous les badges de cette collection !
       icon_close: Close
       gotit: Got it
       indicator: "%{user} a obtenu ce badge %{number} fois."
@@ -92,6 +105,17 @@ fr:
         heading: "%{series} Series' Articles"
         back: Back to %{user}'s Series
         empty: This series doesn't have any articles
+        parts_count:
+          one: "%{count} partie"
+          other: "%{count} parties"
+        total_reading_time:
+          one: "%{count} min de lecture au total"
+          other: "%{count} min de lecture au total"
+        start_reading: Commencer la lecture
+        sort:
+          aria_label: Trier les articles de la série
+          oldest: Plus anciens d'abord
+          newest: Plus récents d'abord
     stats:
       meta:
         title: Stats for Your Article

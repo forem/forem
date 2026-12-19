@@ -821,6 +821,17 @@ RSpec.describe Authentication::Authenticator, type: :service do
   describe "concurrent signup and email normalization" do
     let(:auth_payload) { OmniAuth.config.mock_auth[:github].deep_dup }
 
+    it "creates and remembers a confirmed user when Facebook or Forem withholds the email", :aggregate_failures do
+      %i[facebook forem].each do |provider|
+        payload = OmniAuth.config.mock_auth[provider].deep_dup
+        [payload[:info], payload[:extra][:raw_info]].each { |section| section.delete(:email) }
+        user = nil
+        expect { user = described_class.call(payload) }.to change(User, :count).by(1)
+        expect(user.email).to be_nil
+        expect(user).to be_confirmed.and have_attributes(remember_token: be_present, remember_created_at: be_present)
+      end
+    end
+
     it "matches an existing user when the provider returns an uppercase or padded email", :aggregate_failures do
       existing_user = create(:user, email: "mixedcase@example.com")
       auth_payload.info.email = "  MixedCase@Example.com "
@@ -1144,6 +1155,233 @@ RSpec.describe Authentication::Authenticator, type: :service do
       expect(authenticated_user).not_to eq(existing_user)
       expect(Identity.find_by(provider: "mlh", uid: auth_payload.uid)&.user).to eq(authenticated_user)
       expect(existing_user.identities.where(provider: "mlh")).to be_empty
+    end
+
+    it "assigns a temporary username when a provider's derived username is already taken", :aggregate_failures do
+      auth = OmniAuth.config.mock_auth
+      apple_stem = "#{auth[:apple].info.first_name}_#{auth[:apple].info.last_name}".downcase
+      taken_usernames = {
+        apple: [apple_stem, apple_stem.delete("_")],
+        twitter: [auth[:twitter].info.nickname.downcase.delete(".")],
+        facebook: [Authentication::Providers::Facebook.new(auth[:facebook]).user_nickname.downcase],
+        forem: [auth[:forem].info.user_nickname.downcase]
+      }
+      taken_usernames.values.flatten.uniq.each { |username| create(:user, username: username) }
+      taken_usernames.each do |provider, candidates|
+        created = nil
+        expect { created = described_class.call(auth[provider]) }.to change(User, :count).by(1)
+        expect(created.username).to match(/\A#{Regexp.escape(candidates.first)}_\d+\z/)
+      end
+    end
+  end
+
+  describe "reclaiming an unconfirmed account" do
+    let(:shared_email) { "victim@example.com" }
+    let(:attacker_password) { "attacker-password-123" }
+    let(:auth_payload) do
+      payload = OmniAuth.config.mock_auth[:github].deep_dup
+      payload.uid = "github-victim-uid-123"
+      payload.info.email = "  Victim@Example.com "
+      payload
+    end
+
+    it "rotates credentials, invalidates pre-existing tokens, and confirms the account", :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+
+      attacker_account = create(
+        :user,
+        email: shared_email,
+        password: attacker_password,
+        password_confirmation: attacker_password,
+        confirmed_at: nil,
+        registered: true,
+        registered_at: Time.current,
+      )
+      old_confirmation_token = "old-confirm-token-123"
+      old_remember_token = "old-remember-token-123"
+      attacker_account.update_columns(
+        confirmation_token: old_confirmation_token,
+        confirmation_sent_at: 1.hour.ago,
+        unconfirmed_email: "attacker-reconfirm@example.com",
+        reset_password_token: "old-reset-digest",
+        reset_password_sent_at: 1.hour.ago,
+        sign_in_token: "1234567890",
+        sign_in_token_sent_at: 5.minutes.ago,
+        unlock_token: "old-unlock-digest",
+        remember_token: old_remember_token,
+        remember_created_at: 1.hour.ago,
+        current_sign_in_at: Time.current,
+      )
+      old_encrypted_password = attacker_account.encrypted_password
+      old_jwt = Authentication::AuthToken.encode_mobile_api(attacker_account)
+      old_jwt_payload = JWT.decode(old_jwt, Rails.application.secret_key_base, true, algorithm: "HS256")[0]
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(attacker_account.id)
+      expect(returned_user.identities.find_by(provider: "github", uid: "github-victim-uid-123")).to be_present
+      expect(returned_user.confirmed?).to be(true)
+      expect(returned_user.valid_password?(attacker_password)).to be(false)
+      expect(returned_user.encrypted_password).not_to eq(old_encrypted_password)
+      expect(returned_user.confirmation_token).to be_nil
+      expect(returned_user.confirmation_sent_at).to be_nil
+      expect(returned_user.unconfirmed_email).to be_nil
+      expect(returned_user.reset_password_token).to be_nil
+      expect(returned_user.reset_password_sent_at).to be_nil
+      expect(returned_user.sign_in_token).to be_nil
+      expect(returned_user.sign_in_token_sent_at).to be_nil
+      expect(returned_user.unlock_token).to be_nil
+      expect(returned_user.remember_token).to be_present
+      expect(returned_user.remember_token).not_to eq(old_remember_token)
+      expect(returned_user.remember_me?(old_remember_token, Time.current)).to be(false)
+      expect(Authentication::AuthToken.valid_for_user?(old_jwt_payload, returned_user)).to be(false)
+
+      confirmation_attempt = User.confirm_by_token(old_confirmation_token)
+      expect(confirmation_attempt.errors).not_to be_empty
+    end
+
+    it "rotates credentials and confirms when an unconfirmed account already has a linked identity with matching email",
+       :aggregate_failures do
+      unconfirmed_user = create(
+        :user,
+        email: shared_email,
+        password: attacker_password,
+        password_confirmation: attacker_password,
+        confirmed_at: nil,
+      )
+      Identity.create!(user: unconfirmed_user, provider: "github", uid: auth_payload.uid)
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(unconfirmed_user.id)
+      expect(returned_user.confirmed?).to be(true)
+      expect(returned_user.valid_password?(attacker_password)).to be(false)
+      expect(returned_user.confirmation_token).to be_nil
+    end
+
+    it "does not confirm an unconfirmed account with a linked identity when the provider email does not match",
+       :aggregate_failures do
+      unconfirmed_user = create(
+        :user,
+        email: shared_email,
+        password: attacker_password,
+        password_confirmation: attacker_password,
+        confirmed_at: nil,
+      )
+      Identity.create!(user: unconfirmed_user, provider: "github", uid: auth_payload.uid)
+      auth_payload.info.email = "different@example.com"
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(unconfirmed_user.id)
+      expect(returned_user.confirmed?).to be(false)
+      expect(returned_user.valid_password?(attacker_password)).to be(true)
+    end
+
+    it "preserves the password of an already-confirmed user when linking a new OAuth provider",
+       :aggregate_failures do
+      user_password = "legit-user-password-123"
+      confirmed_user = create(
+        :user,
+        email: shared_email,
+        password: user_password,
+        password_confirmation: user_password,
+        confirmed_at: 1.day.ago,
+      )
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(confirmed_user.id)
+      expect(returned_user.confirmed?).to be(true)
+      expect(returned_user.valid_password?(user_password)).to be(true)
+    end
+
+    it "preserves the password when an already signed-in unconfirmed user connects a provider",
+       :aggregate_failures do
+      user_password = "signed-in-unconfirmed-pass"
+      unconfirmed_user = create(
+        :user,
+        email: shared_email,
+        password: user_password,
+        password_confirmation: user_password,
+        confirmed_at: nil,
+      )
+
+      returned_user = described_class.call(auth_payload, current_user: unconfirmed_user)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(unconfirmed_user.id)
+      expect(returned_user.confirmed?).to be(false)
+      expect(returned_user.valid_password?(user_password)).to be(true)
+    end
+
+    it "rotates credentials without confirming or mutating provider handles for a suspended unconfirmed account",
+       :aggregate_failures do
+      suspended_unconfirmed = create(
+        :user,
+        email: shared_email,
+        password: attacker_password,
+        password_confirmation: attacker_password,
+        confirmed_at: nil,
+        github_username: "original_handle",
+      )
+      suspended_unconfirmed.add_role(:suspended)
+      suspended_unconfirmed.update_columns(confirmation_token: "suspended-confirm-tok")
+      auth_payload.info.nickname = "changed_handle"
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(suspended_unconfirmed.id)
+      expect(returned_user.confirmed?).to be(false)
+      expect(returned_user.valid_password?(attacker_password)).to be(false)
+      expect(returned_user.confirmation_token).to be_nil
+      expect(returned_user.github_username).to eq("original_handle")
+    end
+
+    it "accepts and confirms a pending admin invitation when claimed via OAuth", :aggregate_failures do
+      invited_user = User.invite!(
+        { email: shared_email, username: "invited_dev", registered: false },
+        nil,
+      )
+      raw_invitation_token = invited_user.raw_invitation_token
+      invited_user.update_columns(name: nil)
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(invited_user.id)
+      expect(returned_user.confirmed?).to be(true)
+      expect(returned_user.registered).to be(true)
+      expect(returned_user.registered_at).to be_present
+      expect(returned_user.invited_to_sign_up?).to be(false)
+      expect(returned_user.invitation_accepted_at).to be_present
+      expect(returned_user.name).to be_present
+      expect(User.find_by_invitation_token(raw_invitation_token, true)).to be_nil
+    end
+
+    it "unlocks, rotates credentials, and confirms a locked unconfirmed account", :aggregate_failures do
+      locked_unconfirmed = create(
+        :user,
+        email: shared_email,
+        password: attacker_password,
+        password_confirmation: attacker_password,
+        confirmed_at: nil,
+      )
+      locked_unconfirmed.lock_access!(send_instructions: false)
+
+      returned_user = described_class.call(auth_payload)
+      returned_user.reload
+
+      expect(returned_user.id).to eq(locked_unconfirmed.id)
+      expect(returned_user.access_locked?).to be(false)
+      expect(returned_user.confirmed?).to be(true)
+      expect(returned_user.valid_password?(attacker_password)).to be(false)
     end
   end
 end

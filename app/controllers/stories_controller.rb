@@ -128,6 +128,7 @@ class StoriesController < ApplicationController
     elsif FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[@organization]) &&
         (@org_page = @organization.pages.non_embed_html.find_by(slug: "#{@organization.slug}/#{params[:slug]}"))
       params[:page_suffix] = params[:slug]
+      request.env["forem.custom_domain_page_suffix"] = params[:slug]
       handle_organization_index
       return if performed?
       render "stories/index"

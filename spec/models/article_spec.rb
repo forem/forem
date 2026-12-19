@@ -1909,6 +1909,40 @@ RSpec.describe Article do
         expect(new_article.video_source_url).to be_nil
       end
     end
+
+    context "when switching video providers" do
+      let(:user) { create(:user) }
+      let(:mux_url) { "https://player.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI" }
+
+      it "clears the derived Mux thumbnail when switching to YouTube" do
+        saved_article = create(:article, user: user, video_source_url: mux_url)
+        expect(saved_article.video_thumbnail_url).to include("image.mux.com")
+
+        saved_article.video_source_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        saved_article.valid?
+        expect(saved_article.video).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ")
+        expect(saved_article.video_thumbnail_url).to be_nil
+      end
+
+      it "clears the derived Mux thumbnail when switching to Twitch" do
+        saved_article = create(:article, user: user, video_source_url: mux_url)
+        expect(saved_article.video_thumbnail_url).to include("image.mux.com")
+
+        saved_article.video_source_url = "https://www.twitch.tv/videos/1234567890"
+        saved_article.valid?
+        expect(saved_article.video).to match(%r{https://player\.twitch\.tv/\?video=1234567890})
+        expect(saved_article.video_thumbnail_url).to be_nil
+      end
+
+      it "keeps a user-provided non-Mux thumbnail when switching to YouTube" do
+        saved_article = create(:article, user: user, video_source_url: mux_url)
+        saved_article.update_column(:video_thumbnail_url, "https://i.imgur.com/HPiu7N4.jpg")
+
+        saved_article.video_source_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        saved_article.valid?
+        expect(saved_article.video_thumbnail_url).to eq("https://i.imgur.com/HPiu7N4.jpg")
+      end
+    end
   end
 
   describe ".permitted_video_source_url?" do
@@ -3946,6 +3980,56 @@ RSpec.describe Article do
       end
     end
 
+    context "when the article has a video thumbnail and no cover" do
+      before do
+        article.update_columns(main_image: nil, social_image: nil,
+                               video_thumbnail_url: "https://image.mux.com/abc123/thumbnail.webp")
+      end
+
+      it "does not trigger the Images::SocialImageWorker because the video thumbnail is shared instead" do
+        article.body_markdown = "---\ntitle: New Title #{rand(1_000)}\npublished: true\n---\n\n# Hello World"
+        article.save
+        expect(Images::SocialImageWorker).not_to have_received(:perform_async)
+      end
+
+      it "triggers the Images::SocialImageWorker once the video thumbnail is gone" do
+        article.update_columns(video_thumbnail_url: nil)
+        article.save
+        expect(Images::SocialImageWorker).to have_received(:perform_async).with(article.id, "Article")
+      end
+
+      it "regenerates an existing stored social_image when the Mux video is removed" do
+        article.update_columns(
+          social_image: "https://example.com/old-card.png",
+          video_source_url: "https://player.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI",
+          video_thumbnail_url: "https://image.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI/thumbnail.webp",
+        )
+
+        article.update!(video_source_url: "")
+        expect(article.video_thumbnail_url).to be_nil
+        expect(Images::SocialImageWorker).to have_received(:perform_async).with(article.id, "Article")
+      end
+
+      it "regenerates an existing stored social_image when switching from Mux to YouTube" do
+        article.update_columns(
+          social_image: "https://example.com/old-card.png",
+          video_source_url: "https://player.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI",
+          video_thumbnail_url: "https://image.mux.com/nw5QrgIQS02FEx5BJEQH8CdcLmXXRvCNACZKQ01kLoKEI/thumbnail.webp",
+        )
+
+        article.update!(video_source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        expect(article.video_thumbnail_url).to be_nil
+        expect(Images::SocialImageWorker).to have_received(:perform_async).with(article.id, "Article")
+      end
+
+      it "does not trigger regeneration when video_thumbnail_url changes from nil to blank" do
+        article.update_columns(social_image: "https://example.com/existing-card.png", video_thumbnail_url: nil)
+
+        article.update!(video_thumbnail_url: "")
+        expect(Images::SocialImageWorker).not_to have_received(:perform_async)
+      end
+    end
+
     context "when saved inside an open transaction" do
       self.use_transactional_tests = false
 
@@ -5237,6 +5321,27 @@ RSpec.describe Article do
 
       article.hidden_billboard_locations = Billboard::POST_PLACEMENTS
       expect(article).to be_valid
+    end
+  end
+
+  describe ".limited_column_select" do
+    it "omits processed_html payload for non-status articles while preserving it for status posts",
+       :aggregate_failures do
+      full_post = create(:article, user: user)
+      status_post = create(:article, user: user, type_of: "status", title: "Status post title",
+                                     body_markdown: "", main_image: nil)
+      status_post.update_column(:processed_html, "<p>Status preview html</p>")
+
+      expect(full_post.processed_html).to be_present
+
+      loaded = described_class.where(id: [full_post.id, status_post.id]).limited_column_select.index_by(&:id)
+
+      expect(loaded[full_post.id].has_attribute?(:processed_html)).to be(true)
+      expect(loaded[full_post.id].processed_html).to be_nil
+      expect(loaded[full_post.id].body_preview).to be_nil
+
+      expect(loaded[status_post.id].processed_html).to eq("<p>Status preview html</p>")
+      expect(loaded[status_post.id].body_preview).to eq("<p>Status preview html</p>")
     end
   end
 end

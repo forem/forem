@@ -2,14 +2,25 @@ require "rails_helper"
 
 RSpec.describe OrgPostsTag, type: :liquid_tag do
   let(:organization) { create(:organization) }
+  let(:author) { create(:user, :without_profile, profile_image: nil) }
   let(:liquid_tag_options) { { source: organization, user: nil } }
+
+  def create_post(*traits, user: author, **attributes)
+    create(
+      :article, *traits, user: user, organization: organization, with_tags: false, with_main_image: false, **attributes
+    )
+  end
 
   def parse_tag(input, options = liquid_tag_options)
     Liquid::Template.parse("{% org_posts #{input} %}", options)
   end
 
-  def rendered_article_count(rendered)
-    rendered.scan("data-feed-content-id").size
+  def rendered_titles(options = nil)
+    input = [organization.slug, options].compact.join(" ")
+    html = parse_tag(input).render
+    Nokogiri::HTML.fragment(html).css("[data-feed-content-id]").map do |card|
+      card.at_css(".crayons-story__title").text.strip
+    end
   end
 
   before do
@@ -18,10 +29,8 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
 
   context "when given a valid organization slug" do
     it "renders published articles" do
-      article = create(:article, organization: organization, published: true)
-      liquid = parse_tag(organization.slug)
-      rendered = liquid.render
-      expect(rendered).to include(article.title)
+      article = create(:article, organization: organization, published: true, title: "A reader's guide")
+      expect(rendered_titles).to eq([article.title])
     end
 
     it "renders without error when no articles exist" do
@@ -40,95 +49,46 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
   end
 
   context "when used outside Organization context" do
-    let(:article_source) { create(:article) }
-
     it "raises an InvalidParseContext error" do
       expect do
-        parse_tag(organization.slug, { source: article_source, user: nil })
+        parse_tag(organization.slug, { source: Article.new, user: nil })
       end.to raise_error(LiquidTags::Errors::InvalidParseContext)
     end
   end
 
   describe "limit option" do
-    it "limits the number of posts returned" do
-      create_list(:article, 8, organization: organization, published: true)
-      liquid = parse_tag("#{organization.slug} limit=5")
-      rendered = liquid.render
-      expect(rendered_article_count(rendered)).to eq(5)
+    it "limits the rendered cards to five when requested and eight by default", :aggregate_failures do
+      other_author = create(:user, :without_profile, profile_image: nil)
+      5.times { create_post }
+      4.times { create_post(user: other_author) }
+
+      expect(rendered_titles("limit=5").size).to eq(5)
+      expect(rendered_titles.size).to eq(8)
     end
 
-    it "defaults to 8 posts" do
-      create_list(:article, 10, organization: organization, published: true)
-      liquid = parse_tag(organization.slug)
-      rendered = liquid.render
-      expect(rendered_article_count(rendered)).to eq(8)
-    end
-
-    it "raises an error for limit above 30" do
-      expect do
-        parse_tag("#{organization.slug} limit=31")
-      end.to raise_error(StandardError, /Limit must be between 1 and 30/)
-    end
-
-    it "raises an error for limit of 0" do
-      expect do
-        parse_tag("#{organization.slug} limit=0")
-      end.to raise_error(StandardError, /Limit must be between 1 and 30/)
-    end
-
-    it "raises an error for non-integer limit" do
-      expect do
-        parse_tag("#{organization.slug} limit=abc")
-      end.to raise_error(StandardError, /Limit must be between 1 and 30/)
+    it "rejects out-of-range and non-integer limits", :aggregate_failures do
+      message = /Limit must be between 1 and 30/
+      expect { parse_tag("#{organization.slug} limit=31") }.to raise_error(StandardError, message)
+      expect { parse_tag("#{organization.slug} limit=0") }.to raise_error(StandardError, message)
+      expect { parse_tag("#{organization.slug} limit=abc") }.to raise_error(StandardError, message)
     end
   end
 
   describe "sort option" do
-    let!(:low_reactions_article) do
-      article = create(:article, organization: organization, published: true)
-      article.update_columns(public_reactions_count: 1, comments_count: 1, score: 1)
-      article
-    end
-    let!(:high_reactions_article) do
-      article = create(:article, organization: organization, published: true)
-      article.update_columns(public_reactions_count: 100, comments_count: 50, score: 200)
-      article
-    end
+    it "sorts cards by the requested metric and defaults to newest first", :aggregate_failures do
+      # Give each sort a distinct order so a mix-up between columns fails.
+      popular = create_post
+      popular.update_columns(public_reactions_count: 100, comments_count: 1, score: 10, published_at: 1.hour.ago)
+      newest = create_post
+      newest.update_columns(public_reactions_count: 1, comments_count: 5, score: 200, published_at: 1.minute.ago)
+      discussed = create_post
+      discussed.update_columns(public_reactions_count: 10, comments_count: 50, score: 1, published_at: 30.minutes.ago)
 
-    it "sorts by reactions" do
-      liquid = parse_tag("#{organization.slug} sort=reactions")
-      rendered = liquid.render
-      high_pos = rendered.index(high_reactions_article.title)
-      low_pos = rendered.index(low_reactions_article.title)
-      expect(high_pos).to be < low_pos
-    end
-
-    it "sorts by comments" do
-      liquid = parse_tag("#{organization.slug} sort=comments")
-      rendered = liquid.render
-      high_pos = rendered.index(high_reactions_article.title)
-      low_pos = rendered.index(low_reactions_article.title)
-      expect(high_pos).to be < low_pos
-    end
-
-    it "sorts by score" do
-      liquid = parse_tag("#{organization.slug} sort=score")
-      rendered = liquid.render
-      high_pos = rendered.index(high_reactions_article.title)
-      low_pos = rendered.index(low_reactions_article.title)
-      expect(high_pos).to be < low_pos
-    end
-
-    it "defaults to recent (published_at desc)" do
-      # Make low_reactions_article more recent
-      low_reactions_article.update_columns(published_at: 1.minute.ago)
-      high_reactions_article.update_columns(published_at: 1.hour.ago)
-
-      liquid = parse_tag(organization.slug)
-      rendered = liquid.render
-      low_pos = rendered.index(low_reactions_article.title)
-      high_pos = rendered.index(high_reactions_article.title)
-      expect(low_pos).to be < high_pos
+      expect(rendered_titles("sort=reactions")).to eq([popular.title, discussed.title, newest.title])
+      expect(rendered_titles("sort=comments")).to eq([discussed.title, newest.title, popular.title])
+      expect(rendered_titles("sort=score")).to eq([newest.title, popular.title, discussed.title])
+      expect(rendered_titles("sort=recent")).to eq([newest.title, discussed.title, popular.title])
+      expect(rendered_titles).to eq([newest.title, discussed.title, popular.title])
     end
 
     it "raises an error for invalid sort value" do
@@ -138,53 +98,35 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
     end
   end
 
-  describe "min_reactions option" do
-    it "filters posts with fewer reactions" do
-      low = create(:article, organization: organization, published: true)
-      low.update_columns(public_reactions_count: 2)
-      high = create(:article, organization: organization, published: true)
-      high.update_columns(public_reactions_count: 10)
+  describe "minimum engagement options" do
+    it "filters reactions and comments independently", :aggregate_failures do
+      popular = create_post
+      popular.update_columns(public_reactions_count: 10, comments_count: 1)
+      discussed = create_post
+      discussed.update_columns(public_reactions_count: 2, comments_count: 10)
 
-      liquid = parse_tag("#{organization.slug} min_reactions=5")
-      rendered = liquid.render
-      expect(rendered).to include(high.title)
-      expect(rendered_article_count(rendered)).to eq(1)
-    end
-  end
-
-  describe "min_comments option" do
-    it "filters posts with fewer comments" do
-      low = create(:article, organization: organization, published: true)
-      low.update_columns(comments_count: 1)
-      high = create(:article, organization: organization, published: true)
-      high.update_columns(comments_count: 10)
-
-      liquid = parse_tag("#{organization.slug} min_comments=3")
-      rendered = liquid.render
-      expect(rendered).to include(high.title)
-      expect(rendered_article_count(rendered)).to eq(1)
+      expect(rendered_titles("min_reactions=5")).to eq([popular.title])
+      expect(rendered_titles("min_comments=3")).to eq([discussed.title])
     end
   end
 
   describe "since option" do
     it "filters posts older than relative duration" do
-      old_article = create(:article, :past, organization: organization, published: true, past_published_at: 60.days.ago)
-      recent_article = create(:article, :past, organization: organization, published: true, past_published_at: 10.days.ago)
+      old_article = create_post(:past, past_published_at: 60.days.ago)
+      recent_article = create_post(:past, past_published_at: 10.days.ago)
 
-      liquid = parse_tag("#{organization.slug} since=30d")
-      rendered = liquid.render
-      expect(rendered).to include(recent_article.title)
-      expect(rendered).not_to include(old_article.title)
+      titles = rendered_titles("since=30d")
+      expect(titles).to include(recent_article.title)
+      expect(titles).not_to include(old_article.title)
     end
 
     it "filters posts before an absolute date" do
-      old_article = create(:article, :past, organization: organization, published: true, past_published_at: Date.new(2024, 6, 1))
-      recent_article = create(:article, :past, organization: organization, published: true, past_published_at: Date.new(2025, 6, 1))
+      old_article = create_post(:past, past_published_at: Date.new(2024, 6, 1))
+      recent_article = create_post(:past, past_published_at: Date.new(2025, 6, 1))
 
-      liquid = parse_tag("#{organization.slug} since=2025-01-01")
-      rendered = liquid.render
-      expect(rendered).to include(recent_article.title)
-      expect(rendered).not_to include(old_article.title)
+      titles = rendered_titles("since=2025-01-01")
+      expect(titles).to include(recent_article.title)
+      expect(titles).not_to include(old_article.title)
     end
 
     it "raises an error for invalid since format" do
@@ -196,23 +138,19 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
 
   describe "combined filters" do
     it "applies multiple filters together" do
-      # Old article with high engagement -filtered by since
-      old_popular = create(:article, :past, organization: organization, published: true, past_published_at: 120.days.ago)
+      old_popular = create_post(:past, past_published_at: 120.days.ago)
       old_popular.update_columns(public_reactions_count: 20)
 
-      # Recent article with low engagement -filtered by min_reactions
-      recent_low = create(:article, :past, organization: organization, published: true, past_published_at: 5.days.ago)
+      recent_low = create_post(:past, past_published_at: 5.days.ago)
       recent_low.update_columns(public_reactions_count: 1)
 
-      # Recent article with high engagement -should be included
-      matching = create(:article, :past, organization: organization, published: true, past_published_at: 5.days.ago)
+      matching = create_post(:past, past_published_at: 5.days.ago)
       matching.update_columns(public_reactions_count: 15)
 
-      liquid = parse_tag("#{organization.slug} limit=5 sort=reactions min_reactions=10 since=90d")
-      rendered = liquid.render
-      expect(rendered).to include(matching.title)
-      expect(rendered).not_to include(old_popular.title)
-      expect(rendered).not_to include(recent_low.title)
+      titles = rendered_titles("limit=5 sort=reactions min_reactions=10 since=90d")
+      expect(titles).to include(matching.title)
+      expect(titles).not_to include(old_popular.title)
+      expect(titles).not_to include(recent_low.title)
     end
   end
 

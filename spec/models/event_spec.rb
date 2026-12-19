@@ -1,6 +1,127 @@
 require "rails_helper"
 
 RSpec.describe Event do
+  describe "challenge schedule delivery" do
+    let(:challenge) { create(:event, type_of: :challenge) }
+    let(:worker) { Trackable::DispatchWorker }
+
+    before do
+      FeatureFlag.enable(:challenge_schedule_cdp_push)
+      allow(Trackable::Registry).to receive(:active_names).and_return(%i[null customerio_cdp])
+    end
+
+    %i[start_time end_time].each do |attribute|
+      it "enqueues a CDP snapshot when #{attribute} changes after commit" do
+        version = "2026-12-18T14:01:02.345678Z"
+        changed_time = (challenge.public_send(attribute) + 1.hour).getlocal("-05:00")
+
+        expect do
+          challenge.update!(attribute => changed_time, :updated_at => Time.iso8601(version))
+        end.to change { worker.jobs.size }.by(1)
+
+        properties = {
+          "challenge_id" => challenge.id,
+          "start_time" => challenge.start_time.utc.iso8601(6),
+          "end_time" => challenge.end_time.utc.iso8601(6),
+          "schedule_version" => version
+        }
+        expect(worker.jobs.last["args"]).to eq(
+          ["customerio_cdp", "challenge_schedule_updated", [], properties, version],
+        )
+      end
+    end
+
+    it "sends the current schedule when an existing draft challenge is published" do
+      draft = create(:event, :unpublished, type_of: :challenge)
+      draft_end_time = draft.end_time + 1.day
+      expect { draft.update!(end_time: draft_end_time) }.not_to change { worker.jobs.size }
+
+      expect { draft.update!(published: true) }.to change { worker.jobs.size }.by(1)
+      expect(worker.jobs.last["args"][3]["end_time"]).to eq(draft_end_time.utc.iso8601(6))
+    end
+
+    it "sends a zero-duration schedule when the challenge end equals its start" do
+      expect { challenge.update!(end_time: challenge.start_time) }.to change { worker.jobs.size }.by(1)
+
+      time = challenge.reload.start_time.utc.iso8601(6)
+      expect(worker.jobs.last["args"][3]).to include("start_time" => time, "end_time" => time)
+    end
+
+    it "does not send when an update is rolled back by the outer transaction" do
+      challenge
+
+      expect do
+        described_class.transaction(requires_new: true) do
+          described_class.transaction(requires_new: true) do
+            challenge.update!(end_time: challenge.end_time + 1.day)
+          end
+          raise ActiveRecord::Rollback
+        end
+      end.not_to change { worker.jobs.size }
+    end
+
+    it "sends the committed schedule even when another save follows the edit in the same transaction" do
+      end_time = challenge.end_time + 1.day
+
+      expect do
+        described_class.transaction(requires_new: true) do
+          challenge.update!(end_time: end_time)
+          challenge.update!(title: "Renamed challenge")
+        end
+      end.to change { worker.jobs.size }.by(1)
+      expect(worker.jobs.last["args"][3]).to include(
+        "end_time" => end_time.utc.iso8601(6),
+        "schedule_version" => challenge.reload.updated_at.utc.iso8601(6),
+      )
+    end
+
+    it "does not send a schedule for a challenge unpublished in the same transaction" do
+      challenge
+
+      expect do
+        described_class.transaction(requires_new: true) do
+          challenge.update!(end_time: challenge.end_time + 1.day)
+          challenge.update!(published: false)
+        end
+      end.not_to change { worker.jobs.size }
+    end
+
+    it "does not send on unrelated changes to a published challenge" do
+      expect { challenge.update!(title: "Renamed challenge") }.not_to change { worker.jobs.size }
+    end
+
+    it "does not send schedule changes for a different event type" do
+      event = create(:event, type_of: :meetup)
+      expect { event.update!(end_time: event.end_time + 1.day) }.not_to change { worker.jobs.size }
+    end
+
+    it "does not enqueue until the rollout flag is enabled" do
+      FeatureFlag.disable(:challenge_schedule_cdp_push)
+
+      expect { challenge.update!(end_time: challenge.end_time + 1.day) }.not_to change { worker.jobs.size }
+    end
+
+    it "does not enqueue when the CDP adapter is inactive" do
+      allow(Trackable::Registry).to receive(:active_names).and_return([:null])
+
+      expect { challenge.update!(end_time: challenge.end_time + 1.day) }.not_to change { worker.jobs.size }
+    end
+
+    it "reports a failed enqueue without failing the committed edit" do
+      error = Redis::CannotConnectError.new("Redis unavailable")
+      allow(worker).to receive(:perform_async).and_raise(error)
+      allow(Rails.error).to receive(:report)
+
+      end_time = challenge.end_time + 1.day
+      challenge.update!(end_time: end_time)
+
+      expect(challenge.reload.end_time).to eq(end_time)
+      expect(Rails.error).to have_received(:report).with(
+        error, context: { challenge_id: challenge.id, event: "challenge_schedule_updated" }
+      )
+    end
+  end
+
   describe "associations" do
     it { is_expected.to belong_to(:user).optional }
     it { is_expected.to belong_to(:organization).optional }
@@ -657,6 +778,71 @@ RSpec.describe Event do
       RequestStore.store[:active_broadcast_events] = [build(:event)]
 
       expect(described_class.active_broadcast_events).to eq([])
+    end
+  end
+
+  describe "#banner_image_url" do
+    it "returns the full-resolution banner_image upload rather than the 1600x320 :banner derivative" do
+      image_file = fixture_file_upload(Rails.root.join("spec/fixtures/files/800x600.png"), "image/png")
+      event = create(
+        :event,
+        banner_image: image_file,
+        data: { "banner_image_url" => "https://example.com/fallback.png" },
+      )
+
+      expect(event.banner_image_url).to eq(event.banner_image.url)
+      expect(event.banner_image_url).not_to eq(event.banner_image.banner.url)
+    end
+
+    it "falls back to data banner_image_url when no banner_image is uploaded" do
+      event = build(:event, data: { "banner_image_url" => "https://example.com/fallback.png" })
+
+      expect(event.banner_image_url).to eq("https://example.com/fallback.png")
+    end
+  end
+
+  describe "archived YouTube replay formatting" do
+    it "disables autoplay and drops YouTube live chat for ended events" do
+      event = create(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        data: { "chat_url" => "https://www.youtube.com/live_chat?v=dQw4w9WgXcQ&embed_domain=example.com" },
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.data["chat_url"]).to be_nil
+    end
+
+    it "keeps autoplay and YouTube live chat for upcoming events" do
+      event = create(
+        :event,
+        start_time: 1.hour.from_now,
+        end_time: 2.hours.from_now,
+        primary_stream_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      )
+
+      expect(event.primary_stream_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+      expect(event.data["chat_url"]).to include("youtube.com/live_chat?v=dQw4w9WgXcQ")
+    end
+
+    it "rewrites saved autoplay=1 to autoplay=0 when rendering ended replays unless forced_live" do
+      event = build(
+        :event,
+        start_time: 2.days.ago,
+        end_time: 1.day.ago,
+        primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
+      )
+
+      expect(event.stream_embed_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
+      expect(event.stream_embed_url(forced_live: true)).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+    end
+
+    it "matches YouTube live chat URLs case-insensitively" do
+      expect(described_class.youtube_live_chat_url?("HTTPS://WWW.YOUTUBE.COM/live_chat?v=abc")).to be(true)
+      expect(described_class.youtube_live_chat_url?("https://youtube.com/live_chat?v=abc")).to be(true)
+      expect(described_class.youtube_live_chat_url?("https://twitch.tv/embed/dev/chat")).to be(false)
     end
   end
 end

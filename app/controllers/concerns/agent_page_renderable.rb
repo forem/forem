@@ -34,8 +34,6 @@ module AgentPageRenderable
 
   def prepare_public_markdown
     explicit = request.path_parameters[:format] == "md"
-    return if explicit && (agent_page_context.preview? || agent_page_context.fetcher?)
-
     path = public_content_path
     allowed = Settings::General.public_markdown_enabled && AgentPages::Config.path_allowed?(path)
     if allowed && public_markdown_candidate?
@@ -46,7 +44,10 @@ module AgentPageRenderable
       else
         head :not_found
       end
+      return
     end
+
+    render_agent_page_from_html(path) if markdown_rendition_request?
   end
 
   def offer_public_markdown(path, explicit:)
@@ -56,8 +57,23 @@ module AgentPageRenderable
     alternate = { "/" => "/index", "/index" => "/index.content" }.fetch(path, path)
     @markdown_alternate_url = "#{request.base_url}#{alternate}.md#{query}"
     agent_page_context.request_public_markdown!(explicit_path: explicit)
-    return unless agent_page_context.mode == :reader
+  end
 
+  # A `.md` URL or a Markdown-preferring Accept header names a rendition, not a Rails format:
+  # `:md` is unregistered, so the action must render (or negotiate) HTML for readers, live
+  # agents, previews and fetchers alike before the document is converted.
+  def markdown_rendition_request?
+    return false unless request.get? || request.head?
+    return true if request.path_parameters[:format] == "md"
+
+    request.path_parameters[:format].blank? &&
+      AgentPages::MarkdownPreference.preferred?(request.headers["Accept"], existing: request.format)
+  end
+
+  def render_agent_page_from_html(path)
+    return unless agent_page_request?
+
+    @public_agent_url ||= "#{request.base_url}#{path}"
     request.format = :html
     self.formats = [:html]
   end
@@ -76,11 +92,15 @@ module AgentPageRenderable
 
   def public_markdown_candidate?
     return false unless request.get? || request.head?
-    return false if api_action? || devise_controller? || user_signed_in? || request.authorization.present?
+    return false if api_action? || sign_in_page? || user_signed_in? || request.authorization.present?
     return false unless Settings::UserExperience.public && request.path_parameters[:format].to_s.in?(["", "md"])
     return false if params[:view].present? || (request.path_parameters.keys & %i[token secret]).any?
 
     request.query_parameters.keys.all? { |key| PUBLIC_CONTENT_PARAMS.include?(key) || key.start_with?("utm_") }
+  end
+
+  def sign_in_page?
+    devise_controller? || controller_path == "magic_links"
   end
 
   def public_markdown_alternate

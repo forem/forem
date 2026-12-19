@@ -26,7 +26,10 @@ class AiChatsController < ApplicationController
     response_markdown = result[:response].to_s
 
     rendered_html = if response_markdown.present?
-                      MarkdownProcessor::Parser.new(response_markdown, user: current_user).evaluate_markdown
+                      MarkdownProcessor::Parser.new(response_markdown, user: current_user).evaluate_markdown(
+                        allowed_tags: MarkdownProcessor::AllowedTags::AI_CHAT,
+                        allowed_attributes: MarkdownProcessor::AllowedAttributes::AI_CHAT,
+                      )
                     end
     rendered_html = "<p>I couldn't generate a response right now. Please try again.</p>\n" if rendered_html.blank?
 

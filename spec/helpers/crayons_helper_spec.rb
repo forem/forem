@@ -44,6 +44,28 @@ RSpec.describe CrayonsHelper do
       expect(icon_tag).to match(/class="crayons-icon crayons-icon--default test"/)
     end
 
+    it "renders the copy icon with its own ID and title on the native path" do
+      allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("fixed")
+      options = { id: "article-copy-icon", title: "Copy & share", aria_hidden: true }
+      expected = helper.inline_svg_tag(
+        "copy.svg", aria: true, class: "crayons-icon mx-2 shrink-0", width: 24, height: 24, **options
+      )
+      allow(helper).to receive(:inline_svg_tag).and_call_original
+
+      expect(helper.crayons_icon_tag(:copy, class: "mx-2 shrink-0", **options)).to eq(expected)
+      expect(helper.crayons_icon_tag(:copy)).not_to include("article-copy-icon")
+      expect(helper).not_to have_received(:inline_svg_tag)
+    end
+
+    it "preserves InlineSvg's escaping and replacement of existing IDs" do
+      [["copy", 'a"&b'], ["algolia", "replacement"]].each do |name, id|
+        expected = helper.inline_svg_tag(
+          "#{name}.svg", aria: true, class: "crayons-icon", width: 24, height: 24, id: id
+        )
+        expect(helper.crayons_icon_tag(name, id: id)).to eq(expected)
+      end
+    end
+
     it "loads SVGs from the boot-time CachedAssetFile without reading from disk per render" do
       expect(InlineSvg.configuration.asset_file).to be_a(InlineSvg::CachedAssetFile)
       allow(File).to receive(:read).and_call_original
@@ -66,7 +88,7 @@ RSpec.describe CrayonsHelper do
     %w[favorite-checked small-favorite-checked].each do |icon_name|
       it "draws the checkmark of #{icon_name} in black" do
         paths = svg_paths(helper.crayons_icon_tag(icon_name, native: true))
-        checkmark = paths.find { |attributes| attributes["fill"] == "none" }
+        checkmark = paths.detect { |attributes| attributes["fill"] == "none" }
 
         expect(checkmark).to include("stroke" => "#000")
       end

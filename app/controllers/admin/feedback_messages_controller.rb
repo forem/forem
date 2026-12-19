@@ -1,6 +1,8 @@
 module Admin
   class FeedbackMessagesController < Admin::ApplicationController
     layout "admin"
+    before_action :authorize_read, except: :save_status
+    before_action :authorize_resolve, only: :save_status
 
     SCORE_MIN = -125
     OPEN_VOMITS_LIMIT = 100
@@ -65,11 +67,17 @@ module Admin
     end
 
     def save_status
-      feedback_message = FeedbackMessage.find(params[:id])
-      if feedback_message.update(status: params[:status])
+      result = FeedbackMessages::Resolve.call(
+        actor: current_user,
+        id: params[:id],
+        status: params[:status],
+        audit_channel: :moderator,
+        enforce_rate_limit: :restricted,
+      )
+      if result.status == :ok
         render json: { outcome: "Success" }
       else
-        render json: { outcome: feedback_message.errors.full_messages }
+        render json: { outcome: Array(result.error) }
       end
     end
 
@@ -120,6 +128,14 @@ module Admin
     end
 
     private
+
+    def authorize_read
+      authorize :feedback_message, :read?
+    end
+
+    def authorize_resolve
+      authorize :feedback_message, :resolve?
+    end
 
     def get_vomits
       status, limit = case params[:status]

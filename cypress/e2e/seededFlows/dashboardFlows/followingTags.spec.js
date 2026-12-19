@@ -1,5 +1,8 @@
 function openOptionsMenu(callback) {
-  cy.findAllByRole('button', { name: 'Options' }).first().as('option');
+  cy.findByRole('button', { name: 'Following tag: tag0' })
+    .closest('[data-tag-id]')
+    .findByRole('button', { name: 'Options' })
+    .as('option');
   cy.get('@option').should('have.attr', 'aria-haspopup', 'true');
   cy.get('@option').should('have.attr', 'aria-expanded', 'false');
   // Can't find a better way to get to the aria-controls attribute at the moment
@@ -22,9 +25,13 @@ describe('Dashboard: Following Tags', () => {
     cy.fixture('users/adminUser.json').as('user');
 
     cy.get('@user').then((user) => {
-      cy.loginAndVisit(user, '/dashboard/following_tags').then(() => {
-        cy.findByRole('heading', { name: 'Dashboard » Following tags' });
-      });
+      cy.loginUser(user);
+      cy.visit('/dashboard/following_tags');
+      cy.findByRole('heading', { name: 'Dashboard » Following tags' });
+      cy.get('.dashboard-nav [data-dashboard-count="following_tags"]').should(
+        'contain',
+        '5',
+      );
     });
   });
 
@@ -88,17 +95,12 @@ describe('Dashboard: Following Tags', () => {
   });
 
   it('shows the number of posts published for a tag', () => {
-    cy.get('.dashboard__tag__container')
-      .first()
-      .within(() => {
-        cy.findByText('0 posts');
-      });
-
-    cy.get('.dashboard__tag__container')
-      .eq(1)
-      .within(() => {
-        cy.findByText('1 posts');
-      });
+    cy.findByRole('button', { name: 'Following tag: tag0' })
+      .closest('[data-tag-id]')
+      .should('contain', '0 posts');
+    cy.findByRole('button', { name: 'Following tag: tag1' })
+      .closest('[data-tag-id]')
+      .should('contain', '1 post');
   });
 
   it('shows a modal when there is an error with hiding a tag', () => {

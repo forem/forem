@@ -1,67 +1,117 @@
 import { h, render } from 'preact';
+import { createLoader } from '../../dashboard/loader';
+import { listenUntilAbort, mountDashboard } from '../../dashboard/mount';
 import { UsernameInput } from '@components/UsernameInput';
 import { UserStore } from '@components/UserStore';
-import '@utilities/document_ready';
 
-async function fetchAllUsers(fetchUrls) {
-  const users = await Promise.all(
-    fetchUrls.map((fetchUrl) =>
-      UserStore.fetch(fetchUrl).then((data) => [fetchUrl, data]),
-    ),
-  );
-  return new Map(users);
-}
-
-function extractFetchUrl(field) {
-  return field.dataset.fetchUsers;
-}
-
-function extractFetchUrls(fields) {
-  const urls = [...fields].map((field) => extractFetchUrl(field));
-  return [...new Set(urls)];
-}
-
-export async function convertCoauthorIdsToUsernameInputs() {
-  const usernameFields = document.getElementsByClassName(
-    'article_org_co_author_ids_list',
-  );
-
-  const fetchUrls = extractFetchUrls(usernameFields);
-  const usersMap = await fetchAllUsers(fetchUrls);
-
-  for (const targetField of usernameFields) {
-    targetField.type = 'hidden';
-    const exceptAuthorId =
-      targetField.form.querySelector('#article_user_id').value;
-    const inputId = `auto${targetField.id}`;
-
-    const users = usersMap.get(extractFetchUrl(targetField));
-    const row = targetField.parentElement;
-
-    const value = users.matchingIds(targetField.value.split(','));
-    const fetchSuggestions = function (term) {
-      return users.search(term, { except: exceptAuthorId });
-    };
-
-    const handleSelectionsChanged = function (ids) {
-      targetField.value = ids;
-    };
-
-    render(
-      <UsernameInput
-        labelText="Add up to 4"
-        placeholder="Add up to 4..."
-        maxSelections={4}
-        inputId={inputId}
-        defaultValue={value}
-        fetchSuggestions={fetchSuggestions}
-        handleSelectionsChanged={handleSelectionsChanged}
-      />,
-      row,
-    );
+function members(url, cache, signal) {
+  if (!cache.has(url)) {
+    const request = (signal ? fetch(url, { signal }) : fetch(url))
+      .then((response) => {
+        if (!response.ok || response.redirected) throw new Error();
+        return response.json();
+      })
+      .then((data) => new UserStore(data))
+      .catch((error) => {
+        cache.delete(url);
+        throw error;
+      });
+    cache.set(url, request);
   }
+  return cache.get(url);
 }
 
-document.ready.then(() => {
-  convertCoauthorIdsToUsernameInputs();
-});
+export async function convertCoauthorIdsToUsernameInputs(
+  scope = document,
+  cache = new Map(),
+  signal,
+) {
+  const fields = scope.querySelectorAll('.article_org_co_author_ids_list');
+  await Promise.all(
+    Array.from(fields, async (field) => {
+      const users = await members(field.dataset.fetchUsers, cache, signal);
+      if (signal?.aborted || !field.isConnected) return;
+      field.type = 'hidden';
+      const author = field.form.elements.namedItem('article[user_id]');
+      const label = field.dataset.label || 'Add up to 4';
+      render(
+        <UsernameInput
+          labelText={label}
+          placeholder={`${label}...`}
+          maxSelections={4}
+          inputId={`auto${field.id}`}
+          defaultValue={users.matchingIds(
+            field.value.split(',').map((id) => id.trim()),
+          )}
+          fetchSuggestions={(term) =>
+            users.search(term, { except: author.value })
+          }
+          handleSelectionsChanged={(ids) => {
+            field.value = ids;
+          }}
+        />,
+        field.parentElement,
+      );
+    }),
+  );
+}
+
+function initializeBylines(root, lifetime) {
+  if (!root.querySelector('#dashboard-authors')) return;
+  const cache = new Map();
+  const loaders = new WeakMap();
+
+  function load(form) {
+    if (
+      !form ||
+      form.dataset.initialized ||
+      form.getAttribute('aria-busy') === 'true'
+    )
+      return;
+    const loading = form.querySelector('[data-coauthors-loading]');
+    if (!loading) return;
+    const error = form.querySelector('[data-coauthors-error]');
+    const submit = form.querySelector('[type="submit"]');
+
+    if (!loaders.has(form)) {
+      loaders.set(
+        form,
+        createLoader(lifetime, {
+          setLoading(pending) {
+            form.setAttribute('aria-busy', pending);
+            loading.hidden = !pending;
+            if (pending) error.hidden = true;
+          },
+          onError() {
+            error.hidden = false;
+          },
+          async load(signal) {
+            await convertCoauthorIdsToUsernameInputs(form, cache, signal);
+            if (signal.aborted || !form.isConnected) return;
+            form.dataset.initialized = 'true';
+            submit.disabled = false;
+          },
+        }),
+      );
+    }
+    loaders.get(form)();
+  }
+
+  listenUntilAbort(lifetime, root, 'click', ({ target }) => {
+    const menu = target.closest('.js-ellipsis-menu');
+    if (
+      menu &&
+      target.closest('.js-ellipsis-menu > button, [data-coauthors-retry]')
+    ) {
+      load(menu.querySelector('.dashboard-byline'));
+    }
+  });
+  // The author menu may already be open if the Preact runtime loaded late.
+  root
+    .querySelectorAll('.js-ellipsis-menu > [aria-expanded="true"]')
+    .forEach((trigger) => {
+      load(trigger.parentElement.querySelector('.dashboard-byline'));
+    });
+}
+
+mountDashboard('.dashboard-posts', initializeBylines);

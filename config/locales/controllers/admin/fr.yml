@@ -92,6 +92,12 @@ fr:
       deleted: Email has been deleted!
       updated: Email has been updated!
       wrong: Something went wrong with deleting the Email.
+    events_controller:
+      created: Événement créé avec succès.
+      updated: Événement mis à jour avec succès.
+      destroyed: Événement supprimé avec succès.
+      broadcast_ended: Diffusion arrêtée manuellement. Les bannières sont en cours de désactivation.
+      broadcast_end_failed: Impossible d'arrêter la diffusion.
     user_queries_controller:
       created: La requête utilisateur a été créée avec succès.
       updated: La requête utilisateur a été mise à jour avec succès.
@@ -158,6 +164,8 @@ fr:
       credit_updated: Crédits actualisés avec succès
       deletion_scheduled: 'Organization, "%{organization_name}", deletion is scheduled.'
       error: 'Your organization, %{organization_name}, could not be deleted: %{error}.'
+      related_cards_invalid: "Les paramètres des cartes associées n'ont pas été modifiés : la requête contenait une valeur inattendue."
+      related_cards_updated: "Paramètres des cartes associées mis à jour."
       fully_trusted_enabled: Le statut de confiance totale a été activé pour cette organisation.
       fully_trusted_disabled: Le statut de confiance totale a été désactivé pour cette organisation.
       baseline_score_updated: Le score de base a été mis à jour !
@@ -255,6 +263,7 @@ fr:
       rejected: "Recours rejeté."
       invalid_action: "Action de résolution invalide."
       already_resolved: "Ce recours a déjà été traité."
+      restricted_refused: "Ce recours ne peut pas être traité avec vos autorisations actuelles."
     users_controller:
       exported: Données exportées vers le %{receiver}. Le travail sera terminé dans un instant.
       email_fail: L'envoi de l'e-mail a échoué !

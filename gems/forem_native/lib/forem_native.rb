@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :embed_html_sanitize_and_wrap
+  LATEST_NATIVE_SYMBOL = :ssr_render_user_profile_page
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -3127,6 +3127,37 @@ module ForemNative
       Native.agent_pages_render_slim_html_document(payload)
     end
 
+    # Tier 1: Extracts `[title, description, canonical]` metadata from an HTML document
+    # without constructing a `Nokogiri::HTML` DOM tree. Returns `nil` for out-of-domain
+    # HTML so Ruby falls back cleanly.
+    def agent_pages_extract_html_metadata(html)
+      return unless Native.respond_to?(:agent_pages_extract_html_metadata)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_extract_html_metadata(html)
+    end
+
+    # Tier 1/2: Single-pass HTML-to-Markdown converter backing `AgentPages::HtmlConverter.from_html`.
+    # Eliminates `Nokogiri::HTML` DOM construction, CSS selector queries, and `ReverseMarkdown`
+    # Ruby object churn on well-formed HTML. Returns `nil` for out-of-domain HTML so Ruby
+    # transparently falls back to `legacy_from_html`.
+    def agent_pages_html_to_markdown(html, prefer_main_content: false)
+      return unless Native.respond_to?(:agent_pages_html_to_markdown)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_html_to_markdown(html, !!prefer_main_content)
+    end
+
+    # Tier 2: Fused single-pass HTML metadata extractor + main-content Markdown converter
+    # backing `AgentPages::Builders::HtmlFallbackBuilder#build`. Returns
+    # `[title, description, canonical, body_markdown]` or `nil` for out-of-domain HTML.
+    def agent_pages_extract_html_fallback(html)
+      return unless Native.respond_to?(:agent_pages_extract_html_fallback)
+      return unless utf8_compatible_string?(html)
+
+      Native.agent_pages_extract_html_fallback(html)
+    end
+
     # Tier 1: Strips `.highlight__panel` elements matching `Article#plain_html` without
     # constructing a `Nokogiri::HTML.fragment` DOM tree. Returns the original String when
     # `"highlight__panel"` is absent, or `nil` for out-of-domain HTML so Ruby falls back.
@@ -3326,6 +3357,96 @@ module ForemNative
       return unless valid_i64_integer?(max_depth) && valid_i64_integer?(max_nodes)
 
       Native.embed_html_sanitize_and_wrap(raw, csp_content, base_css, guard_bootstrap_js, max_depth, max_nodes)
+    end
+
+    # Unified Rust SSR engine entrypoints (`forem_core::ssr`). Each takes pre-packed positional
+    # arrays (static context cached per locale/deploy + dynamic request data) and returns a
+    # single rendered UTF-8 HTML String (or nil on out-of-domain input).
+    def ssr_render_billboard(static_ctx, input)
+      return unless static_ctx.is_a?(Array) && input.is_a?(Array)
+
+      Native.ssr_render_billboard(static_ctx, input)
+    end
+
+    def ssr_render_application_layout(static_ctx, req)
+      return unless static_ctx.is_a?(Array) && req.is_a?(Array)
+
+      Native.ssr_render_application_layout(static_ctx, req)
+    end
+
+    def ssr_render_article_page_meta(args)
+      return unless args.is_a?(Array)
+
+      Native.ssr_render_article_page_meta(args)
+    end
+
+    def ssr_render_article_actions(static_ctx, reaction_categories_flat, dyn)
+      return unless static_ctx.is_a?(Array) && reaction_categories_flat.is_a?(Array) && dyn.is_a?(Array)
+
+      Native.ssr_render_article_actions(static_ctx, reaction_categories_flat, dyn)
+    end
+
+    def ssr_render_article_sticky_nav_articles(meta, items_flat)
+      return unless meta.is_a?(Array) && items_flat.is_a?(Array)
+
+      Native.ssr_render_article_sticky_nav_articles(meta, items_flat)
+    end
+
+    def ssr_render_article_show(actions_static, show_static, reaction_categories_flat, dyn,
+                                profile_card, profile_fields_flat, tag_pills_flat, collection,
+                                body_notices_flat, discussion_notices_flat, extra_scripts,
+                                quickie_subforems_flat)
+      return unless actions_static.is_a?(Array) && show_static.is_a?(Array) &&
+        reaction_categories_flat.is_a?(Array) && dyn.is_a?(Array) &&
+        profile_card.is_a?(Array) && profile_fields_flat.is_a?(Array) &&
+        tag_pills_flat.is_a?(Array) && body_notices_flat.is_a?(Array) &&
+        discussion_notices_flat.is_a?(Array) && extra_scripts.is_a?(Array) &&
+        quickie_subforems_flat.is_a?(Array)
+
+      Native.ssr_render_article_show(
+        actions_static, show_static, reaction_categories_flat, dyn,
+        profile_card, profile_fields_flat, tag_pills_flat, collection,
+        body_notices_flat, discussion_notices_flat, extra_scripts, quickie_subforems_flat
+      )
+    end
+
+    def ssr_render_user_meta(args)
+      return unless args.is_a?(Array)
+
+      Native.ssr_render_user_meta(args)
+    end
+
+    def ssr_render_user_profile_header(static_ctx, dyn, social_links_flat, header_fields_flat, badges_flat)
+      return unless static_ctx.is_a?(Array) && dyn.is_a?(Array) &&
+        social_links_flat.is_a?(Array) && header_fields_flat.is_a?(Array) &&
+        badges_flat.is_a?(Array)
+
+      Native.ssr_render_user_profile_header(static_ctx, dyn, social_links_flat, header_fields_flat, badges_flat)
+    end
+
+    def ssr_render_user_sidebar_additional(static_ctx, badge_count, badges_flat, orgs_flat, repos_flat)
+      return unless static_ctx.is_a?(Array) && badge_count.is_a?(Integer) && badge_count >= 0 &&
+        badges_flat.is_a?(Array) && orgs_flat.is_a?(Array) && repos_flat.is_a?(Array)
+
+      Native.ssr_render_user_sidebar_additional(static_ctx, badge_count, badges_flat, orgs_flat, repos_flat)
+    end
+
+    def ssr_render_user_sidebar_profile_details(fields_flat)
+      return unless fields_flat.is_a?(Array)
+
+      Native.ssr_render_user_sidebar_profile_details(fields_flat)
+    end
+
+    def ssr_render_user_sidebar_stats(args)
+      return unless args.is_a?(Array)
+
+      Native.ssr_render_user_sidebar_stats(args)
+    end
+
+    def ssr_render_user_profile_page(args)
+      return unless args.is_a?(Array)
+
+      Native.ssr_render_user_profile_page(args)
     end
 
     private

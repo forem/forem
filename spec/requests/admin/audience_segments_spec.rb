@@ -1,7 +1,7 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/audience_segments" do
-  let(:admin_user) { create(:user, :admin) }
   let(:regular_user) { create(:user) }
   let(:manual_segment) { create(:audience_segment, name: "Alpha Testers") }
   let(:system_segment) { create(:audience_segment, type_of: :trusted, name: nil) }
@@ -39,11 +39,20 @@ RSpec.describe "/admin/audience_segments" do
   end
 
   context "when signed in as admin" do
-    before { sign_in admin_user }
+    let_it_be(:admin_user, refind: true) do
+      RequestStore.clear!
+      create(:user, :admin)
+    end
+
+    before do
+      # Match the :admin factory's loaded roles so authorization adds no COUNT queries.
+      admin_user.roles.load
+      sign_in admin_user
+    end
 
     describe "manual audience drafts" do
+      let_it_be(:member, refind: true) { create(:user) }
       let(:draft) { create(:audience_segment, name: "Workshop audience", review_state: :draft) }
-      let(:member) { create(:user) }
 
       before do
         FeatureFlag.enable(:audience_segment_drafts)
@@ -319,7 +328,7 @@ RSpec.describe "/admin/audience_segments" do
     end
 
     describe "GET /admin/audience_segments/:id" do
-      let(:member_user) { create(:user, username: "member1", email: "member1@example.com") }
+      let_it_be(:member_user, refind: true) { create(:user, username: "member1", email: "member1@example.com") }
 
       it "shows segment details, searches members, normalizes malformed pages, and hides Next at MAX_PAGE",
          :aggregate_failures do

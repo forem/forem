@@ -8,13 +8,20 @@ class EventsController < ApplicationController
 
   def index
     now = Time.current
-    @events = Event.published.includes(:page, :organization, :user)
+    @my_schedule = params[:filter] == "mine" && user_signed_in?
+    set_no_cache_header if @my_schedule
+
+    scope = @my_schedule ? current_user.signed_up_events : Event
+    @events = scope.published.includes(:page, :organization, :user)
       .where("end_time >= ?", now)
       .order(start_time: :asc)
 
-    if params[:type_of].present? && Event.type_ofs.key?(params[:type_of])
-      @active_type_of = params[:type_of]
-      @events = @events.where(type_of: @active_type_of).to_a
+    @active_type_of = params[:type_of].presence_in(Event.type_ofs.keys)
+    @events = @events.where(type_of: @active_type_of) if @active_type_of
+
+    if @my_schedule || @active_type_of
+      # A member can sign up for a session without joining its parent event.
+      @events = @events.to_a
       preload_parent_context(@events)
     else
       # Suppress sub-events only when a published parent is also still visible in this directory.
@@ -287,8 +294,18 @@ class EventsController < ApplicationController
     @event_type = type_of.to_s
     now = Time.current
     base_scope = Event.published.public_send(@event_type).includes(:page, :organization, :user)
-    @events = base_scope.where("end_time >= ?", now).order(start_time: :asc).to_a
-    @past_events = base_scope.where("end_time < ?", now).order(start_time: :desc).limit(PAST_LANDING_LIMIT).to_a
+    raw_page = params[:page].is_a?(String) ? params[:page].to_i : 1
+    @past_page = [raw_page, 1].max
+    @events = @past_page == 1 ? base_scope.where("end_time >= ?", now).order(start_time: :asc).to_a : []
+    past_scope = base_scope.where("end_time < ?", now)
+    @past_events_total = past_scope.count
+    @past_total_pages = (@past_events_total.to_f / PAST_LANDING_LIMIT).ceil
+    @past_events = if @past_page > @past_total_pages
+                     []
+                   else
+                     past_scope.order(start_time: :desc, id: :desc).limit(PAST_LANDING_LIMIT)
+                       .offset((@past_page - 1) * PAST_LANDING_LIMIT).to_a
+                   end
     all_loaded = @events + @past_events
     preload_sub_event_summaries(all_loaded)
     preload_parent_context(all_loaded)

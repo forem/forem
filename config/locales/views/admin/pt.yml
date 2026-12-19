@@ -65,6 +65,7 @@ pt:
               resource_admin_organization_directory: "Administração do diretório de organizações"
               resource_admin_organization_page_management: "Organization Page Management Admin"
               resource_admin_spam_report: "Administração de denúncias de spam"
+              resource_admin_user_moderation: "Administração de moderação de usuários"
               resource_admin_podcast: "Podcast Admin"
               resource_admin_navigation_link: "Navigation Link Admin"
               resource_admin_request_redirect: "Request Redirect Admin"
@@ -84,6 +85,7 @@ pt:
           "Resource Admin: OrganizationDirectory": "Administração do diretório de organizações"
           "Resource Admin: OrganizationPageManagement": "Resource Admin: OrganizationPageManagement"
           "Resource Admin: SpamReport": "Administração de denúncias de spam"
+          "Resource Admin: UserModeration": "Administração de moderação de usuários"
           "Resource Admin: Podcast": "Resource Admin: Podcast"
           "Resource Admin: NavigationLink": "Resource Admin: NavigationLink"
           "Resource Admin: RequestRedirect": "Resource Admin: RequestRedirect"
@@ -574,6 +576,18 @@ pt:
           revoke: Revogar Verificação
           verified_notice: "Esta organização está verificada (desde %{date})."
           verification_url: URL de verificação
+        related_cards:
+          heading: "Cartões relacionados"
+          description: "Artigos que mencionam esta organização, ou que têm uma de suas tags relacionadas, podem exibir seu cartão na barra lateral."
+          tags_label: "Tags relacionadas"
+          tags_description: "Até %{max} tags, separadas por vírgulas. Artigos com qualquer uma dessas tags exibem o cartão desta organização."
+          tags_placeholder: "ex. observability, tracing"
+          tags_submit: "Salvar tags"
+          hide_label: "Ocultar cartões relacionados"
+          hide_description: "Impede que os cartões desta organização, e os billboards criados para ela no espaço relacionado, apareçam ao lado dos artigos."
+          hide: "Ocultar cartões relacionados"
+          show: "Mostrar cartões relacionados"
+          hidden_notice: "Os cartões relacionados desta organização estão ocultos."
         fully_trusted:
           label: Organização Totalmente Confiável
           description: Quando habilitado, esta organização pode adicionar membros diretamente sem exigir confirmação. Os membros receberão um e-mail de notificação em vez de um convite.
@@ -690,6 +704,98 @@ pt:
           threshold: "Limiar"
           default: "padrão"
       events:
+        fields:
+          title_example: Encontro de código aberto 2027
+          slug_hint: Use letras minúsculas, números e hífens, como codigo-aberto.
+          variation_hint: Identifique a edição ou sessão, como 2027 ou abertura.
+          description: Descrição
+          description_hint: Resuma o evento em uma ou duas frases para as prévias e os banners. O texto também aparece na página quando o conteúdo está vazio.
+          tags_hint: Separe as tags por vírgulas. A primeira define quais publicações da comunidade aparecem.
+          location_hint: Um local, cidade ou espaço virtual.
+          format_hint: Use um rótulo curto como Presencial, Online ou Híbrido.
+          body: Conteúdo da página (Markdown)
+          body_hint: Aceita Markdown e tags Liquid. Deixe em branco para usar a descrição.
+          details_hint: Compartilhe a programação, biografias, regras ou perguntas frequentes com clientes da API. Este campo não aparece na página pública.
+          stream_hint: Links do YouTube, Twitch e StreamYard são convertidos em URLs incorporáveis ao salvar.
+          chat: URL de incorporação do chat
+          chat_hint: Link opcional para um chat ao vivo do YouTube ou Twitch.
+          billboard: Transmissão de banners
+          broadcast_hint: Escolha quem verá o banner do evento.
+          no_broadcast: Sem transmissão
+          tagged_broadcast: Usar tags do evento
+          global_broadcast: Todos
+          follow_tags: Tags para seguir ao entrar no desafio
+          follow_hint: Os participantes seguem automaticamente estas tags separadas por vírgulas.
+          published_hint: Torne o evento público. Desmarque para salvar um rascunho visível apenas para administradores.
+          elevated_hint: Destaque o evento na barra lateral da página inicial.
+          manual: Encerrar transmissão manualmente
+          manual_hint: Mantenha os banners ativos após o fim do evento até encerrar a transmissão.
+          target: Página de destino
+          target_hint: Escolha uma página existente para o redirecionamento.
+          no_target: Sem redirecionamento
+          delegate: Redirecionar para a página
+          delegate_hint: Envie visitantes diretamente à página selecionada.
+          remove_parent: Remover %{title}
+        create: Criar evento
+        update: Salvar alterações
+        errors:
+          one: Um erro impediu que este evento fosse salvo
+          other: "%{count} erros impediram que este evento fosse salvo"
+        basics: Básico
+        branding: Identidade visual
+        parents: Eventos principais
+        content: Conteúdo
+        publishing: Publicação
+        event_name_slug: Slug do evento
+        event_variation_slug: Slug da edição
+        tags: Tags
+        host: Organização anfitriã
+        timing: Programação e transmissão
+        broadcast: Transmissão
+        manual_end: Encerramento manual
+        closed: Encerrada
+        waiting: Aguardando encerramento manual
+        starts: Início
+        ends: Fim
+        automatic: Automática
+        custom: Personalizada
+        stream_data: Transmissão e dados do evento
+        stream_url: URL da transmissão principal
+        full_details: Contexto para a API e agentes
+        no_details: Nenhum detalhe adicional.
+        billboards: Banners gerados
+        end_broadcast: Encerrar transmissão
+        end_confirm: Encerrar a transmissão e remover todos os banners ativos?
+        test_stream: Testar transição da transmissão
+        display_area: Área de exibição
+        billboard_settings: Configurações de administração
+        broadcast_live: Em transmissão
+        broadcast_scheduled: Transmissão programada para o início do evento
+        broadcast_off: Não publicado
+        no_billboards: Ainda não há banners. Verifique as configurações de transmissão ou aguarde o término da geração.
+        email_signups: Enviar e-mail a todos os inscritos
+        deleted_user: Usuário excluído
+        role_for: Trilha ou função para %{title}
+        edit_short: Editar
+        preview_short: Ver
+        menu: Menu de administração
+        heading: Eventos
+        new: Novo evento
+        edit: Editar evento
+        edit_title: Editar %{title}
+        directory: Ver diretório
+        preview: Ver evento
+        preview_title: Ver %{title}
+        manage_title: Gerenciar %{title}
+        delete: Excluir
+        delete_confirm: Excluir %{title}?
+        sections: Seções do evento
+        view: Visualização da lista
+        title: Título
+        type: Tipo
+        status_label: Status
+        actions: Ações
+        schedule: Programação
         fork: "Duplicar"
         fork_event: "Duplicar Evento"
         status:

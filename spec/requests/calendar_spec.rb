@@ -333,6 +333,24 @@ RSpec.describe "Calendar" do
         expect(queries.grep(/FROM "event_signups"/)).to be_empty
       end
 
+      it "skips an empty off-grid agenda while keeping the displayed month's dots", :aggregate_failures do
+        create(:event, :takeover, published: true, start_time: Time.zone.local(2026, 4, 10, 9),
+                                  end_time: Time.zone.local(2026, 4, 10, 11))
+        create(:event, published: true, type_of: "meetup", start_time: Time.zone.local(2026, 3, 10, 9),
+                       end_time: Time.zone.local(2026, 3, 10, 11))
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "events"') }
+
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get calendar_path(start: "2026-03-10", month: "2026-04", type_of: "takeover")
+        end
+
+        expect(response.body).to include(I18n.t("views.calendar.empty"))
+        expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>10</)
+        expect(queries.size).to eq(1)
+        expect(queries.first).not_to include('"events"."title"')
+      end
+
       it "still queries the agenda when the selected range is outside the displayed month grid" do
         march_event = create(:event, title: "March Event Viewed From April", published: true,
                                      start_time: Date.new(2026, 3, 10).in_time_zone + 9.hours,
@@ -341,6 +359,20 @@ RSpec.describe "Calendar" do
         get calendar_path(start: "2026-03-10", end: "2026-03-12", month: "2026-04")
 
         expect(response.body).to include(march_event.title)
+      end
+
+      it "paginates the full off-grid agenda when a multi-day event also spans the grid", :aggregate_failures do
+        stub_const("CalendarController::EVENTS_PER_PAGE", 1)
+        first = create(:event, title: "Spanning Event", start_time: Time.zone.local(2026, 3, 10),
+                               end_time: Time.zone.local(2026, 4, 2))
+        second = create(:event, title: "Second Event", start_time: Time.zone.local(2026, 3, 10, 12),
+                                end_time: Time.zone.local(2026, 3, 10, 14))
+
+        get calendar_path(start: "2026-03-10", month: "2026-04", page: 2)
+
+        expect(response.body).to include(second.title, "calendar__page-btn--current")
+        expect(response.body).not_to include(first.title)
+        expect(response.body).to match(/calendar__day--has-event[^"]*"[^>]*>2</)
       end
 
       it "selects only agenda columns without hydrating body_markdown or processed_html" do

@@ -1,10 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::AudienceSegments" do
-  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  # Group setup precedes the per-example subforem reset. Re-fetch accounts
+  # and keys after rollback, keeping grants and memberships example-local.
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: admin) }
+  let_it_be(:users, refind: true) { create_users(2) }
 
-  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
-  let(:api_secret) { create(:api_secret, user: admin) }
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
   let(:segment_keys) { %w[id type_of review_state name created_at updated_at] }
 
@@ -69,10 +76,13 @@ RSpec.describe "Api::V1::AudienceSegments" do
   end
 
   context "with an API key belonging to a restricted draft helper" do
-    let(:helper) { create(:user, type_of: :member_bot) }
-    let(:api_secret) { create(:api_secret, user: helper) }
+    let_it_be(:helper, refind: true) do
+      RequestStore.clear!
+      create(:user, type_of: :member_bot)
+    end
+    let_it_be(:api_secret, refind: true) { create(:api_secret, user: helper) }
+    let_it_be(:member, refind: true) { create(:user) }
     let(:draft) { create(:audience_segment, review_state: :draft, draft_author: helper) }
-    let(:member) { create(:user) }
     let(:metadata_keys) { %w[id name type_of review_state created_at user_count] }
 
     before do
@@ -313,7 +323,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
     let(:first_manual_segment) { AudienceSegment.create!(type_of: "manual") }
     let(:second_manual_segment) { AudienceSegment.create!(type_of: "manual") }
     let(:automatic_segment) { AudienceSegment.create!(type_of: "trusted") }
-    let(:users) { create_users(2) }
 
     it "returns only manual segments with user counts, supports pagination, and respects API_PER_PAGE_MAX",
        :aggregate_failures do
@@ -359,7 +368,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
     subject(:make_request) { get api_segment_path(segment.id), headers: headers }
 
     let(:segment) { AudienceSegment.create!(type_of: "manual") }
-    let(:users) { create_users(2) }
 
     it "returns the segment including its user count", :aggregate_failures do
       segment.users << users
@@ -441,7 +449,7 @@ RSpec.describe "Api::V1::AudienceSegments" do
 
     let(:draft) { create(:audience_segment, review_state: :draft) }
     let(:token) { draft.reload.review_token }
-    let(:member) { create(:user, :without_profile, profile_image: nil) }
+    let(:member) { users.first }
 
     before do
       FeatureFlag.enable(:audience_segment_drafts)
@@ -574,7 +582,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
 
   describe "PUT /api/segments/:id/add_users" do
     let(:segment) { AudienceSegment.create!(type_of: "manual") }
-    let(:users) { create_users(2) }
 
     it "adds users, reports failed ids, and rejects empty, missing, or too large user_ids", :aggregate_failures do
       put add_users_api_segment_path(segment.id), params: { user_ids: [users.first.id] }, headers: headers, as: :json
@@ -615,7 +622,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
 
   describe "PUT /api/segments/:id/remove_users" do
     let(:segment) { AudienceSegment.create!(type_of: "manual") }
-    let(:users) { create_users(2) }
     let(:retained_users) { create_users(1) }
     let(:users_not_in_segment) { create_users(1) }
 
@@ -662,7 +668,6 @@ RSpec.describe "Api::V1::AudienceSegments" do
     subject(:make_request) { delete api_segment_path(segment.id), headers: headers }
 
     let(:segment) { AudienceSegment.create!(type_of: "manual") }
-    let(:users) { create_users(2) }
     let(:billboard) { create(:billboard, published: true, approved: true, type_of: "community") }
 
     it "blocks deletion while attached to a billboard and destroys the segment once detached", :aggregate_failures do

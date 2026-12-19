@@ -60,7 +60,7 @@ class FeedbackMessage < ApplicationRecord
             }
   validates :reporter_id, uniqueness: { scope: REPORTER_UNIQUENESS_SCOPE, message: reporter_uniqueness_msg },
                           if: -> { abuse_report? && reporter_id.present? }
-  validate :validate_reported_url_scheme, if: -> { reported_url.present? }
+  validate :validate_reported_url_scheme, if: -> { reported_url.present? && will_save_change_to_reported_url? }
 
   def abuse_report?
     feedback_type == "abuse-reports"

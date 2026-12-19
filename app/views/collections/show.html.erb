@@ -5,23 +5,67 @@
   <%= render "collections/meta", title_string: title_string, description_string: description_string, path: @collection.path %>
 <% end %>
 
-<main id="main-content" class="crayons-layout">
-  <header class="px-2 m:px-0">
-    <h1><%= title_string %></h1>
-    <%= link_to t("views.series.list.back", user: @user.name), user_series_path(@user.username) %>
+<main id="main-content" class="crayons-layout crayons-layout--limited-m">
+  <header class="crayons-card p-4 m:p-6">
+    <div class="mb-2">
+      <%= link_to user_series_path(@user.username), class: "crayons-link crayons-link--secondary inline-flex items-center fs-s" do %>
+        <%= crayons_icon_tag("chevron-left", width: 16, height: 16, class: "mr-1", aria_hidden: true) %>
+        <%= t("views.series.list.back", user: @user.name) %>
+      <% end %>
+    </div>
+
+    <h1 class="crayons-title mb-2"><%= title_string %></h1>
+
+    <% if @series_articles_count.positive? %>
+      <p class="color-base-70 fs-s flex flex-wrap items-center gap-2" data-testid="series-summary">
+        <span><%= t("views.series.list.parts_count", count: @series_articles_count) %></span>
+        <span aria-hidden="true">·</span>
+        <span><%= t("views.series.list.total_reading_time", count: @total_reading_time) %></span>
+      </p>
+
+      <% if @first_article || @series_articles_count > 1 %>
+        <div class="flex flex-wrap items-center justify-between gap-3 mt-4">
+          <% if @first_article %>
+            <%= link_to article_url(@first_article),
+                        class: "crayons-btn crayons-btn--s crayons-btn--icon-left inline-flex items-center",
+                        title: @first_article.title, data: { testid: "series-start-reading" } do %>
+              <%= crayons_icon_tag("book", width: 18, height: 18, aria_hidden: true) %>
+              <%= t("views.series.list.start_reading") %>
+            <% end %>
+          <% end %>
+
+          <% if @series_articles_count > 1 %>
+            <nav class="crayons-tabs crayons-tabs--wrapped" aria-label="<%= t("views.series.list.sort.aria_label") %>" data-testid="series-sort-nav">
+              <ul class="crayons-tabs__list">
+                <% [["oldest", @collection.path, t("views.series.list.sort.oldest")],
+                    ["newest", "#{@collection.path}?sort=newest", t("views.series.list.sort.newest")]].each do |order, href, label| %>
+                  <li>
+                    <%= link_to label, href,
+                                class: "crayons-tabs__item #{'crayons-tabs__item--current' if @sort == order}",
+                                data: { text: label }, aria: { current: ("page" if @sort == order) } %>
+                  </li>
+                <% end %>
+              </ul>
+            </nav>
+          <% end %>
+        </div>
+      <% end %>
+    <% end %>
   </header>
 
-  <div class="articles-list" id="articles-list">
+  <div class="articles-list crayons-layout__content" id="articles-list">
     <div class="substories" id="substories">
       <% if @articles.present? %>
         <% stories = @articles.map(&:decorate) %>
         <% preload_tag_colors(stories) %>
         <% Article.preload_reaction_counts_for_reactable(@articles.select { |article| article.public_reactions_count.positive? }) %>
         <%= render_story_cards(stories, featured_for: ->(story) { story.main_image.present? }) %>
-        <%= paginate @articles %>
+        <%= paginate @articles, total_pages: (@series_articles_count.to_f / @articles.limit_value).ceil, params: { i: nil, sort: (@sort == "newest" ? "newest" : nil) } %>
         <%= javascript_include_tag "feedPreviewCards", "localizeArticleDates", defer: true %>
-      <% else %>
-        <p><%= t("views.series.list.empty") %></p>
+      <% elsif @series_articles_count.zero? %>
+        <div class="crayons-card p-6 align-center color-base-70">
+          <p><%= t("views.series.list.empty") %></p>
+        </div>
       <% end %>
     </div>
   </div>

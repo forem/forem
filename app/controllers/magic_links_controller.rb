@@ -5,12 +5,7 @@ class MagicLinksController < ApplicationController
     user = User.where("sign_in_token_sent_at > ?", SIGN_IN_TOKEN_TTL.ago)
       .find_by(sign_in_token: params[:id])
     if user && claim_sign_in_token?(user)
-      if user.confirmed_at.blank?
-        user.update_column(:confirmed_at, Time.current)
-        # update_column bypasses the Trackable after_commit, so tell the
-        # DEV -> Core sync the email is now verified.
-        user.track!("user_updated")
-      end
+      confirm_unconfirmed_user!(user) if user.confirmed_at.blank?
       sign_in(user)
       redirect_to root_path
     else
@@ -76,6 +71,53 @@ class MagicLinksController < ApplicationController
   end
 
   private
+
+  # Confirming an unconfirmed account via magic link proves email ownership, so
+  # rotate any pre-registered password and invalidate pre-existing tokens to
+  # prevent account pre-hijacking.
+  def confirm_unconfirmed_user!(user)
+    confirmed = false
+    became_registered = false
+    user.with_lock do
+      next if user.confirmed_at.present?
+
+      attributes = reclaimed_unconfirmed_attributes(user)
+      became_registered = !user.registered? && attributes[:registered] == true
+      user.update_columns(attributes)
+      confirmed = true
+    end
+    return unless confirmed
+
+    # update_columns bypasses Devise/Trackable callbacks, so explicitly revoke
+    # any pre-existing auth tokens and tell the DEV -> Core sync the email is verified.
+    Authentication::AuthToken.revoke_for_user!(user.id)
+    user.track!("user_updated")
+    Admin::StatsData.invalidate_day(user.created_at) if became_registered
+  end
+
+  def reclaimed_unconfirmed_attributes(user)
+    now = Time.current
+    attributes = {
+      confirmed_at: now,
+      encrypted_password: Devise::Encryptor.digest(User, Devise.friendly_token(32)),
+      confirmation_token: nil,
+      confirmation_sent_at: nil,
+      unconfirmed_email: nil,
+      reset_password_token: nil,
+      reset_password_sent_at: nil,
+      unlock_token: nil,
+      remember_token: nil,
+      remember_created_at: nil
+    }
+    return attributes unless user.invited_to_sign_up?
+
+    attributes.merge(
+      invitation_token: nil,
+      invitation_accepted_at: now,
+      registered: true,
+      registered_at: user.registered_at || now,
+    )
+  end
 
   # Codes are single use. Clearing atomically means overlapping requests can't
   # both redeem one, and a stale request can't wipe a newly issued code.

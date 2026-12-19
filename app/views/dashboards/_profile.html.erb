@@ -1,0 +1,16 @@
+<% profile = action_name == "followers" ? follow.follower : follow.followable %>
+<% if profile %>
+  <% podcast = action_name == "following_podcasts" %>
+  <% person = %w[followers following_users].include?(action_name) %>
+  <div class="dashboard-panel dashboard-profile" id="follows-<%= follow.id %>">
+    <a href="<%= podcast ? "/#{profile.path}" : profile.path %>">
+      <img class="<%= person ? "crayons-avatar" : "crayons-logo" %>" alt="" width="48" height="48"
+           src="<%= podcast ? profile.image_url : profile.profile_image_url_for(length: 60) %>" loading="lazy" />
+      <div>
+        <h2 title="<%= profile.name %>"><%= profile.name %></h2>
+        <span>@<%= podcast ? profile.name : profile.username %></span>
+      </div>
+      <%= crayons_icon_tag("chevron-right", width: 18, height: 18, aria_hidden: true) %>
+    </a>
+  </div>
+<% end %>

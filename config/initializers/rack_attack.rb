@@ -110,7 +110,13 @@ module Rack
 
       def agent_view_request?
         return false unless get? || head?
-        return true if normalized_path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
+
+        agent_view_param? || (markdown_rendition_request? && !agent_pages_client?)
+      end
+
+      private
+
+      def agent_view_param?
         return false if query_string.blank?
 
         ActionDispatch::Request.new(env).query_parameters.key?("agent_view")
@@ -118,7 +124,17 @@ module Rack
         query_string.to_s.match?(/(?:\A|&)agent_view=/i)
       end
 
-      private
+      def markdown_rendition_request?
+        normalized_path.end_with?(".md") || env["HTTP_ACCEPT"].to_s.match?(%r{\btext/markdown\b}i)
+      end
+
+      # Clients Agent Pages already serves outside the anonymous preview budget: authorized page
+      # fetchers and enabled live agents. A Markdown URL or Accept header must not move them into it.
+      def agent_pages_client?
+        fetcher_header = "HTTP_#{AgentPages::Config.fetcher_auth_header.upcase.tr('-', '_')}"
+        AgentPages::Config.valid_fetcher_key?(get_header(fetcher_header)) ||
+          AgentPages::Config.matched_enabled_agent_token(user_agent).present?
+      end
 
       # The router collapses slashes before matching, so `//magic_links` and `//api/pages` still route.
       def normalized_path

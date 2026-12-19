@@ -2,8 +2,9 @@ require "rails_helper"
 
 RSpec.describe "Editing with an editor", :js do
   let(:template) { file_fixture("article_published.txt").read }
-  let(:user) { create(:user, profile_image: nil) }
+  let(:user) { create(:user, profile_image: nil, created_at: 1.week.ago) }
   let(:article) { create(:article, user: user, body_markdown: template, with_tags: false, with_main_image: false) }
+  let(:rate_limit_checker) { RateLimitChecker.new(user) }
 
   before do
     allow(Settings::General).to receive_messages(
@@ -15,9 +16,19 @@ RSpec.describe "Editing with an editor", :js do
     sign_in user
   end
 
-  it "user previews their changes and updates their post", :aggregate_failures do
-    visit "/#{user.username}/#{article.slug}/edit"
+  it "shows a rate limit warning, previews and saves edits, and unpublishes the post", :aggregate_failures do
+    allow(RateLimitChecker).to receive(:new).and_return(rate_limit_checker)
+    allow(rate_limit_checker).to receive(:limit_by_action).and_call_original
+    allow(rate_limit_checker).to receive(:limit_by_action).with(:article_update).and_return(true)
+
+    edit_path = "/#{user.username}/#{article.slug}/edit"
+    visit edit_path
     expect(page).to have_css("body[data-loaded='true']")
+
+    click_on "Save changes"
+    expect(page).to have_text("Rate limit reached")
+
+    allow(rate_limit_checker).to receive(:limit_by_action).with(:article_update).and_return(false)
     fill_in "article_body_markdown", with: template.gsub("Suspendisse", "Yooo")
 
     click_on("Preview")
@@ -25,33 +36,12 @@ RSpec.describe "Editing with an editor", :js do
 
     click_on("Save changes")
     expect(page).to have_css("#article-body", text: "Yooo")
-  end
+    expect(page).to have_no_text("Unpublished Post.")
 
-  it "user unpublishes their post" do
-    visit "/#{user.username}/#{article.slug}/edit"
+    visit edit_path
     expect(page).to have_css("body[data-loaded='true']")
     fill_in "article_body_markdown", with: template.gsub("true", "false")
     click_on("Save changes")
     expect(page).to have_text("Unpublished Post.")
-  end
-
-  context "when user edits too many articles" do
-    let(:rate_limit_checker) { RateLimitChecker.new(user) }
-
-    before do
-      # avoid hitting new user rate limit check
-      allow(user).to receive(:created_at).and_return(1.week.ago)
-      allow(RateLimitChecker).to receive(:new).and_return(rate_limit_checker)
-      allow(rate_limit_checker).to receive(:limit_by_action)
-        .with(:article_update)
-        .and_return(true)
-    end
-
-    it "displays a rate limit warning", :flaky, :js do
-      visit "/#{user.username}/#{article.slug}/edit"
-      expect(page).to have_css("body[data-loaded='true']")
-      click_on "Save changes"
-      expect(page).to have_text("Rate limit reached")
-    end
   end
 end

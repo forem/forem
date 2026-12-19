@@ -14,8 +14,10 @@
   <!-- StimulusJS -->
   <meta name="environment" content="<%= Rails.env %>">
   <%= javascript_include_tag "admin", defer: true %>
-  <meta name="window-modal-script" content="<%= asset_path 'windowModal.js' %>">
-  <meta name="preact-runtime-script" content="<%= asset_path 'preactRuntime.js' %>">
+  <meta name="window-modal-script" content="<%= asset_path "windowModal.js" %>">
+  <meta name="preact-runtime-script" content="<%= asset_path "preactRuntime.js" %>">
+  <meta name="apexcharts-runtime-script" content="<%= asset_path "apexChartsRuntime.js" %>">
+  <meta name="admin-users-filters-modal-script" content="<%= asset_path "admin/users/filtersModal.js" %>">
   <% if betterstack_js_errors_enabled? %>
     <meta name="betterstack-errors-script" content="<%= asset_path "betterstackErrorsClient.js" %>">
   <% elsif honeybadger_js_enabled? %>
@@ -72,6 +74,7 @@
 
   <div class="crayons-layout crayons-layout--admin-2-cols">
     <div class="admin__left-sidebar crayons-layout__left-sidebar" data-controller="sidebar" data-action="load@window->sidebar#disableCurrentNavItem">
+      <%= yield :admin_sidebar_controls %>
       <%= render "admin/shared/nested_sidebar", menu_items: AdminMenu.navigation_items %>
     </div>
     <main id="main-content" class="crayons-layout__content min-w-0 p-2">

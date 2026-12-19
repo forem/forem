@@ -29,6 +29,11 @@ RSpec.describe "/admin/customization/billboards" do
       expect { get audience_options_admin_billboards_path }.to raise_error(Pundit::NotAuthorizedError)
     end
 
+    it "blocks access to recent engagements" do
+      billboard = create(:billboard, organization: nil)
+      expect { get admin_billboard_path(billboard, mode: "events") }.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     describe "GET /admin/customization/billboards" do
       it "blocks the request" do
         expect { get_resource }.to raise_error(Pundit::NotAuthorizedError)
@@ -291,6 +296,45 @@ RSpec.describe "/admin/customization/billboards" do
 
     describe "GET /admin/customization/billboards/:id" do
       let!(:billboard) { create(:billboard, organization: nil) }
+      let(:events_path) { admin_billboard_path(billboard, mode: "events") }
+
+      def queries_for_get(path)
+        queries = []
+        subscriber = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached] }
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { get path }
+        queries
+      end
+
+      it "links to recent engagements without querying events by default", :aggregate_failures do
+        queries = queries_for_get(admin_billboard_path(billboard))
+
+        expect(response).to have_http_status(:ok)
+        expect(queries.grep(/FROM "display_ad_events"/i)).to be_empty
+        expect(Nokogiri::HTML(response.body).at_css("#recent-events a")["href"]).to eq("#{events_path}#recent-events")
+        expect(response.body).not_to include(I18n.t("views.admin.billboards.show.no_recent_events"))
+      end
+
+      it "shows the empty state when there are only impressions and anonymous clicks" do
+        create(:billboard_event, billboard: billboard, user: super_admin, category: "impression")
+        create(:billboard_event, billboard: billboard, user: nil, category: "click")
+
+        get events_path
+
+        expect(response.body).to include(I18n.t("views.admin.billboards.show.no_recent_events"))
+      end
+
+      it "keeps the dashboard available when the engagement query times out", :aggregate_failures do
+        allow(Billboard).to receive(:find).with(billboard.to_param).and_return(billboard)
+        allow(billboard).to receive(:billboard_events).and_raise(ActiveRecord::QueryCanceled)
+
+        get events_path
+
+        document = Nokogiri::HTML(response.body)
+        expect(response).to have_http_status(:ok)
+        expect(document.text).to include(I18n.t("views.admin.billboards.show.config_heading"))
+        expect(document.at_css("#recent-events").text).to include(I18n.t("views.admin.billboards.kpis.unavailable"))
+        expect(response.body).not_to include(I18n.t("views.admin.billboards.show.no_recent_events"))
+      end
 
       it "bounds billboard events to the recent 30-day window and preloads event users", :aggregate_failures do
         recent_user_one = create(:user, :without_profile, profile_image: nil)
@@ -300,22 +344,14 @@ RSpec.describe "/admin/customization/billboards" do
         create(:billboard_event, billboard: billboard, user: recent_user_two, category: "click", created_at: 3.days.ago)
         create(:billboard_event, billboard: billboard, user: stale_user, category: "click", created_at: 45.days.ago)
 
-        preload_queries = []
-        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-          next if payload[:name] == "SCHEMA" || payload[:cached]
-
-          if payload[:sql].include?('SELECT "users"."id", "users"."username" FROM "users"')
-            preload_queries << payload[:sql]
-          end
-        end
-        get admin_billboard_path(billboard.id)
-        ActiveSupport::Notifications.unsubscribe(subscriber)
+        queries = queries_for_get(events_path)
 
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("@#{recent_user_one.username}")
         expect(response.body).to include("@#{recent_user_two.username}")
         expect(response.body).not_to include("@#{stale_user.username}")
-        expect(preload_queries.size).to eq(1)
+        expect(queries.grep(/FROM "display_ad_events"/i).size).to eq(1)
+        expect(queries.count { |sql| sql.include?('SELECT "users"."id", "users"."username" FROM "users"') }).to eq(1)
       end
     end
 

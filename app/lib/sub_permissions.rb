@@ -19,12 +19,29 @@ module SubPermissions
     "directory_featured" => "update_featured"
   }.freeze
 
+  PAGE_MANAGEMENT_FIELDS = {
+    "org_readme" => "enable_readme",
+    "bg_color_hex" => "update_branding",
+    "text_color_hex" => "update_branding",
+    "cover_image" => "update_branding",
+    "header_cta" => "update_branding",
+    "summary" => "update_branding",
+    "tag_line" => "update_branding",
+    "url" => "update_branding"
+  }.freeze
+
   CLAUSES = {
     "AudienceSegment" => %w[manage_own_drafts].freeze,
+    "OrganizationPageManagement" => PAGE_MANAGEMENT_FIELDS.values.uniq.freeze,
     "OrganizationDirectory" => DIRECTORY_FIELDS.values.freeze,
+    "BadgeAchievement" => %w[award revoke].freeze,
     "Billboard" => %w[approve publish modify_approved].freeze,
+    "Event" => %w[publish delete elevate broadcast manage_embed_pages view_signups].freeze,
+    "FeedbackMessage" => %w[resolve].freeze,
+    "FlagAppeal" => %w[reject approve].freeze,
     "Survey" => %w[manage_own_drafts].freeze,
-    "SpamReport" => %w[submit].freeze
+    "SpamReport" => %w[submit].freeze,
+    "UserModeration" => %w[mark_spam].freeze
   }.freeze
 
   Result = Struct.new(:success?, :errors, keyword_init: true)

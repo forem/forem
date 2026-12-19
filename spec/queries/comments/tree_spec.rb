@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comments::Tree do
-  let(:user) { create(:user, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
-  let!(:comment) { create(:comment, user: user, commentable: article) }
-  let!(:other_comment) { create(:comment, commentable: article, user: user, created_at: 1.hour.from_now) }
-  let!(:child_comment) { create(:comment, commentable: article, parent: comment, user: user) }
-
-  before { comment.update_column(:score, 1) }
+  # Group setup runs before the per-example subforem reset. Re-fetch the rows
+  # so scores, loaded associations and the negative-comment flag stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: user, commentable: article, score: 1) }
+  let_it_be(:other_comment, refind: true) do
+    create(:comment, commentable: article, user: user, created_at: comment.created_at + 1.hour)
+  end
+  let_it_be(:child_comment, refind: true) { create(:comment, commentable: article, parent: comment, user: user) }
 
   describe "#for_commentable" do
     it "returns the full or limited tree and preloads user associations on returned comments", :aggregate_failures do
@@ -165,17 +171,15 @@ RSpec.describe Comments::Tree do
     end
 
     context "with sort order" do
-      let!(:new_comment) { create(:comment, commentable: article, user: user, created_at: Date.tomorrow) }
-      let!(:old_comment) { create(:comment, commentable: article, user: user, created_at: Date.yesterday) }
-
-      before { comment }
+      let!(:new_comment) { create(:comment, commentable: article, user: user, created_at: comment.created_at + 1.day) }
+      let!(:old_comment) { create(:comment, commentable: article, user: user, created_at: comment.created_at - 1.day) }
 
       it "orders comments by oldest, latest, and top score", :aggregate_failures do
         oldest_ids = described_class.for_commentable(article, limit: 0, order: "oldest").map { |key, _| key.id }
-        expect(oldest_ids).to contain_exactly(old_comment.id, comment.id, other_comment.id, new_comment.id)
+        expect(oldest_ids).to eq([old_comment.id, comment.id, other_comment.id, new_comment.id])
 
         latest_ids = described_class.for_commentable(article, limit: 0, order: "latest").map { |key, _| key.id }
-        expect(latest_ids).to contain_exactly(new_comment.id, other_comment.id, comment.id, old_comment.id)
+        expect(latest_ids).to eq([new_comment.id, other_comment.id, comment.id, old_comment.id])
 
         comment.update_column(:score, 5)
         new_comment.update_column(:score, 1)
@@ -185,23 +189,125 @@ RSpec.describe Comments::Tree do
         expect(top_ids).to eq([comment.id, old_comment.id, other_comment.id, new_comment.id])
       end
     end
+
+    context "with paginated two-phase retrieval" do
+      it "fetches full columns only for selected subtrees and preserves negative comment detection beyond limit",
+         :aggregate_failures do
+        off_page_negative_root = create(:comment, commentable: article, user: user, score: -5)
+        off_page_reply = create(:comment, commentable: article, parent: off_page_negative_root, user: user, score: 10)
+        article.reload
+
+        comment_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+          next unless payload[:sql].include?('FROM "comments"')
+
+          id_binds = payload[:binds].filter_map { |bind| bind.value if bind.name == "id" }
+          comment_queries << { sql: payload[:sql], id_binds: id_binds }
+        end
+
+        tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.for_commentable(article, limit: 1, include_negative: false, preload: false)
+        end
+
+        expect(tree).to eq(comment => { child_comment => {} })
+        expect(article.instance_variable_get(:@any_negative_comments)).to be(true)
+
+        expect(comment_queries.size).to eq(2)
+        skeleton_query, hydration_query = comment_queries
+        expect(skeleton_query[:sql]).not_to include("processed_html")
+        expect(skeleton_query[:sql]).not_to include("has_youtube_markdown")
+        expect(hydration_query[:sql]).to include('"comments"."id" IN')
+        expect(hydration_query[:id_binds]).to contain_exactly(comment.id, child_comment.id)
+        expect(hydration_query[:id_binds]).not_to include(
+          other_comment.id, off_page_negative_root.id, off_page_reply.id
+        )
+      end
+
+      it "preserves orphan rootification and inconsistent ancestry parity with full arrange", :aggregate_failures do
+        orphan = create(:comment, commentable: article, user: user, score: 5)
+        orphan.update_column(:ancestry, "999999999")
+        orphan_reply = create(:comment, commentable: article, user: user, score: 2)
+        orphan_reply.update_column(:ancestry, "999999999/#{orphan.id}")
+
+        inconsistent_reply = create(:comment, commentable: article, user: user, score: 3)
+        inconsistent_reply.update_column(:ancestry, "#{other_comment.id}/#{comment.id}")
+        article.reload
+
+        expected_full = described_class.for_commentable(article, limit: 0, include_negative: true, preload: false)
+        paginated = described_class.for_commentable(article, limit: 2, include_negative: true, preload: false)
+
+        expect(paginated).to eq(expected_full.to_a.first(2).to_h)
+        expect(paginated.keys).to eq([orphan, comment])
+        expect(paginated[orphan]).to eq(orphan_reply => {})
+        expect(paginated[comment].keys).to contain_exactly(child_comment, inconsistent_reply)
+      end
+
+      it "skips hydrating comments when all top-limit roots are filtered out as negative", :aggregate_failures do
+        comment.update_column(:score, -2)
+        other_comment.update_column(:score, -5)
+        article.reload
+
+        comment_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+        end
+
+        tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.for_commentable(article, limit: 1, include_negative: false)
+        end
+
+        expect(tree).to eq({})
+        expect(article.instance_variable_get(:@any_negative_comments)).to be(true)
+        expect(comment_queries.size).to eq(1)
+        expect(comment_queries.first).not_to include("processed_html")
+      end
+
+      it "uses a single query when comments_count does not exceed limit", :aggregate_failures do
+        article.reload
+
+        comment_queries = []
+        callback = lambda do |*, payload|
+          next if payload[:name] == "SCHEMA"
+
+          comment_queries << payload[:sql] if payload[:sql].include?('FROM "comments"')
+        end
+
+        tree = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.for_commentable(article, limit: 10, preload: false)
+        end
+
+        expect(tree).to eq(comment => { child_comment => {} }, other_comment => {})
+        expect(comment_queries.size).to eq(1)
+      end
+    end
   end
 
   describe "#for_root_comment" do
-    let!(:low_comment) { create(:comment, commentable: article, parent: comment, user: user, score: -100) }
+    let_it_be(:low_comment, refind: true) do
+      create(:comment, commentable: article, parent: comment, user: user, score: -100)
+    end
+
+    let(:loaded_root) do
+      comment.user
+      comment.commentable
+      comment
+    end
 
     it "returns tree for a particular comment" do
-      comments = described_class.for_root_comment(comment)
+      comments = described_class.for_root_comment(loaded_root)
       expect(comments).to eq(comment => { child_comment => {} })
     end
 
     it "returns tree with negative comments" do
-      comments = described_class.for_root_comment(comment, include_negative: true)
+      comments = described_class.for_root_comment(loaded_root, include_negative: true)
       expect(comments).to eq(comment => { child_comment => {}, low_comment => {} })
     end
 
     it "reuses the root comment's loaded article instead of re-fetching it" do
-      root = Comment.find(comment.id)
+      root = comment
       root.commentable
 
       article_queries = []
@@ -218,9 +324,9 @@ RSpec.describe Comments::Tree do
       expect(root.commentable.association(:organization)).to be_loaded
     end
 
-    it "preloads user associations onto the returned root comment" do
-      root = Comment.find(comment.id)
-      tree = described_class.for_root_comment(root)
+    it "preloads user associations onto the returned root comment", :aggregate_failures do
+      expect(comment.association(:user)).not_to be_loaded
+      tree = described_class.for_root_comment(comment)
       root_comment = tree.keys.first
 
       expect(root_comment.association(:user)).to be_loaded
@@ -247,7 +353,7 @@ RSpec.describe Comments::Tree do
         described_class.for_root_comment(Comment.find(comment.id))
       end
       expect(role_queries.size).to eq(1)
-      loaded_sub = tree.values.first.keys.find { |node| node.id == sub_comment.id }
+      loaded_sub = tree.values.first.keys.detect { |node| node.id == sub_comment.id }
       expect(loaded_sub.user.cached_base_subscriber?).to be(true)
       expect(tree.keys.first.user.cached_base_subscriber?).to be(false)
 
@@ -255,7 +361,7 @@ RSpec.describe Comments::Tree do
       role_queries.clear
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         warm_tree = described_class.for_commentable(article)
-        warm_sub = Comment.flatten_arranged_nodes(warm_tree).find { |node| node.id == sub_comment.id }
+        warm_sub = Comment.flatten_arranged_nodes(warm_tree).detect { |node| node.id == sub_comment.id }
         expect(warm_sub.user.cached_base_subscriber?).to be(true)
       end
       expect(role_queries).to be_empty
@@ -279,7 +385,7 @@ RSpec.describe Comments::Tree do
     end
 
     it "reuses the root comment's loaded user instead of re-fetching it" do
-      root = Comment.find(comment.id)
+      root = comment
       root.user
 
       user_queries = []
@@ -298,7 +404,7 @@ RSpec.describe Comments::Tree do
     end
 
     it "scopes descendant lookup by commentable and avoids re-fetching root_comment by id", :aggregate_failures do
-      root = Comment.find(comment.id)
+      root = comment
 
       comment_queries = []
       callback = lambda do |*, payload|

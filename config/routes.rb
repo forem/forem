@@ -136,12 +136,14 @@ Rails.application.routes.draw do
         end
 
         resources :feedback_messages, only: %i[create update]
+        resources :flag_appeals, only: :update
 
         resources :images, only: :create do
           post :generate, on: :collection
         end
 
         resources :organizations, only: %i[index create update destroy]
+        patch "/organizations/:id/page_management", to: "organization_page_management#update"
         patch "/organizations/:id/directory", to: "organization_directory#update"
         get "/organizations/:organization_id/article_analytics", to: "organization_article_analytics#index"
         get "/organizations/:organization_id/article_reactions", to: "organization_article_reactions#index"
@@ -201,11 +203,6 @@ Rails.application.routes.draw do
 
       scope module: :v0, constraints: ApiConstraints.new(version: 0, default: true) do
         post "/auth/mobile_exchange", to: "mobile_auth#create"
-        resources :events, only: %i[index show create update destroy] do
-          resources :memberships,
-                    only: %i[index create update destroy],
-                    controller: "event_memberships"
-        end
         draw :api
       end
     end
@@ -465,6 +462,7 @@ Rails.application.routes.draw do
     get "/#{ENV.fetch('BILLBOARD_URL_COMPONENT', 'bb')}/:placement_area", to: "billboards#show", as: :billboard
     # temporary keeping both routes while transitioning (renaming) display_ads => billboards
     get "/display_ads/:placement_area", to: "billboards#show"
+    get "/related_card/:article_id", to: "related_cards#show", as: :related_card
 
     # Settings
     post "users/join_org", to: "users#join_org"
@@ -709,6 +707,9 @@ Rails.application.routes.draw do
     get "/:username/:slug/mod", to: "moderations#article"
     get "/:username/:slug/actions_panel", to: "moderations#actions_panel"
     get "/:username/:slug/manage", to: "articles#manage", as: :article_manage
+    patch "/:username/:slug/manage/organization_notice",
+          to: "articles#save_organization_notice", as: :article_manage_organization_notice
+    delete "/:username/:slug/manage/organization_notice", to: "articles#remove_organization_notice"
     get "/:username/:slug/edit", to: "articles#edit"
     get "/:username/:slug/delete_confirm", to: "articles#delete_confirm"
     get "/:username/:slug/discussion_lock_confirm", to: "articles#discussion_lock_confirm"

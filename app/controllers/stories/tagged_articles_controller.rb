@@ -76,14 +76,13 @@ module Stories
       stories = Articles::Feeds::Tag.call(tag.name, number_of_articles: number_of_articles, page: page)
 
       stories = stories.approved if tag.requires_approval?
-      unfiltered_stories = stories
 
       # Now, apply the filter.
       stories = stories_by_timeframe(stories: stories)
       stories = stories.full_posts.from_subforem
       # Full-post feed cards never read processed_html (only status previews do),
       # so skip hydrating that heavy column for every story on the page.
-      stories = stories.reselect(*(stories.select_values - [:processed_html]))
+      stories = stories.reselect(*(stories.select_values - [:processed_html, Article::STATUS_PROCESSED_HTML_SELECT]))
       # Signed-out and agent renders go through URL.article, which reads each org story's
       # organization (custom domain check); batch those into one query.
       stories = stories.preload(:organization) if !user_signed_in? || agent_page_request?
@@ -92,7 +91,7 @@ module Stories
       # NOTE: We want to check if there are any stories regardless of timeframe. Any story on
       # this page is one of those (same tag, approval, subforem and page offset, narrower
       # filters), so the separate existence query only runs when the page came back empty.
-      not_found if @stories.empty? && !established?(stories: unfiltered_stories, tag: tag)
+      not_found if @stories.empty? && !established?(tag: tag, offset: stories.offset_value)
 
       # articles/_single_story calls `story.context_notes.first` and reads
       # public_reaction_categories for every story with reactions; batch-preload
@@ -121,15 +120,25 @@ module Stories
 
     # Do we have an established tag?  That means it's supported OR we have at least one published story.
     #
-    # @param stories [ActiveRecord::Relation<Article>]
+    # Probe `tag.articles` via `taggings_idx` instead of `Article.cached_tagged_with` (`tags_array` GIN),
+    # avoiding GIN pending-list scans on rare tags and `articles` sequential scans on high-volume tags.
+    # When `OPTIMIZED_TAGGABLE_QUERY` is enabled, also filter fetched `articles` tuples via
+    # `array_position` (not `@>` or `ANY`, to preserve the `taggings_idx` plan) so unbackfilled
+    # `tags_array` rows match `Articles::Feeds::Tag`.
+    #
     # @param tag [Tag]
-    # @return [TrueClass] if we have published stories for this tag
-    # @return [FalseClass] if we do not
-    def established?(stories:, tag:)
+    # @param offset [Integer, nil]
+    # @return [Boolean] whether the tag is supported or has a published story at this offset
+    def established?(tag:, offset: 0)
       return true if tag.supported?
-      return true if stories.from_subforem.exists?
 
-      false
+      scope = tag.articles.published.from_subforem.where(taggings: { context: "tags" })
+      if ENV["OPTIMIZED_TAGGABLE_QUERY"] == "true"
+        scope = scope.where("array_position(articles.tags_array, ?) IS NOT NULL", tag.name)
+      end
+      scope = scope.approved if tag.requires_approval?
+      scope = scope.offset(offset) if offset&.positive?
+      scope.exists?
     end
 
     def stories_by_timeframe(stories:)

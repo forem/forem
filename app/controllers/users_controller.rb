@@ -1,11 +1,11 @@
 class UsersController < ApplicationController
   before_action :set_no_cache_header
+  before_action :authenticate_user!, only: %i[leave_org add_org_admin remove_org_admin remove_from_org]
   before_action :check_suspended, only: %i[update update_password cancel_email_change]
   before_action :set_user,
                 only: %i[update update_password request_destroy full_delete remove_identity]
   after_action :verify_authorized,
                except: %i[index signout_confirm add_org_admin remove_org_admin remove_from_org confirm_destroy]
-  before_action :initialize_stripe, only: %i[edit]
 
   def index
     @users = sidebar_suggestions || User.none
@@ -33,7 +33,6 @@ class UsersController < ApplicationController
       return redirect_to sign_up_path
     end
     set_user
-    set_users_setting_and_notification_setting
     set_current_tab(params["tab"] || "profile")
     handle_settings_tab
   end
@@ -190,6 +189,7 @@ class UsersController < ApplicationController
 
   def leave_org
     org = Organization.find_by(id: params[:organization_id])
+    not_found unless org
     authorize org
     OrganizationMembership.find_by(organization_id: org.id, user_id: current_user.id)&.destroy
     flash[:settings_notice] = I18n.t("users_controller.left_org")
@@ -197,11 +197,13 @@ class UsersController < ApplicationController
   end
 
   def add_org_admin
-    adminable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
-    membership = OrganizationMembership.active.find_by(user_id: adminable.id, organization_id: org&.id)
+    not_authorized unless org && current_user&.org_admin?(org)
 
-    not_authorized unless current_user.org_admin?(org) && membership
+    adminable = User.find(params[:user_id])
+    membership = OrganizationMembership.active.find_by(user_id: adminable.id, organization_id: org.id)
+
+    not_authorized unless membership
 
     membership.update(type_of_user: "admin")
     flash[:settings_notice] = I18n.t("users_controller.added_admin", name: adminable.name)
@@ -209,10 +211,11 @@ class UsersController < ApplicationController
   end
 
   def remove_org_admin
-    unadminable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
+    not_authorized unless org && current_user&.org_admin?(org)
 
-    not_authorized unless current_user.org_admin?(org) && unadminable.org_admin?(org)
+    unadminable = User.find(params[:user_id])
+    not_authorized unless unadminable.org_admin?(org)
 
     OrganizationMembership.find_by(user_id: unadminable.id, organization_id: org.id).update(type_of_user: "member")
     flash[:settings_notice] = I18n.t("users_controller.removed_admin", name: unadminable.name)
@@ -220,11 +223,13 @@ class UsersController < ApplicationController
   end
 
   def remove_from_org
-    removable = User.find(params[:user_id])
     org = Organization.find_by(id: params[:organization_id])
+    not_authorized unless org && current_user&.org_admin?(org)
+
+    removable = User.find(params[:user_id])
     removable_org_membership = OrganizationMembership.find_by(user_id: removable.id, organization_id: org.id)
 
-    not_authorized unless current_user.org_admin?(org) && removable_org_membership
+    not_authorized unless removable_org_membership
 
     # destroy (not delete) so a withdrawn invitation's notification is cleaned up too
     removable_org_membership.destroy
@@ -259,8 +264,10 @@ class UsersController < ApplicationController
 
   def handle_settings_tab
     case @tab
-    when "profile"
-      handle_integrations_tab
+    when "customization"
+      @users_setting = @user.setting
+    when "notifications"
+      @users_notification_setting = @user.notification_setting
     when "organization"
       handle_organization_tab
     when "billing"
@@ -268,7 +275,7 @@ class UsersController < ApplicationController
     when "response-templates"
       handle_response_templates_tab
     when "extensions"
-      handle_integrations_tab
+      @github_repositories_show = @user.authenticated_through?(:github)
       handle_response_templates_tab
     else
       not_found unless @tab.in?(Constants::Settings::TAB_LIST.map { |t| t.downcase.tr(" ", "-") })
@@ -297,7 +304,11 @@ class UsersController < ApplicationController
   end
 
   def toggle_spam
-    authorize @current_user
+    if request.put?
+      authorize(:user_moderation, :mark_spam?)
+    else
+      authorize(current_user || User)
+    end
 
     @target_user = User.find_by(id: params[:id])
     error_not_found and return unless @target_user
@@ -305,13 +316,22 @@ class UsersController < ApplicationController
     begin
       case request.method_symbol
       when :put
-        manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
-        manager.handle_user_status("Spam", "Mark as Spam from user profile")
-        Audit::Logger.log(:moderator, @current_user, {
-                            "action" => "add_spam_role_to_user",
-                            "controller" => params[:controller],
-                            "target_user_id" => @target_user.id
-                          })
+        result = Users::MarkAsSpam.call(
+          actor: @current_user,
+          target_user: @target_user,
+          note: "Mark as Spam from user profile",
+          audit_channel: :moderator,
+          audit_payload: {
+            "action" => "add_spam_role_to_user",
+            "controller" => params[:controller],
+            "target_user_id" => @target_user.id
+          },
+          enforce_rate_limit: :delegated,
+        )
+        if result.status == :unprocessable_entity
+          render json: { error: result.error, status: 422 }, status: :unprocessable_entity
+          return
+        end
       when :delete
         manager = Moderator::ManageActivityAndRoles.new(admin: @current_user, user: @target_user, user_params: {})
         manager.handle_user_status("Good standing", "Set in good standing from user profile")
@@ -324,6 +344,8 @@ class UsersController < ApplicationController
         render json, status: :method_not_allowed
       end
       head :no_content
+    rescue Pundit::NotAuthorizedError, RateLimitChecker::LimitReached
+      raise
     rescue StandardError => e
       Rails.logger.error("Failed to toggle spam status for user #{params[:id]}: #{e.message}")
       respond_to do |format|
@@ -340,22 +362,20 @@ class UsersController < ApplicationController
     @organization = Organization.new
   end
 
-  def handle_integrations_tab
-    @github_repositories_show = current_user.authenticated_through?(:github)
-  end
-
   def handle_billing_tab
     stripe_code = current_user.stripe_id_code
-    return if stripe_code == "special"
+    return if stripe_code.blank? || stripe_code == "special"
 
-    @customer = Payments::Customer.get(stripe_code) if stripe_code.present?
+    initialize_stripe
+    @customer = Payments::Customer.get(stripe_code)
   end
 
   def handle_response_templates_tab
     @personal_response_templates = current_user.response_templates
-    @trusted_response_templates = policy_scope(ResponseTemplate).where(type_of: "mod_comment")
-    @response_template = policy_scope(ResponseTemplate).find_by(id: params[:id]) ||
-      ResponseTemplate.new
+    templates = policy_scope(ResponseTemplate)
+    @trusted_response_templates = templates.where(type_of: "mod_comment")
+    selected = templates.find_by(id: params[:id]) if params[:id].present?
+    @response_template = selected || ResponseTemplate.new
   end
 
   def set_user

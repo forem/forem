@@ -39,6 +39,11 @@ module Admin
     ).freeze
     USERS_PER_PAGE = 50
     ORGANIZATIONS_FILTER_LIMIT = 100
+    EARLIEST_JOIN_DATE_CACHE_KEY = "admin/users/earliest_join_date".freeze
+    EARLIEST_JOIN_DATE_TTL = 1.day
+    FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX = "admin/users/filter_organizations".freeze
+    FILTER_ORGANIZATIONS_TTL = 5.minutes
+    FilterOrganization = Data.define(:id, :name)
     MAX_PAGINATED_USERS = 10_000
     TAB_PER_PAGE = 25
     TAB_RECORDS_LIMIT = 100
@@ -393,6 +398,7 @@ new_email = user_params[:email].to_s.strip.presence
 
     def full_delete
       @user = User.find(params[:id])
+      current_user.roles.reload
       authorize(@user, :admin_delete?)
 
       begin
@@ -773,13 +779,9 @@ new_email = user_params[:email].to_s.strip.presence
 
     # Prepares bounded user records, pagination counts, and filter organizations for the HTML index.
     def index_for_html
-      base_relation = User.registered
-      if params[:role].present?
-        base_relation = base_relation.where(id: User.with_role(params[:role], :any).select(:id))
-      end
-
       users_scope = Admin::UsersQuery.call(
-        relation: base_relation,
+        relation: User.registered,
+        role: params[:role],
         search: params[:search],
         roles: params[:role].present? ? nil : params[:roles],
         statuses: params[:role].present? ? nil : params[:statuses],
@@ -787,7 +789,7 @@ new_email = user_params[:email].to_s.strip.presence
         joining_end: params[:joining_end],
         date_format: params[:date_format],
         organizations: params[:organizations],
-      ).except(:distinct)
+      )
 
       @users = users_scope.select(INDEX_ATTRIBUTES).preload(:roles, :organizations)
         .page(params[:page]).per(USERS_PER_PAGE)
@@ -800,19 +802,28 @@ new_email = user_params[:email].to_s.strip.presence
       @organization_limit = 3
       @organizations = load_filter_organizations
       @organizations_by_id = @organizations.index_by { |org| org.id.to_s }
-      @earliest_join_date = User.order(:id).pick(:registered_at).to_s
+      @earliest_join_date = Rails.cache.fetch(EARLIEST_JOIN_DATE_CACHE_KEY, expires_in: EARLIEST_JOIN_DATE_TTL) do
+        User.order(:id).pick(:registered_at).to_s
+      end
     end
 
     # Returns up to ORGANIZATIONS_FILTER_LIMIT organizations plus any active organization filter selections.
     def load_filter_organizations
-      orgs = Organization.select(:id, :name).order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).to_a
+      cached_rows = Rails.cache.fetch(
+        "#{FILTER_ORGANIZATIONS_CACHE_KEY_PREFIX}/#{ORGANIZATIONS_FILTER_LIMIT}",
+        expires_in: FILTER_ORGANIZATIONS_TTL,
+      ) do
+        Organization.order(name: :desc).limit(ORGANIZATIONS_FILTER_LIMIT).pluck(:id, :name)
+      end
+      orgs = cached_rows.map { |id, name| FilterOrganization.new(id: id, name: name) }
       selected_ids = Array(params[:organizations]).map(&:to_s).compact_blank
       return orgs if selected_ids.empty?
 
       missing_ids = selected_ids - orgs.map { |org| org.id.to_s }
       return orgs if missing_ids.empty?
 
-      orgs.concat(Organization.select(:id, :name).where(id: missing_ids).order(name: :desc).to_a)
+      missing_rows = Organization.where(id: missing_ids).order(name: :desc).pluck(:id, :name)
+      orgs.concat(missing_rows.map { |id, name| FilterOrganization.new(id: id, name: name) })
     end
 
     def index_for_json
@@ -828,16 +839,25 @@ new_email = user_params[:email].to_s.strip.presence
 
     def set_user_details
       if @current_tab == "overview"
-        @organizations = @user.organizations.order(:name)
+        preload_role_resources(@user.roles)
         @organization_memberships = @user.organization_memberships
           .joins(:organization)
           .order("organizations.name" => :asc)
           .includes(:organization)
+          .load
+        @organization_memberships.each { |membership| membership.association(:user).target = @user }
       elsif @current_tab == "notes"
         @notes = @user.notes.includes(:author).order(created_at: :desc).limit(10)
       end
 
       render :show
+    end
+
+    def preload_role_resources(roles)
+      scoped_roles = roles.select { |role| role.resource_id.present? && role.resource_type.present? }
+      return if scoped_roles.empty?
+
+      ActiveRecord::Associations::Preloader.new(records: scoped_roles, associations: :resource).call
     end
 
     def add_note
@@ -1040,7 +1060,7 @@ new_email = user_params[:email].to_s.strip.presence
 
     def set_banishable_user
       @banishable_user = current_user.super_admin? || current_user.support_admin? ||
-        (@user.created_at < 100.days.ago && @user.comments.where("created_at < ?", 100.days.ago).empty?)
+        (@user.created_at < 100.days.ago && !@user.comments.exists?(["created_at < ?", 100.days.ago]))
     end
 
     def set_articles
@@ -1062,6 +1082,7 @@ new_email = user_params[:email].to_s.strip.presence
         .order(created_at: :desc)
         .limit(TAB_RECORDS_LIMIT)
         .load
+      @comments.each { |comment| comment.association(:user).target = @user }
     end
 
     def set_email_messages
@@ -1090,7 +1111,7 @@ new_email = user_params[:email].to_s.strip.presence
     def set_identities
       return unless @current_tab == "identities"
 
-      @identities = @user.identities.order(created_at: :desc)
+      @identities = @user.identities.sort_by { |id| [id.created_at || Time.zone.at(0), id.id.to_i] }.reverse
     end
 
     def set_badges
@@ -1106,7 +1127,37 @@ new_email = user_params[:email].to_s.strip.presence
     def set_reactions
       return unless @current_tab == "reactions"
 
-      @reactions = paginate_with_bounded_count(@user.reactions.includes(:reactable).order(created_at: :desc))
+      @reactions = paginate_with_bounded_count(
+        @user.reactions
+          .select(:id, :category, :reactable_type, :reactable_id, :status, :created_at)
+          .order(created_at: :desc),
+      )
+      preload_reaction_tab_reactables(@reactions.to_a)
+    end
+
+    def preload_reaction_tab_reactables(reactions)
+      reactions.group_by(&:reactable_type).each do |reactable_type, typed_reactions|
+        next if reactable_type.blank?
+
+        scope = reaction_tab_reactable_scope(reactable_type)
+        ActiveRecord::Associations::Preloader.new(records: typed_reactions, associations: :reactable, scope: scope).call
+        next unless reactable_type == "Comment"
+
+        comments = typed_reactions.filter_map(&:reactable)
+        next if comments.empty?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: comments, associations: :user, scope: User.select(:id, :username),
+        ).call
+      end
+    end
+
+    def reaction_tab_reactable_scope(reactable_type)
+      case reactable_type
+      when "Article" then Article.select(:id, :title, :path)
+      when "Comment" then Comment.select(:id, :user_id, :body_markdown)
+      when "User" then User.select(:id, :name, :username)
+      end
     end
 
     def set_agent_sessions
@@ -1119,6 +1170,9 @@ new_email = user_params[:email].to_s.strip.presence
       return unless @current_tab == "collections"
 
       @collections = paginate_with_bounded_count(@user.collections.order(created_at: :desc))
+      @collections.each { |collection| collection.association(:user).target = @user }
+      ids = @collections.map(&:id)
+      @collection_articles_counts = ids.empty? ? {} : Article.where(collection_id: ids).group(:collection_id).count
     end
 
     def set_follows

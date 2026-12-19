@@ -158,6 +158,41 @@ describe('InstantClick navigation & history restoration (base.js.erb)', () => {
     delete window.PullToRefresh;
   });
 
+  it.each([
+    '/new',
+    '/new/',
+    '/new?prefill=hello%20world#write',
+    '/new/css',
+    '/locale/fr/new',
+    '/locale/pt/new/ruby/',
+  ])(
+    'leaves %s to the browser without preloading user-specific HTML',
+    (path) => {
+      loadInstantClickFromBase();
+      const link = document.getElementById('article-link');
+      link.href = path;
+      expect(window.InstantClick.isPreloadable(link)).toBe(false);
+      ['mouseover', 'focus', 'touchstart'].forEach((type) =>
+        link.dispatchEvent(new Event(type, { bubbles: true })),
+      );
+      jest.advanceTimersByTime(200);
+      expect(xhrInstances[0].sent).toBeUndefined();
+    },
+  );
+
+  it.each([
+    '/news',
+    '/listings/new',
+    '/alice/new',
+    '/t/css/edit',
+    '/locale/fr/newest',
+  ])('keeps InstantClick for %s', (path) => {
+    loadInstantClickFromBase();
+    const link = document.getElementById('article-link');
+    link.href = path;
+    expect(window.InstantClick.isPreloadable(link)).toBe(true);
+  });
+
   it('does not attach duplicate body click listeners when EventTarget.prototype.addEventListener is wrapped later (e.g. by Honeybadger)', () => {
     loadInstantClickFromBase();
 

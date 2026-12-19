@@ -48,6 +48,7 @@ module Constants
       "Resource Admin: RequestRedirect" => { name: "single_resource_admin", resource_type: "RequestRedirect" },
       "Resource Admin: ResponseTemplate" => { name: "single_resource_admin", resource_type: "ResponseTemplate" },
       "Resource Admin: Subforem" => { name: "single_resource_admin", resource_type: "Subforem" },
+      "Resource Admin: UserModeration" => { name: "single_resource_admin", resource_type: "UserModeration" },
       "Resource Admin: ProfileField" => { name: "single_resource_admin", resource_type: "ProfileField" },
       "Resource Admin: ProfileFieldGroup" => { name: "single_resource_admin", resource_type: "ProfileFieldGroup" }
     }.freeze
@@ -58,10 +59,10 @@ module Constants
 
     # Resource Admin roles that only Super Admins can grant, revoke, or edit
     # sub-permissions for. Includes SUPER_ADMIN_ONLY_RESOURCE_TYPES plus
-    # AudienceSegment (where regular Admins retain global access to segments
-    # themselves, but cannot mint or alter AudienceSegment Admin grants).
+    # AudienceSegment and UserModeration (where regular Admins retain global
+    # access to the underlying actions, but cannot mint or alter these grants).
     SUPER_ADMIN_ONLY_GRANT_RESOURCE_TYPES = (
-      SUPER_ADMIN_ONLY_RESOURCE_TYPES + %w[AudienceSegment]
+      SUPER_ADMIN_ONLY_RESOURCE_TYPES + %w[AudienceSegment UserModeration]
     ).freeze
 
     ALL_ROLES_LABELS_TO_WHERE_CLAUSE =

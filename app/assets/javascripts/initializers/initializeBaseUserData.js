@@ -26,11 +26,12 @@ if (reportButton) {
 }
 
       actions.push(
-        `<a class="crayons-btn crayons-btn--s crayons-btn--ghost px-2" href="${articleContainer.dataset.path}/edit" rel="nofollow">Edit</a>`,
+        `<a class="crayons-btn crayons-btn--s crayons-btn--ghost px-2" href="${articleContainer.dataset.path}/edit" data-no-instant rel="nofollow">Edit</a>`,
       );
 
       let clickToEditButton = document.getElementById('author-click-to-edit');
       if (clickToEditButton) {
+        clickToEditButton.setAttribute('data-no-instant', '');
         clickToEditButton.style.display = 'inline-block';
       }
 
