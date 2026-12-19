@@ -51,13 +51,12 @@ module Emails
     def native_context
       return @native_context if defined?(@native_context)
 
-      secret = AhoyLinkTracking.signing_secret_token
-      @native_context = if secret && AhoyLinkTracking.native_signing_available?
+      @native_context = if AhoyLinkTracking.native_signing_available?
                           [
                             Settings::General.app_domain.to_s,
                             @token.to_s,
                             @campaign&.to_s,
-                            secret,
+                            AhoyEmail.secret_token,
                             AhoyLinkTracking.external_base_url(url_options),
                           ]
                         end
