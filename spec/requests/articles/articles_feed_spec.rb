@@ -241,6 +241,39 @@ RSpec.describe "ArticlesFeed" do
       expect(Rails.cache).not_to have_received(:fetch_multi)
     end
 
+    it "uses ForemNative XML serialization when Rack supplies ASCII-8BIT request URLs", :aggregate_failures do
+      organization = create(:organization)
+      article.update!(organization: organization, score: 10)
+      puma_env = {
+        "rack.url_scheme" => "http".b,
+        "HTTP_HOST" => host.b,
+        "PATH_INFO" => "/feed".b,
+        "QUERY_STRING" => "page=1".b,
+        "REQUEST_URI" => "/feed?page=1".b,
+        "SCRIPT_NAME" => "".b
+      }
+
+      [puma_env, puma_env.merge("forem.custom_domain_org" => organization)].each do |env|
+        native_results = []
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+
+        get "/feed?page=1", env: env
+        expect(response).to have_http_status(:ok)
+        expect(request.original_url.encoding).to eq(Encoding::ASCII_8BIT)
+        expect(request.base_url.encoding).to eq(Encoding::ASCII_8BIT)
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+        native_body = response.body
+
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_return(nil)
+        get "/feed?page=1", env: env
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to eq(native_body)
+      end
+    end
+
     it "does not bypass format negotiation for non-RSS requests" do
       allow(ForemNative).to receive(:serialize_rss_feed_xml).and_call_original
 
