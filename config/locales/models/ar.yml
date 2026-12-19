@@ -141,6 +141,7 @@ ar:
       header_cta_links_invalid: يجب أن تكون الروابط مصفوفة
       header_cta_too_many_links: يحتوي على روابط كثيرة جدًا (الحد الأقصى %{max})
       header_cta_link_missing_fields: يجب أن يحتوي كل رابط على نص ورابط URL
+      related_tag_names_too_many: يمكن أن تحتوي على %{count} وسوم على الأكثر
       header_cta_url_invalid: يجب أن يكون الرابط عنوان HTTP أو HTTPS أو Mailto صالحًا
       social_link_invalid: يجب أن تكون روابط HTTP أو HTTPS صالحة
       social_link_domain_mismatch: يجب أن يطابق نطاق الرابط المنصة المحددة (%{platform})

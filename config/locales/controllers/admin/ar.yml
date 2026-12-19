@@ -158,6 +158,8 @@ ar:
       credit_updated: تم تحديث الرصيد.
       deletion_scheduled: تمت جدولة حذف المؤسسة "%{organization_name}".
       error: 'تعذّر حذف المؤسسة %{organization_name}: %{error}.'
+      related_cards_invalid: 'لم تتغير إعدادات البطاقات ذات الصلة: يحتوي الطلب على قيمة غير متوقعة.'
+      related_cards_updated: تم تحديث إعدادات البطاقات ذات الصلة.
       fully_trusted_enabled: تم تفعيل حالة الموثوقية الكاملة لهذه المؤسسة.
       fully_trusted_disabled: تم تعطيل حالة الموثوقية الكاملة لهذه المؤسسة.
       baseline_score_updated: تم تحديث الدرجة الأساسية.

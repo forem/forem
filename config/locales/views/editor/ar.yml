@@ -22,8 +22,8 @@ ar:
       preview: معاينة
       ai_helper:
         sidecar_title: رفيق %{community_name}
-        title: رفيق %{community_name}
-        greeting: مرحبًا! أنا مساعدك في الكتابة. أعرف إرشادات محرر %{community_name}. هل تحتاج إلى مساعدة في Markdown أو التضمينات أو التنسيق، أو إلى نصيحة حول إرشادات المجتمع وما يُتوقع منك؟
+        title: كيف يمكنني مساعدتك؟
+        greeting: اسأل عن مسودتك أو Markdown أو التضمينات أو إرشادات الكتابة في %{community_name}.
       video:
         progress:
           heading: ⏳ جارٍ ترميز الفيديو ⏳
