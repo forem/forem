@@ -141,14 +141,14 @@ module Feeds
       result = map_in_threads(feeds_per_source_id, num_parsers) do |source_id, feed_xml|
         xml_for_scan = normalize_xml_encoding(feed_xml)
         bounded_xml = ForemNative.truncate_feed_xml_items(xml_for_scan, MAX_XML_ENTRIES) || feed_xml
-        parsed_feed = Feedjira.parse(bounded_xml)
+        parsed_feed = Feeds::ParseXml.call(bounded_xml)
 
         # The native XML truncator keeps the prefix to preserve the common
         # newest-first ordering. If the bounded result proves this feed is
         # oldest-first, parse the byte-bounded original so recent entries beyond
         # the prefix remain eligible for import.
         if bounded_xml.bytesize < xml_for_scan.bytesize && oldest_first_feed?(parsed_feed.entries)
-          parsed_feed = Feedjira.parse(xml_for_scan)
+          parsed_feed = Feeds::ParseXml.call(xml_for_scan)
         end
 
         [source_id, parsed_feed]

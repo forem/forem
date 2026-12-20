@@ -282,6 +282,19 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
       expect(Rails.logger).to have_received(:warn).with(a_string_including("Feeds::ImportFromXml parse error"))
     end
 
+    it "rejects XML with an external entity declaration without expanding it" do
+      xxe_xml = valid_rss_xml
+        .sub("<rss", "<!DOCTYPE rss [<!ENTITY xxeprobe SYSTEM \"file:///etc/hostname\">]>\n<rss")
+        .sub("Here is how", "&xxeprobe; Here is how")
+      allow(Feedjira).to receive(:parse).and_call_original
+      allow(Rails.logger).to receive(:warn)
+
+      result = nil
+      expect { result = described_class.call(xml_content: xxe_xml, user: user) }.not_to change(Article, :count)
+      expect(result[:error]).to eq(I18n.t("feeds.xml_imports.invalid_xml"))
+      expect(Feedjira).not_to have_received(:parse)
+    end
+
     it "rescues StandardError during Feedjira parsing, logs a warning, and returns error" do
       allow(Feedjira).to receive(:parse).and_raise(StandardError, "unexpected parser failure")
       allow(Rails.logger).to receive(:warn)

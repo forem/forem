@@ -2012,7 +2012,9 @@ RSpec.describe "Api::V1::Articles" do
         expect(response.headers["surrogate-key"].split.to_set).to eq(single_native_keys)
 
         allow(ForemNative).to receive(:available?).and_return(true)
-        create(:article, organization: organization)
+        # The unfiltered search orders only by hotness_score, so break the default 1000 tie
+        # to keep both runs in the same order.
+        create(:article, organization: organization, hotness_score: article.hotness_score - 1)
         get "/api/articles/search", headers: headers
         expect(native_results.length).to eq(2)
         multi_native_body = response.body
