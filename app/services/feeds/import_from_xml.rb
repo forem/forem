@@ -38,7 +38,7 @@ module Feeds
     end
 
     def parse_feed
-      Feedjira.parse(xml_content)
+      Feeds::ParseXml.call(xml_content)
     rescue StandardError => e
       Rails.logger.warn("Feeds::ImportFromXml parse error: #{e.class} - #{e.message}")
       nil

@@ -109,6 +109,19 @@ RSpec.describe "Feeds::XmlImports" do
         expect(flash[:error]).to eq(I18n.t("feeds.xml_imports.invalid_xml"))
       end
 
+      it "rejects XML declaring an external entity and does not create a draft" do
+        xxe_rss = valid_rss
+          .sub("<rss", "<!DOCTYPE rss [<!ENTITY xxeprobe SYSTEM \"file:///etc/hostname\">]>\n<rss")
+          .sub("<title>", "<title>&xxeprobe;")
+
+        expect do
+          post feeds_xml_imports_path, params: { xml_content: xxe_rss }
+        end.not_to change(Article, :count)
+
+        expect(response).to redirect_to(dashboard_feed_imports_path)
+        expect(flash[:error]).to eq(I18n.t("feeds.xml_imports.invalid_xml"))
+      end
+
       it "shows error flash when XML content is blank" do
         post feeds_xml_imports_path, params: { xml_content: "" }
 

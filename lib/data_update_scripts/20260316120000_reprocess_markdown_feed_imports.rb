@@ -92,7 +92,7 @@ module DataUpdateScripts
       response = HTTParty.get(url,
                               timeout: FETCH_TIMEOUT,
                               headers: { "User-Agent" => FEED_USER_AGENT })
-      Feedjira.parse(response.body)
+      Feeds::ParseXml.call(response.body)
     rescue StandardError => e
       log("  Fetch/parse error for #{url}: #{e.class} - #{e.message}")
       nil
