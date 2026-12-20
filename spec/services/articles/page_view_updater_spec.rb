@@ -9,11 +9,29 @@ RSpec.describe Articles::PageViewUpdater do
     context "when article published and written by another user" do
       let!(:article) { create(:article, user: create(:user)) }
 
-      it "updates a user's page view without calling exists? twice on Article" do
-        user
+      it "updates the existing page view without calling exists? twice on Article or creating duplicates" do
+        page_view = create(:page_view, article: article, user: user, referrer: "https://example.com/")
         allow(Article).to receive(:published).and_call_original
-        expect { method_call }.to change(PageView, :count)
+
+        expect { method_call }.not_to change(PageView, :count)
+        expect(page_view.reload.time_tracked_in_seconds).to eq(30)
+        expect(page_view.domain).to eq("example.com")
         expect(Article).to have_received(:published).once
+      end
+
+      it "returns false and does not create a referrer-less page view when none exists yet" do
+        result = nil
+        expect { result = method_call }.not_to change(PageView, :count)
+        expect(result).to be(false)
+      end
+
+      it "returns false without updating anonymous page views when user_id is nil" do
+        anonymous_page_view = create(:page_view, article: article, user: nil)
+
+        result = described_class.call(article_id: article.id, user_id: nil)
+
+        expect(result).to be(false)
+        expect(anonymous_page_view.reload.time_tracked_in_seconds).to eq(15)
       end
     end
 
@@ -37,6 +55,7 @@ RSpec.describe Articles::PageViewUpdater do
       let(:article) { create(:article, user: create(:user)) }
 
       before do
+        create(:page_view, article: article, user: user, referrer: "https://example.com/")
         create(:feed_event, user: user, article: article, category: :click)
       end
 
@@ -69,6 +88,7 @@ RSpec.describe Articles::PageViewUpdater do
       let(:events) { [] }
 
       before do
+        create(:page_view, article: article, user: user, referrer: "https://example.com/")
         allow(Trackable::Registry).to receive(:active_names).and_return([:any])
         allow(Trackable::DispatchWorker).to receive(:perform_async) do |_adapter, name, ids, props, _ts|
           events << { name: name, user_ids: ids, properties: props }
