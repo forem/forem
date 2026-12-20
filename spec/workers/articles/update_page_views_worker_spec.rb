@@ -112,6 +112,21 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
       end.not_to change(PageView, :count)
     end
 
+    it "does not create a page view for a crawler whose name only ends in 'bot'" do
+      expect do
+        worker.perform("article_id" => article.id,
+                       "user_agent" => "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)")
+      end.not_to change(PageView, :count)
+    end
+
+    it "creates a page view for a human on a CUBOT phone" do
+      cubot_ua = "Mozilla/5.0 (Linux; Android 7.0; CUBOT KING KONG Build/NRD90M; wv) " \
+                 "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/83.0.4103.96 Mobile Safari/537.36"
+      expect do
+        worker.perform("article_id" => article.id, "user_agent" => cubot_ua)
+      end.to change(PageView, :count).by(1)
+    end
+
     it "creates a page view for a human browser UA" do
       human_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " \
                  "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
