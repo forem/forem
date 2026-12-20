@@ -153,8 +153,12 @@ export function initializeSettingsNavigation(root, signal) {
   // At maximum scroll the bottom rule below picks the last section. If the user just
   // clicked an earlier section whose card cannot reach the activation line because the
   // page ends, keep the clicked section current until the next user-initiated scroll.
-  // The pin only applies while at the bottom so a native scrollbar drag that fires no
-  // wheel/key/mousedown event still hands control back to the scroll position.
+  // The pin only applies while at the bottom and only until a later section has crossed
+  // the activation line, so native scrollbar drags that fire no wheel/key/mousedown event
+  // still hand control back to the scroll position.
+  const isAtBottom = () =>
+    window.scrollY + window.innerHeight >=
+    document.documentElement.scrollHeight - 1;
   let clickedLink = null;
   sections.forEach(([link]) => {
     listenUntilAbort(signal, link, 'click', (event) => {
@@ -189,24 +193,36 @@ export function initializeSettingsNavigation(root, signal) {
   });
 
   function updateSection() {
-    const bottom =
-      window.scrollY + window.innerHeight >=
-      document.documentElement.scrollHeight - 1;
-    const scrollPaddingTop =
-      parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
-      0;
-    let active =
-      bottom && clickedLink && sections.find(([link]) => link === clickedLink);
-    if (!active) {
-      active =
-        sections
-          .filter(
-            ([, card]) =>
-              bottom ||
-              card.getBoundingClientRect().top <=
-                sectionLine(card, scrollPaddingTop),
-          )
-          .pop() || sections[0];
+    const bottom = isAtBottom();
+    let active;
+    if (bottom && !clickedLink) {
+      active = sections[sections.length - 1];
+    } else {
+      const scrollPaddingTop =
+        parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingTop,
+        ) || 0;
+      const reached = sections.filter(
+        ([, card]) =>
+          card.getBoundingClientRect().top <=
+          sectionLine(card, scrollPaddingTop),
+      );
+      const clicked =
+        bottom &&
+        clickedLink &&
+        sections.find(([link]) => link === clickedLink);
+      if (
+        clicked &&
+        (!reached.length ||
+          sections.indexOf(clicked) >=
+            sections.indexOf(reached[reached.length - 1]))
+      ) {
+        active = clicked;
+      } else {
+        active =
+          (bottom ? sections[sections.length - 1] : reached.pop()) ||
+          sections[0];
+      }
     }
     if (active[0].hasAttribute('aria-current')) return;
     sections.forEach(([link]) => link.removeAttribute('aria-current'));
@@ -219,7 +235,10 @@ export function initializeSettingsNavigation(root, signal) {
   if (stylesheet && !stylesheet.sheet) {
     listenUntilAbort(signal, stylesheet, 'load', updateSection);
   }
-  listenUntilAbort(signal, window, 'scroll', updateSection);
+  listenUntilAbort(signal, window, 'scroll', () => {
+    if (!isAtBottom()) clickedLink = null;
+    updateSection();
+  });
   listenUntilAbort(signal, window, 'resize', updateSection);
   updateSection();
 }

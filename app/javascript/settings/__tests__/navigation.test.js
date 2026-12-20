@@ -277,4 +277,24 @@ describe('settings navigation', () => {
     expect(profile.getAttribute('aria-current')).toBe('location');
     expect(social.getAttribute('aria-current')).toBeNull();
   });
+
+  it('does not resurrect an earlier clicked section when scrolling to the bottom without input events', () => {
+    const { profile, social, select } = render(-400, 300);
+    expect(profile.getAttribute('aria-current')).toBe('location');
+
+    // Click Profile, then jump to the bottom like a native scrollbar drag that fires
+    // no wheel/keydown/mousedown events.
+    profile.click();
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: 500,
+      configurable: true,
+    });
+    place(document.getElementById('section-profile'), -400);
+    place(document.getElementById('section-social'), 50);
+    window.dispatchEvent(new Event('scroll'));
+
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(profile.getAttribute('aria-current')).toBeNull();
+    expect(select.value).toBe('#section-social');
+  });
 });
