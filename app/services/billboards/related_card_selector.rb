@@ -57,8 +57,15 @@ module Billboards
       @event_ids ||= matching_event_ids
     end
 
+    def related_billboards_active?
+      return @related_billboards_active if defined?(@related_billboards_active)
+
+      @related_billboards_active = Billboard.active_placement_areas.include?(Billboard::RELATED_PLACEMENT)
+    end
+
     # A billboard for an organization the article references or a matching Event.
     def direct_billboard
+      return unless related_billboards_active?
       return if referenced_organization_ids.empty? && event_ids.empty?
 
       base = billboard_scope
@@ -69,6 +76,7 @@ module Billboards
     # A billboard for an organization matched only by a tag, which ranks below everything the
     # article references or matches through an Event.
     def tagged_billboard
+      return unless related_billboards_active?
       return if tags.empty?
 
       pick_billboard(billboard_scope.where(event_id: nil, organization_id: tagged_organization_scope.select(:id)))
@@ -93,6 +101,8 @@ module Billboards
     end
 
     def cards_for(ids)
+      return [] if ids.empty?
+
       Organization.where(id: ids, related_cards_hidden: false).map do |organization|
         Organizations::RelatedCard.new(organization)
       end
@@ -130,6 +140,8 @@ module Billboards
     end
 
     def tagged_organization_scope
+      return tagged_organizations if referenced_organization_ids.empty?
+
       tagged_organizations.where.not(id: referenced_organization_ids)
     end
 

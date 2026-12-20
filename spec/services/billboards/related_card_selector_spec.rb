@@ -306,4 +306,67 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(Billboard.for_display(area: Billboard::RELATED_PLACEMENT, user_signed_in: false,
                                  article: article.decorate)).to be_nil
   end
+
+  context "with active_placement_areas caching" do
+    let(:shared_cache) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(shared_cache)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "skips display_ads while inactive, memoizes the check, and selects once activated", :aggregate_failures do
+      allow(Billboard).to receive(:active_placement_areas).and_call_original
+      organization.update!(related_tag_names: ["javascript"])
+
+      expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+      expect(Billboard).to have_received(:active_placement_areas).once
+
+      RequestStore.clear!
+      display_ads_queries = 0
+      callback = ->(*, payload) { display_ads_queries += 1 if payload[:sql].include?('FROM "display_ads"') }
+      card = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { select }
+      expect(card).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+      expect(display_ads_queries).to eq(0)
+
+      billboard = related_card(organization: organization)
+      expect(select).to eq(billboard)
+    end
+
+    it "does not let scoped Billboard.for_display calls poison active_placement_areas", :aggregate_failures do
+      organization.update!(related_tag_names: ["javascript"])
+      billboard = related_card(organization: organization)
+      RequestStore.clear!
+      MemoryFirstCache.reset_memory_store!
+      shared_cache.clear
+
+      scoped = Billboard.where(page_id: 0, cached_tag_list: ["", nil])
+      expect(scoped.for_display(area: "agent_page", user_signed_in: false)).to be_nil
+      expect(shared_cache.read(Billboard::ACTIVE_PLACEMENT_AREAS_CACHE_KEY)).to include(Billboard::RELATED_PLACEMENT)
+
+      RequestStore.clear!
+      expect(select).to eq(billboard)
+    end
+  end
+
+  it "skips querying events when a referenced Pro organization wins and no related billboards are active",
+     :aggregate_failures do
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
+    reference(organization)
+    allow(Billboard).to receive(:active_placement_areas).and_return(Set.new)
+
+    skipped_queries = 0
+    callback = ->(*, payload) { skipped_queries += 1 if payload[:sql].match?(/FROM "(?:display_ads|events)"/) }
+    card = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { select }
+
+    expect(card).to have_attributes(class: Organizations::RelatedCard, organization: organization, featured?: true)
+    expect(skipped_queries).to eq(0)
+  end
 end
