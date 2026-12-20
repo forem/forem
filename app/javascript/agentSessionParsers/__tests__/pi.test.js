@@ -147,4 +147,33 @@ describe('pi parser', () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0].output).toBe('');
   });
+
+  it('attaches tool results by toolCallId when they arrive out of order', () => {
+    const toolResult = (toolCallId, text) => JSON.stringify({
+      type: 'message',
+      message: {
+        role: 'toolResult',
+        toolCallId,
+        toolName: 'read',
+        content: [{ type: 'text', text }],
+      },
+      timestamp: '2025-01-01T00:00:00Z',
+    });
+    const input = [
+      makeMessage('assistant', [
+        { type: 'toolCall', id: 'call_a', name: 'read', arguments: { path: 'a.txt' } },
+        { type: 'toolCall', id: 'call_b', name: 'read', arguments: { path: 'b.txt' } },
+      ]),
+      toolResult('call_b', 'output B'),
+      toolResult('call_a', 'output A'),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap(m => m.content)
+      .filter(c => c.type === 'tool_call');
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].tool_call_id).toBe('call_a');
+    expect(blocks[0].output).toContain('output A');
+    expect(blocks[1].tool_call_id).toBe('call_b');
+    expect(blocks[1].output).toContain('output B');
+  });
 });

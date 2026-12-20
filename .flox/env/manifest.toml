@@ -62,11 +62,11 @@ glibcLocalesUtf8.pkg-path = "glibcLocalesUtf8"
 glibcLocalesUtf8.pkg-group = "postgres"
 glibcLocalesUtf8.systems = ["aarch64-linux", "x86_64-linux"]
 
-# Version from .nvmrc and package.json `engines`; change all three together.
+# Version from .nvmrc, package.json `engines` and Containerfile.base; change all four together.
 # Yarn is the release committed at .yarnrc.yml's yarnPath, run by .flox/bin/yarn
 # (the catalog's yarn brings a second, newer Node).
 nodejs.pkg-path = "nodejs_22"
-nodejs.version = "22.23.4"
+nodejs.version = "22.24.0"
 nodejs.pkg-group = "node"
 
 [vars]

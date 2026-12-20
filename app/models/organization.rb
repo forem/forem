@@ -182,6 +182,14 @@ class Organization < ApplicationRecord
     find_by(slug: slug) || find_by(old_slug: slug) || find_by(old_old_slug: slug)
   end
 
+  def self.same_url_host?(first_url, second_url)
+    return false if first_url.blank? || second_url.blank?
+
+    first_host = UrlDomainHelper.extract_host(first_url)
+    second_host = UrlDomainHelper.extract_host(second_url)
+    first_host.present? && first_host == second_host
+  end
+
   def check_for_slug_change
     return unless slug_changed?
 
@@ -420,12 +428,9 @@ class Organization < ApplicationRecord
   end
 
   def reset_verification_on_domain_change
-    return unless url_changed? && verified?
-    return if url.blank? || url_was.blank?
-
-    old_host = UrlDomainHelper.extract_host(url_was)
-    new_host = UrlDomainHelper.extract_host(url)
-    return if old_host.present? && new_host.present? && old_host == new_host
+    return unless persisted? && url_changed? && verified? && verified_was
+    return if url.blank? && url_was.blank?
+    return if self.class.same_url_host?(url_was, url)
 
     clear_verification_fields
   end

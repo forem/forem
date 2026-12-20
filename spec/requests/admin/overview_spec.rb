@@ -103,17 +103,17 @@ RSpec.describe "/admin" do
 
   describe "GET /admin/stats" do
     it "returns stats for the past 7 days by default", :aggregate_failures do
-      # Set super_admin registered_at outside the time period
-      super_admin.update_column(:registered_at, 30.days.ago)
+      # Set super_admin timestamps outside the time period
+      super_admin.update_columns(created_at: 30.days.ago, registered_at: 30.days.ago)
 
-      user = create(:user, registered_at: 10.days.ago)
+      user = create(:user, created_at: 10.days.ago, registered_at: 10.days.ago)
 
       article1 = create(:article, :past, past_published_at: 3.days.ago, user: user)
       article2 = create(:article, :past, past_published_at: 5.days.ago, user: user)
       create(:article, :past, past_published_at: 10.days.ago, user: user)
       create(:comment, commentable: article1, created_at: 2.days.ago, user: user)
       create(:reaction, reactable: article2, created_at: 4.days.ago, user: user)
-      create(:user, registered_at: 1.day.ago)
+      create(:user, created_at: 1.day.ago, registered_at: 1.day.ago)
 
       get admin_stats_path
 

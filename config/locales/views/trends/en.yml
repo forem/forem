@@ -15,6 +15,10 @@ en:
         one: "1 post in the last 7 days"
         other: "%{count} posts in the last 7 days"
     show:
+      questions: "Questions for discussion"
+      respond: "Respond in a post"
+      respond_to: "Respond in a post to “%{question}”"
+      source: "More on this trend"
       posts_count:
         one: "1 post in this trend in the last 7 days"
         other: "%{count} posts in this trend in the last 7 days"

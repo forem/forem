@@ -2,29 +2,35 @@ require "rails_helper"
 
 RSpec.describe "Using the editor" do
   let(:user) { create(:user, profile_image: nil) }
-  let(:raw_text) { "../support/fixtures/sample_article_template_spec.txt" }
-  let(:dir) { "../support/fixtures/sample_article.txt" }
-  let(:template) { File.read(File.join(File.dirname(__FILE__), dir)) }
 
   before do
     sign_in user
   end
 
-  def read_from_file(dir)
-    File.read(File.join(File.dirname(__FILE__), dir))
-  end
-
-  def fill_markdown_with(content)
+  def visit_editor
     visit "/new"
     expect(page).to have_css("body[data-loaded='true']")
-    within("#article-form") { fill_in "article_body_markdown", with: content }
   end
 
   describe "Submitting an article with v1 editor", :js do
+    let(:template) { Rails.root.join("spec/support/fixtures/sample_article.txt").read }
+    let(:rich_template) { Rails.root.join("spec/support/fixtures/sample_article_template_spec.txt").read }
+
     before { user.setting.update!(editor_version: "v1") }
 
+    def replace_markdown(content)
+      # Cuprite's fill_in runs textarea resizing and autocomplete on every character.
+      # Send each fixture in one command and let Chromium dispatch native input events.
+      within("#article-form") do
+        find_field("article_body_markdown").execute_script("this.focus(); this.select()")
+        page.driver.browser.page.command("Input.insertText", text: content)
+        expect(page).to have_field("article_body_markdown", with: content)
+      end
+    end
+
     it "previews and submits an article with rich content", :aggregate_failures, :cloudinary do
-      fill_markdown_with(read_from_file(raw_text))
+      visit_editor
+      replace_markdown(rich_template)
       page.execute_script("window.scrollTo(0, -100000)")
       click_on "Preview"
 
@@ -47,26 +53,29 @@ RSpec.describe "Using the editor" do
         .and include('<blockquote>')
         .and include('Format: <a href=cloudinary_link></a>')
       # rubocop:enable Style/StringLiterals
+      expect(user.articles.sole).not_to be_published
     end
 
     it "shows a blank-title error and publishes once a valid title is provided", :aggregate_failures do
-      fill_markdown_with(template.gsub("Sample Article", ""))
+      visit_editor
+      replace_markdown(template.sub("Sample Article", ""))
       click_on "Save changes"
       expect(page).to have_text(/title: can't be blank/)
+      expect(user.articles.count).to eq(0)
 
-      within("#article-form") { fill_in "article_body_markdown", with: template.gsub("false", "true") }
+      replace_markdown(template.sub("published: false", "published: true"))
       click_on "Save changes"
       expect(page).to have_text("Sample Article")
       expect(page).to have_text("Suspendisse ac lobortis velit")
-      expect(page).to have_text("test")
+      expect(page).to have_link(text: "test", href: "/t/test")
+      expect(user.articles.sole).to be_published
     end
   end
 
   describe "using v2 editor", :js do
     it "renders community branding, toggles the writing assistant, and publishes an article", :aggregate_failures do
       stub_const("AI_AVAILABLE", true)
-      visit "/new"
-      expect(page).to have_css("body[data-loaded='true']")
+      visit_editor
 
       expect(page).to have_css(".site-logo")
       within(".truncate-at-2") do

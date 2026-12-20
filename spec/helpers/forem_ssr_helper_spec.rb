@@ -207,6 +207,64 @@ RSpec.describe ForemSsrHelper do
     end
   end
 
+  describe "#render_native_user_sidebar_fragments" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+    let(:args) { { profile: user.profile.decorate, grouped_badges: {}, repositories: [], comments_count: 3 } }
+
+    before do
+      allow(controller).to receive_messages(perform_caching: true, cache_store: memory_store)
+      allow(helper).to receive_messages(
+        render_native_user_profile_header: "<header>H</header>".html_safe,
+        render_native_user_sidebar_additional: "".html_safe,
+        render_native_user_sidebar_profile_details: "<section>D</section>".html_safe,
+        render_native_user_sidebar_stats: "<section>S</section>".html_safe,
+      )
+    end
+
+    it "batches reads/writes by TTL and handles hits, misses, and uncached mode", :aggregate_failures do
+      %i[read_multi write_multi write].each { |m| allow(memory_store).to receive(m).and_call_original }
+      cold = helper.render_native_user_sidebar_fragments(user, **args, include_header: true)
+      expect(cold).to eq(["<header>H</header>", "", "<section>D</section>", "<section>S</section>"])
+      expect(cold).to all(be_html_safe)
+      expect(memory_store).to have_received(:read_multi).once
+      expect(memory_store).to have_received(:write_multi).with(satisfy { |h| h.size == 3 }, expires_in: 10.days).once
+      add_name = "user-profile-sidebar-additional-#{user.id}-#{user.github_repos_updated_at}-" \
+                 "#{user.badge_achievements_count}-#{user.organization_info_updated_at}"
+      add_key = controller.combined_fragment_cache_key(helper.cache_fragment_name(add_name))
+      expect(memory_store).to have_received(:write).with(add_key, "", expires_in: 2.days).once
+      warm = helper.render_native_user_sidebar_fragments(user, **args, include_header: true)
+      expect(warm).to eq(cold).and(all(be_html_safe))
+      expect(helper).to have_received(:render_native_user_profile_header).once
+      expect(helper).to have_received(:render_native_user_sidebar_additional).once
+      memory_store.delete(add_key)
+      expect(helper.render_native_user_sidebar_fragments(user, **args)).to eq(cold.last(3))
+      expect(memory_store).to have_received(:read_multi).exactly(3).times
+      expect(memory_store).to have_received(:write_multi).once
+      expect(memory_store).to have_received(:write).with(add_key, "", expires_in: 2.days).twice
+      allow(controller).to receive(:perform_caching).and_return(false)
+      expect(helper.render_native_user_sidebar_fragments(user, **args, include_header: true)).to eq(cold)
+      expect(memory_store).to have_received(:read_multi).exactly(3).times
+    end
+
+    it "preserves Rails fragment keys when RAILS_CACHE_ID is set", :aggregate_failures do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("RAILS_CACHE_ID").and_return("gen-2026")
+      name = "user-profile-sidebar-profile-details-#{user.id}-#{user.profile_updated_at}"
+      helper.capture { helper.cache(name) { helper.concat("<section>R</section>".html_safe) } }
+      expect(helper.render_native_user_sidebar_fragments(user, **args)[1]).to eq("<section>R</section>")
+      expect(helper).not_to have_received(:render_native_user_sidebar_profile_details)
+    end
+
+    it "escapes plain-string renderer results on miss, hit, and when caching is disabled", :aggregate_failures do
+      allow(helper).to receive(:render_native_user_sidebar_profile_details).and_return("<script>x</script>")
+      miss, hit = Array.new(2) { helper.render_native_user_sidebar_fragments(user, **args)[1] }
+      allow(controller).to receive(:perform_caching).and_return(false)
+      uncached = helper.render_native_user_sidebar_fragments(user, **args)[1]
+      expect([miss, hit, uncached]).to all(eq("&lt;script&gt;x&lt;/script&gt;").and(be_html_safe))
+      expect(helper).to have_received(:render_native_user_sidebar_profile_details).twice
+    end
+  end
+
   describe "#render_native_article_page_meta" do
     it "emits preload, canonical, og, twitter, and robots tags" do
       article = create(:article, user: user, published: true).decorate

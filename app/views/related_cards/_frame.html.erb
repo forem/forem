@@ -1,9 +1,31 @@
-<div class="crayons-card crayons-card--secondary rel-card-frame"<% if promoted %> data-promoted-related-card="true"<% end %>>
-  <div class="rel-card-frame__header">
-    <div class="crayons-bb__title"><%= label %></div>
-    <% if promoted %>
-      <span class="crayons-bb__indicator c-indicator c-indicator--subtle c-indicator--round fs-2xs fw-medium ml-2 py-1 px-2"><%= t("billboard.promoted") %></span>
-    <% end %>
-  </div>
-  <%= yield %>
-</div>
+<% collapsible = local_assigns[:organization_name].present? %>
+<%= tag.div class: class_names("crayons-card crayons-card--secondary rel-card-frame", "rel-card" => collapsible),
+            data: { promoted_related_card: promoted.presence } do %>
+  <% if collapsible %>
+    <details data-related-organization open>
+      <summary class="rel-card-frame__header">
+        <img hidden class="rel-card-frame__collapsed-logo radius-default" src="<%= collapsed_logo_url %>" alt="" width="36" height="36" loading="lazy">
+        <span hidden class="rel-card-frame__collapsed-label">
+          <strong><%= organization_name %></strong>
+          <span class="rel-card-frame__meta">
+            <span><%= t("views.related_cards.organization.related") %></span>
+            <% if promoted %>
+              <span><%= t("billboard.promoted") %></span>
+            <% end %>
+          </span>
+        </span>
+        <span class="crayons-bb__title"><%= label %></span>
+        <% if promoted %>
+          <span class="crayons-bb__indicator c-indicator c-indicator--subtle c-indicator--round fs-2xs fw-medium py-1 px-2"><%= t("billboard.promoted") %></span>
+        <% end %>
+      </summary>
+      <%= yield %>
+    </details>
+    <%= actions %>
+  <% else %>
+    <div class="rel-card-frame__header">
+      <span class="crayons-bb__title"><%= label %></span>
+    </div>
+    <%= yield %>
+  <% end %>
+<% end %>

@@ -33,7 +33,9 @@ export function parse(rawContent) {
         } else if (role === 'toolResult') {
           const output = extractTextContent(msg.content);
           if (output != null) {
-            attachOutputToToolCall(messages, truncateOutput(output));
+            attachOutputToToolCall(messages, truncateOutput(output), msg.toolCallId
+              ? (b) => b.tool_call_id === msg.toolCallId
+              : undefined);
           }
         }
         break;
@@ -81,7 +83,7 @@ function emitAssistantMessages(contentBlocks, messages, timestamp, model) {
           : truncateStr(JSON.stringify(input), 200);
         messages.push(buildMessage({
           role: 'assistant',
-          contentBlocks: [toolCallBlock({ name, input: inputStr })],
+          contentBlocks: [toolCallBlock({ name, input: inputStr, toolCallId: block.id })],
           timestamp,
           model,
         }));

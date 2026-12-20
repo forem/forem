@@ -64,7 +64,6 @@ class User < ApplicationRecord
   ACTIVITY_TIMESTAMP_KEYS = %w[current_sign_in_at last_sign_in_at last_presence_at last_reacted_at
                                last_followed_at last_comment_at last_article_at].freeze
   ENGAGEMENT_EMIT_INTERVAL = 1.week
-  CUSTOMERIO_PROFILE_REQUEST_INTERVAL = 30.days
 
   enum :type_of, { member: 0, community_bot: 1, member_bot: 2 }
   enum :current_subscriber_status, { not_subscribed: 0, free_subscription: 1, trial_subscription: 2,
@@ -349,6 +348,7 @@ class User < ApplicationRecord
   after_commit :bust_profile_image_cache, on: :update, if: :profile_image_changed_for_cache?
   after_commit :enqueue_profile_spam_check, on: :update, if: :name_contains_spam_trigger_terms?
   after_commit :revoke_auth_tokens_on_password_change, on: :update, if: :saved_change_to_encrypted_password?
+  after_commit :invalidate_admin_stats_day_on_registration, on: :update, if: :saved_change_to_registered?
 
   def self.average_articles_count
     Rails.cache.fetch("established_user_article_count", expires_in: 1.day) do
@@ -1170,18 +1170,31 @@ class User < ApplicationRecord
 
   # Asks Core to give this person a full Customer.io profile before Forem emails them through it.
   # Core keeps some linked people out of Customer.io (pruned, or never synced), and a send keyed by
-  # their Core id would mint a bare profile. Core no-ops for anyone already there; the throttle keeps
-  # the ask to one per person per interval, which also re-admits someone Core pruned meanwhile.
-  # A failure never stops the email, and releases the slot so the next send asks again.
+  # their Core id would mint a bare profile. Core no-ops for anyone already there, so each mlh
+  # identity asks once: the claim is persisted on it, and a new link asks again.
+  # A failure never stops the email, and releases the claim so the next send asks again.
   def request_customerio_profile
-    return if trackable_events_skipped? || spam_or_suspended?
+    return if trackable_events_skipped? || spam_or_suspended? || Trackable::Registry.active_names.empty?
 
-    key = "customerio_profile_request:#{id}"
-    return unless Rails.cache.write(key, true, expires_in: CUSTOMERIO_PROFILE_REQUEST_INTERVAL, unless_exist: true)
+    identity_id, uid, linked_at = identities.where(provider: "mlh", customerio_profile_requested_at: nil)
+      .pick(:id, :uid, :updated_at)
+    return unless identity_id
+    return if identities.where(id: identity_id, uid: uid, customerio_profile_requested_at: nil)
+      .update_all(customerio_profile_requested_at: Time.current).zero?
+
+    claimed = true
+    # Asked under the old cache throttle, about this same link; remove after 2027-01-18.
+    return if linked_at < 30.days.ago && Rails.cache.exist?("customerio_profile_request:#{id}")
 
     track!("user_customerio_profile_requested")
   rescue StandardError => e
-    Rails.cache.delete(key) if key
+    Rails.error.report(e)
+    release_customerio_profile_claim(identity_id, uid) if claimed
+  end
+
+  def release_customerio_profile_claim(identity_id, uid)
+    identities.where(id: identity_id, uid: uid).update_all(customerio_profile_requested_at: nil)
+  rescue StandardError => e
     Rails.error.report(e)
   end
 
@@ -1297,7 +1310,8 @@ class User < ApplicationRecord
   end
   private :enqueue_trackable_event_created, :enqueue_trackable_event_updated, :trackable_events_skipped?,
           :enqueue_trackable_event_destroyed, :moderation_role_event, :track_engagement, :track_engagement!,
-          :engagement_emission_due?, :core_trust_role_change?, :track_core_trust_roles_change
+          :engagement_emission_due?, :core_trust_role_change?, :track_core_trust_roles_change,
+          :release_customerio_profile_claim
 
   # rubocop:disable Style/OptionHash
   def send_reset_password_instructions(opts = {})
@@ -1577,5 +1591,9 @@ class User < ApplicationRecord
 
   def revoke_auth_tokens_on_password_change
     Authentication::AuthToken.revoke_for_user!(id)
+  end
+
+  def invalidate_admin_stats_day_on_registration
+    Admin::StatsData.invalidate_day(created_at)
   end
 end

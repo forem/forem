@@ -42,6 +42,8 @@ class VerificationMailer < ApplicationMailer
 
     customerio_delivery_options(
       transactional_message_id: "dev_magic_link",
+      # The body carries a live sign-in code and link, so keep it out of delivery history.
+      disable_message_retention: true,
       message_data: {
         "sign_in_token" => @user.sign_in_token,
         "magic_link_url" => magic_link_url(@user.sign_in_token),

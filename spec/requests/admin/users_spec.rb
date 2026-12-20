@@ -1403,5 +1403,98 @@ RSpec.describe "/admin/member_manager/users" do
       expect(response.body).to include("Oldest Bounded Reaction")
       expect(response.body).not_to include("page=4")
     end
+
+    it "preloads current_user roles once and eliminates overview N+1s, banishable COUNT(*), and trusted cache reads",
+       :aggregate_failures do
+      sign_in(User.find(create(:user, :admin).id))
+      old_user = create(:user, created_at: 200.days.ago)
+      article = create(:article, user: old_user)
+      create(:comment, user: old_user, commentable: article, created_at: 150.days.ago)
+      tag_a, tag_b = create_list(:tag, 2)
+      subforem = create(:subforem)
+      [tag_a, tag_b].each { |tag| old_user.add_role(:tag_moderator, tag) }
+      old_user.add_role(:subforem_moderator, subforem)
+      %w[Alpha Beta].each do |label|
+        create(:organization_membership, user: old_user, organization: create(:organization, name: "Org #{label}"))
+      end
+
+      allow(Rails.cache).to receive(:fetch).and_call_original
+      queries = capture_sql.call { get admin_user_path(old_user.id) }
+
+      expect(response).to be_successful
+      expect(response.body).to include("##{tag_a.name}", "##{tag_b.name}", subforem.domain, "Org Alpha", "Org Beta")
+      expect(Rails.cache).not_to have_received(:fetch).with("user-#{old_user.id}/has_trusted_role", anything)
+
+      role_join_queries = queries.select { |sql| sql.include?('FROM "roles"') && sql.include?('"users_roles"') }
+      expect(role_join_queries.size).to eq(1)
+      expect(role_join_queries.first).not_to include("COUNT(*)")
+      expect(queries.count { |sql| sql.include?('FROM "tags"') }).to eq(1)
+      expect(queries.count { |sql| sql.include?('FROM "users"') && sql.exclude?('"remember_token"') }).to eq(1)
+
+      banishable_queries = queries.select { |sql| sql.include?('FROM "comments"') && sql.include?("created_at <") }
+      expect(banishable_queries.size).to eq(1)
+      expect(banishable_queries.first).to include("SELECT 1 AS one", "LIMIT")
+      expect(banishable_queries.first).not_to include("COUNT(*)")
+    end
+
+    it "avoids per-row N+1s on comments, identities, collections, and reactions tabs", :aggregate_failures do
+      user_sql = ->(qs) { qs.select { |sql| sql.include?('FROM "users"') && sql.exclude?('"remember_token"') } }
+      user_with_identity = github_user
+      article = create(:article, user: user_with_identity, title: "Linked Post")
+      comment_a, comment_b = create_list(:comment, 2, user: user_with_identity, commentable: article)
+
+      comment_queries = capture_sql.call { get "#{admin_user_path(user_with_identity.id)}?tab=comments" }
+      expect(response).to be_successful
+      expect(response.body).to include(comment_a.path, comment_b.path)
+      expect(user_sql.call(comment_queries).size).to eq(1)
+
+      identity_queries = capture_sql.call { get "#{admin_user_path(user_with_identity.id)}?tab=identities" }
+      expect(response).to be_successful
+      expect(identity_queries.count { |sql| sql.include?('FROM "identities"') }).to eq(1)
+
+      series_with_posts = create(:collection, user: user_with_identity, title: "Two Post Series")
+      empty_series = create(:collection, user: user_with_identity, title: "Empty Series")
+      create_list(:article, 2, user: user_with_identity, collection: series_with_posts)
+
+      collection_queries = capture_sql.call { get "#{admin_user_path(user_with_identity.id)}?tab=collections" }
+      expect(response).to be_successful
+      expect(response.body).to include(series_with_posts.path, empty_series.path)
+      expect(user_sql.call(collection_queries).size).to eq(1)
+      counts = collection_queries.select { |sql| sql.include?('FROM "articles"') && sql.include?('"collection_id"') }
+      expect(counts.size).to eq(1)
+      expect(counts.first).to include("GROUP BY")
+
+      author_a = create(:user, name: "Commenter One")
+      author_b = create(:user, name: "Commenter Two")
+      comment_one = create(:comment, user: author_a, commentable: article, body_markdown: "Nice writeup")
+      comment_two = create(:comment, user: author_b, commentable: article, body_markdown: "Helpful tips")
+      [article, comment_one, comment_two].each do |reactable|
+        create(:reaction, user: user_with_identity, reactable: reactable, category: "like", status: "valid")
+      end
+      user_with_identity.add_role(:trusted)
+      create(:reaction, user: user_with_identity, reactable: author_a, category: "vomit", status: "valid")
+
+      reaction_queries = capture_sql.call { get "#{admin_user_path(user_with_identity.id)}?tab=reactions" }
+      expect(response).to be_successful
+      expect(response.body).to include("Linked Post", comment_one.path, comment_two.path, "Commenter One")
+
+      article_selects = reaction_queries.select { |sql| sql.include?('FROM "articles"') && sql.exclude?("COUNT(*)") }
+      expect(article_selects).not_to be_empty
+      expect(article_selects).to all(satisfy { |sql| sql.exclude?('"articles".*') })
+      reaction_user_queries = user_sql.call(reaction_queries)
+      expect(reaction_user_queries.count { |sql| sql.include?('SELECT "users".*') }).to eq(1)
+      expect(reaction_user_queries.count { |sql| sql.exclude?('"users".*') }).to eq(2)
+    end
+
+    it "reloads current_user roles before authorizing full_delete", :aggregate_failures do
+      actor = create(:user, :admin)
+      actor.add_role(:super_admin)
+      actor.roles.load
+      sign_in(actor)
+      User.find(actor.id).remove_role(:super_admin)
+
+      expect { post full_delete_admin_user_path(admin.id) }.to raise_error(Pundit::NotAuthorizedError)
+      expect(Users::DeleteWorker.jobs).to be_empty
+    end
   end
 end
