@@ -25,4 +25,11 @@ RSpec.describe Articles::Feeds::Timeframe, type: :service do
     result = described_class.call("infinity")
     expect(result).to include(ancient_article)
   end
+
+  it "breaks ties between equally scored articles by id descending" do
+    tied_articles = create_list(:article, 3, score: 50)
+    result_ids = described_class.call("week").ids.select { |id| tied_articles.map(&:id).include?(id) }
+
+    expect(result_ids).to eq(tied_articles.map(&:id).sort.reverse)
+  end
 end

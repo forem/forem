@@ -106,6 +106,36 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             )
           end
 
+          it "orders top/week stories by score descending with id tiebreaker matching infinite scroll",
+             :aggregate_failures do
+            top_score = create(:article, user: user, tags: tag.name, score: 50)
+            top_score.update_columns(score: 50, public_reactions_count: 2)
+            tied_older = create(:article, user: user, tags: tag.name, score: 30)
+            tied_older.update_columns(score: 30, public_reactions_count: 100)
+            tied_newer = create(:article, user: user, tags: tag.name, score: 30)
+            tied_newer.update_columns(score: 30, public_reactions_count: 5)
+            lower_score = create(:article, user: user, tags: tag.name, score: 10)
+            lower_score.update_columns(score: 10, public_reactions_count: 200)
+
+            expected_ids = [top_score.id, tied_newer.id, tied_older.id, lower_score.id]
+
+            get "/t/#{tag.name}/top/week"
+            expect(response).to have_http_status(:ok)
+            expect(controller.instance_variable_get(:@stories).map(&:id)).to eq(expected_ids)
+
+            get search_feed_content_path, params: {
+              class_name: "Article",
+              tag_names: [tag.name],
+              sort_by: "score",
+              sort_direction: "desc",
+              published_at: { gte: 1.week.ago.iso8601 },
+              page: 0,
+              per_page: 15
+            }
+            expect(response).to have_http_status(:ok)
+            expect(response.parsed_body["result"].pluck("id")).to eq(expected_ids)
+          end
+
           it "tags alias redirects with the aliased tag surrogate key", :aggregate_failures do
             aliased_tag = create(:tag, name: "jsalias", alias_for: tag.name)
 
