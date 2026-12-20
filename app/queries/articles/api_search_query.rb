@@ -33,10 +33,9 @@ module Articles
                       @articles.reorder(Arel.sql("(articles.hotness_score + 0) DESC, articles.id ASC"))
                     end
       elsif top.present?
-        @articles = top_articles.order(score: :desc, id: :asc)
+        @articles = top_articles.order(score: :desc)
       else
-        # Break score ties by id so repeated calls and pagination keep a stable order.
-        @articles = @articles.order(hotness_score: :desc, id: :asc)
+        @articles = @articles.order(hotness_score: :desc)
       end
 
       @articles.page(page).per(per_page)
