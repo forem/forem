@@ -129,11 +129,12 @@ module AgentPageRenderable
 
   def render_fallback_agent_page
     return if @agent_page_rendered
-    return unless response.status == 200 && response.media_type == "text/html"
+    return unless response.status == 200
+    return vary_negotiated_response unless response.media_type == "text/html"
 
     add_vary_header("Accept") if @public_markdown_layout
     return link_markdown_alternate if @public_markdown_layout && !agent_page_request?
-    return if agent_page_context.mode == :reader && !@public_markdown_layout
+    return decline_markdown_fragment if agent_page_context.mode == :reader && !@public_markdown_layout
 
     return unless agent_page_request?
 
@@ -153,6 +154,30 @@ module AgentPageRenderable
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
     response.content_type = agent_page_context.wire_content_type
     response.body = body
+  end
+
+  # A URL that serves HTML to browsers and another type by Accept must say so, or the edge can
+  # store the negotiated response beside the browser HTML and serve it to browsers. This holds
+  # whether or not public Markdown is enabled, since HTML cached while it was on outlives the switch.
+  def vary_negotiated_response
+    return unless request.get? || request.head?
+    return if api_action? || request.format.html?
+    return if request.path_parameters[:format].present? || request.query_parameters["format"].present?
+    return if response.headers["Vary"].to_s.match?(/(?:\A|,)\s*Accept\s*(?:,|\z)/i)
+
+    add_vary_header("Accept")
+  end
+
+  # Partials rendered without the application layout are not documents. Under a `.md` URL they
+  # would otherwise be served, and edge cached, as raw HTML.
+  def decline_markdown_fragment
+    return unless request.path_parameters[:format] == "md"
+
+    unset_cache_control_headers
+    response.cache_control.replace(no_store: true)
+    response.headers["Surrogate-Control"] = "no-store"
+    response.status = :not_found
+    response.body = ""
   end
 
   def resolve_agent_ad_unit(document)

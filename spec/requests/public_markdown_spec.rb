@@ -227,6 +227,38 @@ RSpec.describe "Public Markdown renditions" do
     expect(response.media_type).to eq("application/json")
   end
 
+  it "varies negotiated JSON on Accept so the edge cannot serve it to browsers", :aggregate_failures do
+    article = create(:article, with_main_image: false)
+    org = create(:organization)
+    json = { "Accept" => "application/json" }
+
+    [true, false].each do |enabled|
+      Settings::General.public_markdown_enabled = enabled
+      [article.path, "/", "#{article.path}/comments", "/#{org.slug}/members"].each do |path|
+        get path, headers: json
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq("application/json")
+        expect(response.headers["Vary"].to_s.split(/,\s*/)).to include("Accept")
+      end
+    end
+
+    get article.path, params: { format: "json" }
+    expect(response.headers["Vary"].to_s.split(/,\s*/)).not_to include("Accept")
+  end
+
+  it "does not serve HTML fragments rendered without a layout at Markdown URLs", :aggregate_failures do
+    user = create(:user)
+    get "/profile_preview_cards/#{user.id}.md"
+    expect(response).to have_http_status(:not_found)
+    expect(response.body).to be_empty
+    expect(response.headers["Cache-Control"]).to include("no-store")
+    expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+    get "/profile_preview_cards/#{user.id}"
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("text/html")
+  end
+
   it "keeps named index content separate from the homepage" do
     page = create(:page, slug: "index", is_top_level_path: true)
     get "/index"
