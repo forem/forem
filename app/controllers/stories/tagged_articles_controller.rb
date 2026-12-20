@@ -145,7 +145,7 @@ module Stories
         if params[:timeframe] != "infinity"
           stories = stories.where("published_at > ?", Timeframe.datetime(params[:timeframe]))
         end
-        stories.where(score: -20..).order(score: :desc)
+        stories.where(score: -20..).order(score: :desc, id: :desc)
       elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
         stories.where(score: -20..).order(published_at: :desc)
       else
