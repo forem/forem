@@ -228,19 +228,53 @@ describe('settings navigation', () => {
   });
 
   it('releases the clicked-section pin on history traversal', () => {
-    const { profile, social, select } = render(-400, 300);
+    dom();
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: 500,
+      configurable: true,
+    });
+    place(document.getElementById('section-profile'), 300);
+    place(document.getElementById('section-social'), 500);
+    const controller = new AbortController();
+    controllers.push(controller);
+    initializeSettingsNavigation(
+      document.querySelector('.settings-page'),
+      controller.signal,
+    );
+    const profile = document.querySelector('[data-section="profile"]');
+    const social = document.querySelector('[data-section="social"]');
+    const select = document.getElementById('org-section-selector');
+    expect(social.getAttribute('aria-current')).toBe('location');
+
+    profile.click();
+    window.location.hash = '#section-profile';
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(select.value).toBe('#section-profile');
+
+    // Back to the previous entry restores its scroll position and updates the URL.
+    window.location.hash = '#section-social';
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(social.getAttribute('aria-current')).toBe('location');
+    expect(profile.getAttribute('aria-current')).toBeNull();
+    expect(select.value).toBe('#section-social');
+  });
+
+  it('does not stay pinned away from the page bottom, e.g. after a scrollbar drag', () => {
+    const { profile, social } = render(-400, 300);
     expect(profile.getAttribute('aria-current')).toBe('location');
 
     social.click();
-    window.location.hash = '#section-social';
-    expect(social.getAttribute('aria-current')).toBe('location');
-    expect(select.value).toBe('#section-social');
-
-    // Back to the previous entry restores its scroll position and updates the URL.
-    window.location.hash = '#section-profile';
-    window.dispatchEvent(new PopStateEvent('popstate'));
     expect(profile.getAttribute('aria-current')).toBe('location');
     expect(social.getAttribute('aria-current')).toBeNull();
-    expect(select.value).toBe('#section-profile');
+
+    // Scroll down to Social, then back up without wheel/key/mousedown events.
+    place(document.getElementById('section-social'), 128);
+    window.dispatchEvent(new Event('scroll'));
+    expect(social.getAttribute('aria-current')).toBe('location');
+
+    place(document.getElementById('section-social'), 300);
+    window.dispatchEvent(new Event('scroll'));
+    expect(profile.getAttribute('aria-current')).toBe('location');
+    expect(social.getAttribute('aria-current')).toBeNull();
   });
 });

@@ -153,6 +153,8 @@ export function initializeSettingsNavigation(root, signal) {
   // At maximum scroll the bottom rule below picks the last section. If the user just
   // clicked an earlier section whose card cannot reach the activation line because the
   // page ends, keep the clicked section current until the next user-initiated scroll.
+  // The pin only applies while at the bottom so a native scrollbar drag that fires no
+  // wheel/key/mousedown event still hands control back to the scroll position.
   let clickedLink = null;
   sections.forEach(([link]) => {
     listenUntilAbort(signal, link, 'click', (event) => {
@@ -193,7 +195,8 @@ export function initializeSettingsNavigation(root, signal) {
     const scrollPaddingTop =
       parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) ||
       0;
-    let active = clickedLink && sections.find(([link]) => link === clickedLink);
+    let active =
+      bottom && clickedLink && sections.find(([link]) => link === clickedLink);
     if (!active) {
       active =
         sections
