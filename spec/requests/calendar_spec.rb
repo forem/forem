@@ -223,6 +223,8 @@ RSpec.describe "Calendar" do
         get calendar_path(page: 2)
         expect(response.body).to include("Paged Event 2")
         expect(response.body).not_to include("Paged Event 0")
+        get calendar_path(page: 3)
+        expect(assigns(:events_total_pages)).to eq(2)
       end
     end
 
@@ -437,6 +439,35 @@ RSpec.describe "Calendar" do
 
         expect(response.body).to include("page=2")
         expect(queries.grep(/SELECT COUNT\(\*\).*FROM "events"/i)).to be_empty
+      end
+
+      it "caches published event time spans in Rails.cache and resists stale fills", :aggregate_failures do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+        params = { start: "2025-02-15", end: "2025-02-15", month: "2025-03", type_of: "takeover" }
+        get calendar_path(start: "2025-01-15", end: "2025-01-15")
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "events"') }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get calendar_path(params) }
+        expect(response).to have_http_status(:success)
+        expect(queries).to be_empty
+
+        t = Time.zone.local(2025, 2, 15, 9)
+        event = create(:event, :takeover, title: "Fresh Event", published: true, start_time: t, end_time: t + 2.hours)
+        get calendar_path(params)
+        expect(response.body).to include(event.title)
+
+        event.update!(published: false)
+        republished = false
+        allow(Event).to receive(:fetch_published_time_spans).and_wrap_original do |orig|
+          stale = orig.call
+          republished ||= event.update!(published: true)
+          stale
+        end
+        expect(Event.published_time_spans).to be_empty
+        get calendar_path(params)
+        expect(response.body).to include(event.title)
+        event.destroy!
+        expect(Event.published_time_spans).to be_empty
       end
     end
 
