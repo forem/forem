@@ -105,6 +105,9 @@ RSpec.describe Ga::FallbackPayload do
       cubot_ua = "Mozilla/5.0 (Linux; Android 7.0; CUBOT CHEETAH 2 Build/NRD90M) " \
                  "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/63.0.3239.111 Mobile Safari/537.36"
       expect(described_class.bot_user_agent?(cubot_ua)).to be(false)
+      underscore_ua = "Mozilla/5.0 (Linux; Android 9; CUBOT_NOTE_S Build/PPR1; wv)"
+      expect(described_class.bot_user_agent?(underscore_ua)).to be(false)
+      expect(described_class.bot_user_agent?("Mozilla/5.0 (compatible; Acubot/1.0)")).to be(true)
       expect(described_class.bot_user_agent?("#{cubot_ua} (compatible; Googlebot/2.1)")).to be(true)
     end
   end
