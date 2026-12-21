@@ -6,16 +6,6 @@ module Articles
 
     GOOGLE_REFERRER = "https://www.google.com/".freeze
 
-    # Authoritative bot filter. The client gate in baseTracking.js can be
-    # bypassed by any non-browser client that POSTs to /page_views directly,
-    # so self-identified crawlers must also be dropped here before a row is
-    # written. Kept in parity with the client-side list.
-    BOT_USER_AGENT_REGEX = /
-  \b(bot|gptbot|crawl|spider)\b|
-  google|baidu|bing|msn|duckduckbot|teoma|slurp|
-  yandex|chatgpt|anthropic|cohere-ai|facebookexternalhit
-/ix
-
     sidekiq_options queue: :medium_priority,
                     lock: :until_executing,
                     on_conflict: :replace,
@@ -93,8 +83,12 @@ module Articles
       )
     end
 
+    # Authoritative bot filter. The client gate in baseTracking.js can be
+    # bypassed by any non-browser client that POSTs to /page_views directly,
+    # so self-identified crawlers must also be dropped here before a row is
+    # written. Shares the server-side list that mirrors isBot.js.
     def bot_user_agent?(user_agent)
-      user_agent.present? && BOT_USER_AGENT_REGEX.match?(user_agent)
+      Ga::FallbackPayload.bot_user_agent?(user_agent)
     end
   end
 end
