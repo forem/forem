@@ -1,6 +1,9 @@
 class FlareTag
   FLARE_TAG_IDS_HASH = Tag.where(name: Constants::Tags::FLARE_TAG_NAMES).pluck(:name, :id).to_h.freeze
   TAG_ATTRIBUTES = %i[name bg_color_hex text_color_hex].freeze
+  CACHE_KEY_PREFIX = "flare_tags/v1".freeze
+  CACHE_REDIS_EXPIRES_IN = 5.hours
+  private_constant :CACHE_KEY_PREFIX, :CACHE_REDIS_EXPIRES_IN
 
   # Resolves the flare tag of every article with a single tags query instead of
   # one per article. Returns { article_id => tag }, omitting articles without one.
@@ -28,14 +31,38 @@ class FlareTag
     end
   end
 
-  # Every flare tag, loaded once per request (or Sidekiq job) so story lists that call
-  # FlareTag.new(story).tag per story share one tags query instead of one per story.
-  # Keyed on the flare tag ids so a different id set never reads a stale entry.
+  # Caches global flare tags in MemoryFirstCache and instantiates once per request in RequestStore.
   def self.tags_by_id
-    RequestStore.fetch([:flare_tags_by_id, FLARE_TAG_IDS_HASH.values]) do
-      Tag.select(:id, *TAG_ATTRIBUTES).where(id: FLARE_TAG_IDS_HASH.values).index_by(&:id)
+    return {} if FLARE_TAG_IDS_HASH.empty?
+
+    ids, cache_key = flare_tag_ids_and_cache_key_for(FLARE_TAG_IDS_HASH)
+    RequestStore.fetch([:flare_tags_by_id, ids]) do
+      rows = MemoryFirstCache.fetch(cache_key, redis_expires_in: CACHE_REDIS_EXPIRES_IN) do
+        Tag.where(id: ids).pluck(:id, *TAG_ATTRIBUTES)
+      end
+      rows.each_with_object({}) do |(id, name, bg, text), result|
+        result[id] = Tag.instantiate("id" => id, "name" => name, "bg_color_hex" => bg, "text_color_hex" => text)
+      end
     end
   end
+
+  def self.clear_cache!
+    return if FLARE_TAG_IDS_HASH.empty?
+
+    ids, cache_key = flare_tag_ids_and_cache_key_for(FLARE_TAG_IDS_HASH)
+    RequestStore.store.delete([:flare_tags_by_id, ids])
+    MemoryFirstCache.delete(cache_key)
+  end
+
+  def self.flare_tag_ids_and_cache_key_for(flare_map)
+    meta = @cached_flare_ids_meta
+    return meta[1] if meta && flare_map.equal?(meta[0])
+
+    ids = flare_map.values.freeze
+    @cached_flare_ids_meta = [flare_map, [ids, "#{CACHE_KEY_PREFIX}/#{ids.sort.join(',')}".freeze].freeze].freeze
+    @cached_flare_ids_meta[1]
+  end
+  private_class_method :flare_tag_ids_and_cache_key_for
 
   def self.flare_tag_names_for(flare_map)
     if flare_map.equal?(@cached_flare_map)

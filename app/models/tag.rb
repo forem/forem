@@ -61,7 +61,9 @@ class Tag < ActsAsTaggableOn::Tag
   before_save :calculate_hotness_score
   before_save :mark_as_updated
 
+  after_destroy :clear_flare_tag_cache, if: :flare_tag?
   after_save :update_suggested_tags, if: :saved_change_to_suggested?
+  after_save :clear_flare_tag_cache, if: :flare_tag_cache_invalidated?
   after_commit :bust_cache
   after_commit :purge_tag_lists, on: :create
   after_commit :resolve_pending_liquid_embed_references, on: :create
@@ -361,6 +363,21 @@ class Tag < ActsAsTaggableOn::Tag
   def bust_cache
     Tags::BustCacheWorker.perform_async(name)
     Rails.cache.delete("view-helper-#{name}/tag_colors")
+    clear_flare_tag_cache if (destroyed? && flare_tag?) || flare_tag_cache_invalidated?
+  end
+
+  def flare_tag?
+    Constants::Tags::FLARE_TAG_NAMES.include?(name) ||
+      Constants::Tags::FLARE_TAG_NAMES.include?(name_before_last_save) ||
+      (defined?(FlareTag) && FlareTag::FLARE_TAG_IDS_HASH.value?(id))
+  end
+
+  def flare_tag_cache_invalidated?
+    flare_tag? && (saved_change_to_name? || saved_change_to_bg_color_hex? || saved_change_to_text_color_hex?)
+  end
+
+  def clear_flare_tag_cache
+    FlareTag.clear_cache!
   end
 
   # Edge-cached tag lists (e.g. /api/tags, or a ?name= lookup that found

@@ -110,4 +110,31 @@ RSpec.describe FlareTag, type: :labor do
       expect(described_class.new(valid_article).tag_hash.value?("#cccccc")).to be true
     end
   end
+
+  describe ".tags_by_id" do
+    it "reuses MemoryFirstCache across requests and invalidates on update or destroy" do
+      queries = []
+      cb = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      ActiveSupport::Notifications.subscribed(cb, "sql.active_record") do
+        2.times do
+          RequestStore.clear!
+          expect(described_class.tags_by_id[ama_tag.id].bg_color_hex).to eq("#f3f3f3")
+        end
+      end
+      expect(queries.size).to eq(1)
+
+      ama_tag.update!(bg_color_hex: "#123456")
+      expect(described_class.tags_by_id[ama_tag.id].bg_color_hex).to eq("#123456")
+      ama_tag.destroy!
+      expect(described_class.tags_by_id[ama_tag.id]).to be_nil
+    end
+
+    it "returns an empty hash without querying when no flare tags are configured" do
+      stub_const("FlareTag::FLARE_TAG_IDS_HASH", {})
+      queries = []
+      cb = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      expect(ActiveSupport::Notifications.subscribed(cb, "sql.active_record") { described_class.tags_by_id }).to eq({})
+      expect(queries).to be_empty
+    end
+  end
 end
