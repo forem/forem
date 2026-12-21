@@ -594,32 +594,51 @@ RSpec.describe "StoriesShow" do
       expect(response.body).to include('name="twitter:image:src" content="https://example.com/org-social-card.png"')
     end
 
-    it "uses cached author role names without separate users_roles queries while enforcing authoritative spam checks",
+    it "projects author roles without separate users_roles queries or role_names cache reads",
        :aggregate_failures do
+      FeatureFlag.enable(:subscriber_icon)
+      FeatureFlag.enable(:community_favorites)
+      article_path = article.path
       memory_cache = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_cache)
-      memory_cache.write("user-#{user.id}/role_names", [])
+      allow(memory_cache).to receive(:fetch).and_call_original
 
       role_queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
 
-        role_queries << payload[:sql] if payload[:sql].include?('FROM "users_roles"')
+        role_queries << payload[:sql] if payload[:sql].include?('"users_roles"')
       end
 
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+      # Cold cache: zero separate users_roles queries and zero role_names cache reads
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article_path }
 
       expect(response).to have_http_status(:ok)
       expect(role_queries).to be_empty
-      expect(response.body).not_to include("c-indicator--danger")
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).not_to include(
+        "c-indicator--danger",
+        'class="subscription-icon"',
+        'class="community-leader-icon"',
+      )
 
-      # Stale positive "spam" cache does not falsely block or badge a non-spam author
+      # Subscriber and community leader icons render from projected roles without Redis/SQL lookups
+      user.add_role(:base_subscriber)
+      user.add_role(:community_leader_level_1)
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article_path }
+      expect(response).to have_http_status(:ok)
+      expect(role_queries).to be_empty
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).to include('class="subscription-icon"', 'class="community-leader-icon"')
+
+      # Resource-scoped :spam role and stale positive cache do not falsely block or badge the author
+      user.add_role(:spam, article)
       memory_cache.write("user-#{user.id}/role_names", ["spam"])
       get article.path
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include("c-indicator--danger")
 
-      # Actual spam author is still hidden from public visitors even if role_names has a stale negative
+      # Global :spam author is still hidden from public visitors even if role_names has a stale negative
       user.add_role(:spam)
       memory_cache.write("user-#{user.id}/role_names", [])
       expect { get article.path }.to raise_error(ActiveRecord::RecordNotFound)
@@ -629,6 +648,9 @@ RSpec.describe "StoriesShow" do
       get article.path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("c-indicator--danger")
+    ensure
+      FeatureFlag.disable(:subscriber_icon)
+      FeatureFlag.disable(:community_favorites)
     end
 
     it "projects author brand_color1 and adjacent_sponsors_permitted without a separate users_settings query",
