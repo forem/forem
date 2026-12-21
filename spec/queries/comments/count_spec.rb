@@ -173,5 +173,43 @@ RSpec.describe Comments::Count do
       expect(comment_selects.size).to eq(1)
       expect(article).not_to have_received(:update_column)
     end
+
+    it "does not overwrite a newer cached count when a concurrent recount commits before refill",
+       :aggregate_failures do
+      stale_reader_article = Article.find(article.id)
+      allow(Comment).to receive(:count_by_sql).and_wrap_original do |original, *args|
+        count = original.call(*args)
+        # Simulate a concurrent comment create + worker recount committing before the reader writes back.
+        Article.where(id: article.id).update_all(
+          displayed_comments_count: 1,
+          last_comment_at: 1.second.from_now,
+        )
+        count
+      end
+
+      expect(described_class.call(stale_reader_article, recalculate: false)).to eq(0)
+      expect(stale_reader_article.displayed_comments_count).to eq(0)
+      expect(stale_reader_article).not_to be_changed
+      expect(article.reload.displayed_comments_count).to eq(1)
+    end
+
+    it "does not persist a stale refill when last_comment_at advances concurrently",
+       :aggregate_failures do
+      decorated_article = Article.find(article.id).decorate
+      allow(Comment).to receive(:count_by_sql).and_wrap_original do |original, *args|
+        count = original.call(*args)
+        # Simulate a concurrent comment mutation invalidating the count and advancing last_comment_at.
+        Article.where(id: article.id).update_all(
+          displayed_comments_count: nil,
+          last_comment_at: 1.second.from_now,
+        )
+        count
+      end
+
+      expect(described_class.call(decorated_article, recalculate: false)).to eq(0)
+      expect(decorated_article.displayed_comments_count).to eq(0)
+      expect(decorated_article.object).not_to be_changed
+      expect(article.reload.displayed_comments_count).to be_nil
+    end
   end
 end

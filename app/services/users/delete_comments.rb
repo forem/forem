@@ -31,11 +31,25 @@ module Users
         comment.delete
       end
 
+      invalidate_article_displayed_counts(commentables)
+
       delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
       EdgeCache::PurgeByKeyWorker.perform_in(delay, keys, paths)
       commentables.each do |commentable_type, commentable_id|
         Comments::BustCommentableCacheWorker.perform_in(delay, commentable_type, commentable_id)
       end
+    end
+
+    def invalidate_article_displayed_counts(commentables)
+      article_ids = commentables.filter_map { |type, id| id if type == "Article" }
+      return if article_ids.empty?
+
+      now = Time.current
+      Article.where(id: article_ids).update_all(
+        displayed_comments_count: nil,
+        last_comment_at: now,
+        updated_at: now,
+      )
     end
   end
 end

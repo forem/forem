@@ -150,4 +150,15 @@ RSpec.describe Users::DeleteComments, type: :service do
 
     expect(Notification.ids).to eq([kept_notification.id])
   end
+
+  it "invalidates displayed_comments_count and advances last_comment_at on affected articles", :aggregate_failures do
+    article.update_columns(displayed_comments_count: 2, last_comment_at: 1.day.ago)
+    previous_last_comment_at = article.reload.last_comment_at
+
+    described_class.call(user)
+
+    article.reload
+    expect(article.displayed_comments_count).to be_nil
+    expect(article.last_comment_at).to be > previous_last_comment_at
+  end
 end

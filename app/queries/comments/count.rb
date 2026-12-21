@@ -37,9 +37,7 @@ module Comments
         san_count_sql = Comment.sanitize_sql([count_sql, Comment::HIDE_THRESHOLD, Comment::LOW_QUALITY_THRESHOLD,
                                               @article.id, "Article", @article.id, "Article"])
         displayed_comments_count = Comment.count_by_sql(san_count_sql)
-        if article.displayed_comments_count != displayed_comments_count
-          article.update_column(:displayed_comments_count, displayed_comments_count)
-        end
+        persist_displayed_comments_count(displayed_comments_count)
       end
       article.displayed_comments_count
     end
@@ -47,5 +45,25 @@ module Comments
     private
 
     attr_reader :article, :recalculate
+
+    def persist_displayed_comments_count(displayed_comments_count)
+      if recalculate
+        if article.displayed_comments_count != displayed_comments_count
+          article.update_column(:displayed_comments_count, displayed_comments_count)
+        end
+        return
+      end
+
+      # Guard non-forced reader refills with a compare-and-swap so an older read
+      # computed before a concurrent comment mutation or forced recount cannot
+      # overwrite the newer cached count.
+      target = article.respond_to?(:object) ? article.object : article
+      scope = Article.where(id: target.id, displayed_comments_count: nil)
+      scope = scope.where(last_comment_at: target.last_comment_at) if target.has_attribute?(:last_comment_at)
+      scope.update_all(displayed_comments_count: displayed_comments_count)
+
+      target.write_attribute(:displayed_comments_count, displayed_comments_count)
+      target.clear_attribute_changes(%i[displayed_comments_count])
+    end
   end
 end

@@ -369,7 +369,6 @@ RSpec.describe "ArticlesShow" do
 
         create(:comment, score: 0, commentable: article, user: user, parent: spam_comment,
                          body_markdown: "Child comment")
-        article.update_column(:displayed_comments_count, nil)
         get article.path
         expect(response.body).to include(
           "Child comment",
@@ -387,6 +386,26 @@ RSpec.describe "ArticlesShow" do
         expect(response.body).not_to include("Child comment")
         expect(response.body).to include("View full discussion (16 comments)")
       end
+    end
+  end
+
+  context "when comments are posted after the article was cached with zero displayed comments" do
+    it "displays newly posted comments immediately without waiting for async score recalculation",
+       :aggregate_failures do
+      fresh_article = create(:article, user: user, published: true)
+      get fresh_article.path
+      expect(fresh_article.reload.displayed_comments_count).to eq(0)
+
+      comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "First visible comment")
+      expect(fresh_article.reload.displayed_comments_count).to be_nil
+
+      get fresh_article.path
+      expect(response.body).to include(
+        "First visible comment",
+        %(id="comment-node-#{comment.id}"),
+        'data-comments-count="1"',
+      )
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
     end
   end
 

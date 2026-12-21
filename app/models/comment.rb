@@ -418,8 +418,9 @@ class Comment < ApplicationRecord
   end
 
   def before_destroy_actions
-    if commentable&.persisted? && commentable.respond_to?(:last_comment_at)
-      commentable.touch(:last_comment_at)
+    if commentable&.persisted? && !commentable.destroyed?
+      commentable.update_column(:displayed_comments_count, nil) if commentable_is_article?
+      commentable.touch(:last_comment_at) if commentable.respond_to?(:last_comment_at)
     end
     ancestors.update_all(updated_at: Time.current)
     Comments::BustCacheWorker.new.perform(id)
@@ -432,7 +433,12 @@ class Comment < ApplicationRecord
   def synchronous_bust
     if commentable&.persisted? && !commentable.destroyed?
       commentable.reload
-      commentable.touch(:last_comment_at) if commentable.respond_to?(:last_comment_at)
+      if commentable_is_article? && (previously_new_record? || saved_change_to_deleted?)
+        now = Time.current
+        commentable.update_columns(last_comment_at: now, updated_at: now, displayed_comments_count: nil)
+      elsif commentable.respond_to?(:last_comment_at)
+        commentable.touch(:last_comment_at)
+      end
       commentable.purge
     end
     user.touch(:last_comment_at) if user&.persisted?
