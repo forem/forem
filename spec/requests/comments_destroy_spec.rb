@@ -18,10 +18,14 @@ RSpec.describe "CommentsDestroy" do
 
   describe "DELETE /comments/:id" do
     context "when comment has no children" do
-      it "destroys the comment" do
+      it "destroys the comment and updates displayed_comments_count", :aggregate_failures do
         comment = create(:comment, user_id: user.id, commentable: article)
+        expect(article.reload.displayed_comments_count).to eq(1)
+
         delete "/comments/#{comment.id}"
+
         expect(Comment.all.size).to eq(0)
+        expect(article.reload.displayed_comments_count).to eq(0)
       end
     end
 
@@ -50,6 +54,24 @@ RSpec.describe "CommentsDestroy" do
         get parent_comment.path
         expect(response.body).to include "[deleted]"
       end
+
+      it "keeps displayed_comments_count in sync while the parent renders as [deleted]" do
+        expect(article.reload.displayed_comments_count).to eq(2)
+      end
+    end
+  end
+
+  describe "PATCH /comments/:comment_id/admin_delete" do
+    it "soft-deletes a childless comment and updates displayed_comments_count", :aggregate_failures do
+      admin = create(:user, :admin)
+      comment = create(:comment, user_id: user.id, commentable: article)
+      expect(article.reload.displayed_comments_count).to eq(1)
+
+      sign_in admin
+      patch comment_admin_delete_path(comment.id)
+
+      expect(comment.reload.deleted).to be(true)
+      expect(article.reload.displayed_comments_count).to eq(0)
     end
   end
 end
