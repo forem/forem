@@ -1,0 +1,397 @@
+require "rails_helper"
+require "swagger_helper"
+
+# rubocop:disable RSpec/EmptyExampleGroup
+# rubocop:disable RSpec/VariableName
+# rubocop:disable Layout/LineLength
+
+RSpec.describe "api/v1/embed_pages" do
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
+  let(:api_secret) { create(:api_secret) }
+  let(:user) { api_secret.user }
+  let(:embed_pages_enabled) { true }
+
+  before do
+    FeatureFlag.add(:user_embed_pages)
+    if embed_pages_enabled
+      FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[user])
+    else
+      FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[user])
+    end
+  end
+
+  after do
+    FeatureFlag.disable(:user_embed_pages)
+    FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[user])
+  end
+
+  path "/api/embed_pages" do
+    describe "list the authenticated user's embedded HTML pages" do
+      get("list user embedded HTML pages") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Retrieve all sandboxed embedded HTML pages (`template: "embed_html"`) owned by the authenticated user, ordered by creation time.
+
+          ### Requirements & Caching:
+          - Requires authentication and the `user_embed_pages` feature flag enabled for the user (returns `404` when disabled).
+          - Suspended, spam, limited, or unregistered accounts receive `401`.
+          - Always returned with `Cache-Control: private, no-store`.
+        DESCRIBE
+        operationId "getUserEmbedPages"
+        produces "application/json"
+
+        response(200, "successful") do
+          let(:"api-key") { api_secret.secret }
+
+          before do
+            create(
+              :page,
+              user: user,
+              title: "Interactive Chart",
+              description: "Sandboxed chart widget",
+              slug: "#{user.username}/embed/interactive-chart",
+              template: Page::EMBED_HTML_TEMPLATE,
+              body_markdown: nil,
+              body_html: "<div>Chart</div>",
+            )
+          end
+
+          schema type: :array,
+                 items: { "$ref": "#/components/schemas/UserEmbedPage" }
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "404", "feature disabled" do
+          let(:"api-key") { api_secret.secret }
+          let(:embed_pages_enabled) { false }
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+
+    describe "create a user embedded HTML page" do
+      post("create a user embedded HTML page") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Create a new sandboxed embedded HTML page owned by the authenticated user.
+
+          ### Sandbox & Limits:
+          - Served only inside strictly sandboxed opaque-origin iframes via `{% embed <embed_url> %}` (inline/first-party CSP only; no external scripts, stylesheets, or outbound network requests).
+          - `slug_suffix` (or `slug` in `{username}/embed/{suffix}` form) is normalized to lowercase letters, digits, and hyphens.
+          - `body_html` is stored verbatim (no Markdown or Liquid execution), must be at most #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB, and must stay within HTML depth and DOM node limits.
+          - Each user may create up to #{Page::MAX_USER_EMBED_PAGES} embedded HTML pages and is rate limited per window (`429` with `Retry-After`).
+        DESCRIBE
+        operationId "createUserEmbedPage"
+        produces "application/json"
+        consumes "application/json"
+
+        parameter name: :embed_page, in: :body,
+                  description: "Embedded HTML page parameters (accepted at the top level or wrapped under `embed_page` or `page`).",
+                  schema: {
+                    type: :object,
+                    properties: {
+                      title: { type: :string, description: "Display title of the embedded page" },
+                      slug_suffix: { type: :string, description: "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)" },
+                      slug: { type: :string, description: "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted" },
+                      description: { type: :string, description: "Optional short description (defaults to user profile summary or name)" },
+                      body_html: { type: :string, description: "Raw HTML document for the sandboxed embed (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
+                    },
+                    required: %w[title body_html]
+                  }
+
+        let(:embed_page) do
+          {
+            title: "Color Palette",
+            slug_suffix: "color-palette",
+            description: "Interactive palette demo",
+            body_html: "<main><h1>Palette</h1></main>"
+          }
+        end
+
+        response(201, "created") do
+          let(:"api-key") { api_secret.secret }
+          schema "$ref": "#/components/schemas/UserEmbedPage"
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "unprocessable" do
+          let(:"api-key") { api_secret.secret }
+          let(:embed_page) { { title: "Missing HTML", slug_suffix: "missing-html", body_html: "" } }
+          add_examples
+
+          run_test!
+        end
+
+        response "429", "too many requests" do
+          let(:"api-key") { api_secret.secret }
+
+          before do
+            allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+            allow(Settings::RateLimit).to receive(:embed_page_creation).and_return(0)
+          end
+
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+  end
+
+  path "/api/embed_pages/{id}" do
+    let!(:existing_embed) do
+      create(
+        :page,
+        user: user,
+        title: "Existing Widget",
+        description: "Widget description",
+        slug: "#{user.username}/embed/existing-widget",
+        template: Page::EMBED_HTML_TEMPLATE,
+        body_markdown: nil,
+        body_html: "<div>Existing</div>",
+      )
+    end
+    let(:id) { existing_embed.id }
+
+    describe "show a user embedded HTML page" do
+      get("show details for a user embedded HTML page") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Retrieve details (including `body_html`, `embed_url`, and `liquid_tag`) for a single embedded HTML page owned by the authenticated user by numeric ID or slug suffix.
+        DESCRIBE
+        operationId "getUserEmbedPage"
+        produces "application/json"
+
+        parameter name: :id, in: :path, required: true,
+                  description: "The numeric ID or slug suffix of the user's embedded HTML page.",
+                  schema: { type: :string },
+                  example: "existing-widget"
+
+        response(200, "successful") do
+          let(:"api-key") { api_secret.secret }
+          schema "$ref": "#/components/schemas/UserEmbedPage"
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "404", "not found" do
+          let(:"api-key") { api_secret.secret }
+          let(:id) { "nonexistent-widget" }
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+
+    describe "update a user embedded HTML page" do
+      put("update a user embedded HTML page") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Update an existing embedded HTML page owned by the authenticated user. The slug stays unchanged unless `slug_suffix` or `slug` is explicitly supplied, and `template` cannot be changed away from `embed_html`.
+        DESCRIBE
+        operationId "updateUserEmbedPage"
+        produces "application/json"
+        consumes "application/json"
+
+        parameter name: :id, in: :path, required: true,
+                  description: "The numeric ID or slug suffix of the user's embedded HTML page.",
+                  schema: { type: :string },
+                  example: "1"
+        parameter name: :embed_page, in: :body,
+                  description: "Fields to update on the embedded HTML page.",
+                  schema: {
+                    type: :object,
+                    properties: {
+                      title: { type: :string },
+                      slug_suffix: { type: :string },
+                      slug: { type: :string },
+                      description: { type: :string },
+                      body_html: { type: :string }
+                    }
+                  }
+
+        let(:embed_page) { { title: "Updated Widget", body_html: "<div>Updated</div>" } }
+
+        response(200, "successful") do
+          let(:"api-key") { api_secret.secret }
+          schema "$ref": "#/components/schemas/UserEmbedPage"
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "404", "not found" do
+          let(:"api-key") { api_secret.secret }
+          let(:id) { "nonexistent-widget" }
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "unprocessable" do
+          let(:"api-key") { api_secret.secret }
+          let(:embed_page) { { body_html: "" } }
+          add_examples
+
+          run_test!
+        end
+
+        response "429", "too many requests" do
+          let(:"api-key") { api_secret.secret }
+
+          before do
+            allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+            allow(Settings::RateLimit).to receive(:embed_page_update).and_return(0)
+          end
+
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+
+    describe "delete a user embedded HTML page" do
+      delete("delete a user embedded HTML page") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Permanently delete an embedded HTML page owned by the authenticated user and purge its edge cache entries.
+        DESCRIBE
+        operationId "deleteUserEmbedPage"
+        produces "application/json"
+
+        parameter name: :id, in: :path, required: true,
+                  description: "The numeric ID or slug suffix of the user's embedded HTML page.",
+                  schema: { type: :string },
+                  example: "1"
+
+        response(204, "no content") do
+          let(:"api-key") { api_secret.secret }
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "404", "not found" do
+          let(:"api-key") { api_secret.secret }
+          let(:id) { "nonexistent-widget" }
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+  end
+
+  path "/api/embed_pages/preview" do
+    describe "preview sandboxed embedded HTML" do
+      post("preview sandboxed embedded HTML without saving") do
+        tags "embed_pages"
+        description(<<~DESCRIBE.strip)
+          Sanitize and wrap raw `body_html` with the sandboxed CSP header, base CSS, and runtime guard script without saving a page.
+        DESCRIBE
+        operationId "previewUserEmbedPage"
+        produces "application/json"
+        consumes "application/json"
+
+        parameter name: :preview_params, in: :body,
+                  description: "Raw HTML payload to wrap for sandboxed preview.",
+                  schema: {
+                    type: :object,
+                    properties: {
+                      body_html: { type: :string, description: "Raw HTML document to sanitize and wrap (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
+                    },
+                    required: %w[body_html]
+                  }
+
+        let(:preview_params) { { body_html: "<p>Hello preview</p>" } }
+
+        response(200, "successful") do
+          let(:"api-key") { api_secret.secret }
+          schema type: :object,
+                 properties: {
+                   wrapped_html: { type: :string }
+                 },
+                 required: %w[wrapped_html]
+          add_examples
+
+          run_test!
+        end
+
+        response "401", "unauthorized" do
+          let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "unprocessable" do
+          let(:"api-key") { api_secret.secret }
+          let(:preview_params) { { body_html: "a" * (Page::MAX_EMBED_HTML_BYTES + 1) } }
+          add_examples
+
+          run_test!
+        end
+
+        response "429", "too many requests" do
+          let(:"api-key") { api_secret.secret }
+
+          before do
+            allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+            allow(Settings::RateLimit).to receive(:embed_page_preview).and_return(0)
+          end
+
+          add_examples
+
+          run_test!
+        end
+      end
+    end
+  end
+end
+
+# rubocop:enable Layout/LineLength
+# rubocop:enable RSpec/VariableName
+# rubocop:enable RSpec/EmptyExampleGroup
