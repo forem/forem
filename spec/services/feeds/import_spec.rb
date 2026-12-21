@@ -87,6 +87,23 @@ RSpec.describe Feeds::Import, type: :service do
     end
   end
 
+  describe "feeds declaring a DTD" do
+    it "records a failure without parsing or importing the feed", :aggregate_failures do
+      source = create_feed_source(nonmedium_link)
+      xxe_xml = build_rss_xml([{ title: "XXE", url: "https://blog.example.com/xxe/", content: "&xxeprobe;" }])
+        .sub("<rss", "<!DOCTYPE rss [<!ENTITY xxeprobe SYSTEM 'file:///etc/hostname'>]><rss")
+      stub_request(:get, nonmedium_link).to_return(status: 200, body: xxe_xml,
+                                                   headers: { "Content-Type" => "application/rss+xml" })
+      allow(Feedjira).to receive(:parse).and_call_original
+
+      described_class.call(users_scope: User.where(id: source.user_id))
+
+      expect(Feedjira).not_to have_received(:parse)
+      expect(Article.where(user_id: source.user_id)).not_to exist
+      expect(Feeds::ImportLog.where(feed_source: source, status: :failed)).to exist
+    end
+  end
+
   describe ".call" do
     it "filters to users with recent article or presence activity" do
       recent_article_user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)

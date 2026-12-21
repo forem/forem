@@ -59,6 +59,7 @@ class Event < ApplicationRecord
   after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
   after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
   after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
+  after_commit -> { self.class.bust_published_time_spans_cache }, on: %i[create update destroy]
   after_commit :purge_event_edge_cache, on: %i[update destroy]
 
   scope :published, -> { where(published: true) }
@@ -84,6 +85,7 @@ class Event < ApplicationRecord
   ACTIVE_BROADCAST_EVENTS_CACHE_KEY = "active_broadcast_events".freeze
   ACTIVE_BROADCAST_EVENTS_MEMORY_TTL = 15.seconds
   ACTIVE_BROADCAST_EVENTS_REDIS_TTL = 30.seconds
+  PUBLISHED_TIME_SPANS_GENERATION_KEY = "published_event_time_spans/generation".freeze
 
   # Challenges a post enters: published challenges running at `at` whose every
   # tag the post carries. Recurring series (weekend challenges) reuse the same
@@ -119,6 +121,20 @@ class Event < ApplicationRecord
     MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
   end
 
+  def self.published_time_spans
+    return fetch_published_time_spans.unpack("q<*") if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    key = "published_event_time_spans/#{published_time_spans_generation}"
+    Rails.cache.fetch(key, expires_in: 60.seconds) { uncached { fetch_published_time_spans } }.unpack("q<*")
+  end
+
+  def self.bust_published_time_spans_cache
+    return if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    3.times { return if Rails.cache.write(PUBLISHED_TIME_SPANS_GENERATION_KEY, SecureRandom.hex(8)) }
+    Rails.cache.delete(PUBLISHED_TIME_SPANS_GENERATION_KEY)
+  end
+
   def self.youtube_live_chat_url?(url)
     url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
   end
@@ -131,6 +147,28 @@ class Event < ApplicationRecord
       .to_a
   end
   private_class_method :fetch_active_broadcast_events
+
+  # Pack [type_id, start_usec, end_usec] triples into one binary string to reduce cache serialization overhead.
+  def self.fetch_published_time_spans
+    ints = []
+    published.pluck(:type_of, :start_time, :end_time).each do |type_of, s, e|
+      next unless s && e
+
+      ints.push(type_ofs.fetch(type_of, -1), (s.tv_sec * 1_000_000) + s.tv_usec, (e.tv_sec * 1_000_000) + e.tv_usec)
+    end
+    ints.pack("q<*")
+  end
+
+  def self.published_time_spans_generation
+    gen = Rails.cache.read(PUBLISHED_TIME_SPANS_GENERATION_KEY)
+    return gen if gen
+
+    gen = SecureRandom.hex(8)
+    return gen if Rails.cache.write(PUBLISHED_TIME_SPANS_GENERATION_KEY, gen, unless_exist: true)
+
+    Rails.cache.read(PUBLISHED_TIME_SPANS_GENERATION_KEY) || gen
+  end
+  private_class_method :fetch_published_time_spans, :published_time_spans_generation
 
   mount_uploader :cover_image, EventCoverImageUploader
   mount_uploader :banner_image, EventBannerImageUploader

@@ -41,5 +41,19 @@ RSpec.describe "Api::V0::Analytics" do
 
   describe "GET /api/analytics/dashboard" do
     include_examples "GET /api/analytics/:endpoint authorization examples", "dashboard", "&start=2019-03-29"
+
+    it "keeps authenticated responses out of the shared edge cache", :aggregate_failures do
+      api_secret = create(:api_secret, user: create(:user, :without_profile, profile_image: nil))
+      url = "/api/analytics/dashboard?start=2019-03-29&end=2019-04-01"
+
+      get url, headers: { "api-key" => api_secret.secret }
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+      get url
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    end
   end
 end

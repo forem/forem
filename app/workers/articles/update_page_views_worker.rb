@@ -32,10 +32,10 @@ module Articles
         return if create_params[:user_id] && article.user_id == create_params[:user_id]
       end
 
-      return unless create_page_view(create_params)
-      return unless article
+      page_view = record_page_view(create_params, article)
+      return unless page_view && article
 
-      update_article_views(article, create_params[:referrer])
+      schedule_organic_page_views_update(article, create_params[:referrer])
     end
 
     private
@@ -54,34 +54,37 @@ module Articles
     end
 
     def find_published_article(article_id)
-      article = Article.select(:id, :published, :published_at, :user_id, :page_views_count)
+      article = Article.select(:id, :published, :published_at, :user_id)
         .find_by(id: article_id)
       article if article&.published?
     end
 
-    def create_page_view(create_params)
-      PageView.create!(create_params)
-      true
+    def record_page_view(create_params, article)
+      PageView.transaction(requires_new: true) do
+        page_view = PageView.create!(create_params)
+        increment_article_views(article, page_view) if article
+        page_view
+      end
     rescue ActiveRecord::RecordNotUnique
       # This is the most likely error. It happens when this job runs twice
       # due to a race condition. It's safe to ignore it, because the page
       # view has already been created. We can simply stop the worker.
-      false
+      nil
     rescue ActiveRecord::RecordInvalid => e
       # This indicates a data problem. We should log it to understand why
       # the params are bad, and then stop the worker.
       Rails.logger.error(
         "Articles::UpdatePageViewsWorker validation failed: #{e.message} for params: #{create_params}",
       )
-      false
+      nil
     end
 
-    def update_article_views(article, referrer)
-      updated_count = article.page_views.sum(:counts_for_number_of_views)
-      if updated_count > article.page_views_count
-        article.update_column(:page_views_count, updated_count)
-      end
+    def increment_article_views(article, page_view)
+      view_increment = page_view.counts_for_number_of_views.to_i
+      Article.update_counters(article.id, page_views_count: view_increment) if view_increment.positive?
+    end
 
+    def schedule_organic_page_views_update(article, referrer)
       return unless referrer == GOOGLE_REFERRER
 
       Articles::UpdateOrganicPageViewsWorker.perform_at(

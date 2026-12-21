@@ -106,6 +106,36 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
             )
           end
 
+          it "orders top/week stories by score descending with id tiebreaker matching infinite scroll",
+             :aggregate_failures do
+            top_score = create(:article, user: user, tags: tag.name, score: 50)
+            top_score.update_columns(score: 50, public_reactions_count: 2)
+            tied_older = create(:article, user: user, tags: tag.name, score: 30)
+            tied_older.update_columns(score: 30, public_reactions_count: 100)
+            tied_newer = create(:article, user: user, tags: tag.name, score: 30)
+            tied_newer.update_columns(score: 30, public_reactions_count: 5)
+            lower_score = create(:article, user: user, tags: tag.name, score: 10)
+            lower_score.update_columns(score: 10, public_reactions_count: 200)
+
+            expected_ids = [top_score.id, tied_newer.id, tied_older.id, lower_score.id]
+
+            get "/t/#{tag.name}/top/week"
+            expect(response).to have_http_status(:ok)
+            expect(controller.instance_variable_get(:@stories).map(&:id)).to eq(expected_ids)
+
+            get search_feed_content_path, params: {
+              class_name: "Article",
+              tag_names: [tag.name],
+              sort_by: "score",
+              sort_direction: "desc",
+              published_at: { gte: 1.week.ago.iso8601 },
+              page: 0,
+              per_page: 15
+            }
+            expect(response).to have_http_status(:ok)
+            expect(response.parsed_body["result"].pluck("id")).to eq(expected_ids)
+          end
+
           it "tags alias redirects with the aliased tag surrogate key", :aggregate_failures do
             aliased_tag = create(:tag, name: "jsalias", alias_for: tag.name)
 
@@ -197,6 +227,67 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           expect(queries.grep(/SELECT 1 AS one FROM "articles"/)).to be_empty
           expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
           expect(queries.grep(/FROM "context_notes"/).first).to include('ORDER BY "context_notes"."id" ASC')
+        end
+
+        it "checks unsupported tag existence via taggings while honoring offset and approval", :aggregate_failures do
+          create(:article, :past, user: user, published: true, approved: true, tags: unsupported_tag,
+                                  past_published_at: 5.years.ago)
+          queries = []
+          callback = ->(*, payload) { queries << payload[:sql] }
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+            get "/t/#{unsupported_tag.name}"
+          end
+
+          expect(response).to have_http_status(:ok)
+          exists_queries = queries.grep(/SELECT 1 AS one FROM "articles"/)
+          expect(exists_queries.size).to eq(1)
+          expect(exists_queries.first).to include('INNER JOIN "taggings"', '"taggings"."context" =')
+          expect(exists_queries.first).not_to include("tags_array @>", "cached_tag_list")
+
+          expect { get "/t/#{unsupported_tag.name}/page/2" }.to raise_error(ActiveRecord::RecordNotFound)
+
+          approval_tag = create(:tag, supported: false, requires_approval: true)
+          create(:article, :past, user: user, published: true, approved: false, tags: approval_tag,
+                                  past_published_at: 5.years.ago)
+          expect { get "/t/#{approval_tag.name}" }.to raise_error(ActiveRecord::RecordNotFound)
+
+          create(:article, :past, user: user, published: true, approved: true, tags: approval_tag,
+                                  past_published_at: 5.years.ago)
+          get "/t/#{approval_tag.name}"
+          expect(response).to have_http_status(:ok)
+        end
+
+        it "aligns unsupported tag existence with tags_array when OPTIMIZED_TAGGABLE_QUERY is enabled",
+           :aggregate_failures do
+          allow(ENV).to receive(:[]).and_call_original
+          allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
+
+          legacy_article = create(:article, :past, user: user, published: true, approved: true,
+                                                   tags: unsupported_tag, past_published_at: 5.years.ago)
+          legacy_article.update_columns(tags_array: [])
+
+          expect { get "/t/#{unsupported_tag.name}" }.to raise_error(ActiveRecord::RecordNotFound)
+
+          legacy_article.update_columns(tags_array: [unsupported_tag.name])
+          queries = []
+          callback = ->(*, payload) { queries << payload[:sql] }
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+            get "/t/#{unsupported_tag.name}"
+          end
+
+          expect(response).to have_http_status(:ok)
+          exists_queries = queries.grep(/SELECT 1 AS one FROM "articles"/)
+          expect(exists_queries.size).to eq(1)
+          expect(exists_queries.first).to include(
+            'INNER JOIN "taggings"', '"taggings"."context" =', "array_position(articles.tags_array,"
+          )
+          expect(exists_queries.first).not_to include("tags_array @>", "cached_tag_list")
+
+          stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 1)
+          unbackfilled_article = create(:article, :past, user: user, published: true, approved: true,
+                                                         tags: unsupported_tag, past_published_at: 5.years.ago)
+          unbackfilled_article.update_columns(tags_array: [])
+          expect { get "/t/#{unsupported_tag.name}/page/2" }.to raise_error(ActiveRecord::RecordNotFound)
         end
 
         it "renders normal page if no articles but tag is supported" do
