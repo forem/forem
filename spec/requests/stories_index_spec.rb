@@ -1107,27 +1107,42 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username (user profile)" do
-    it "skips users_roles and users_settings queries on warm header cache while enforcing spam and suspension checks",
+    it "projects user roles without role_names cache reads and skips users_settings on warm header cache",
        :aggregate_failures do
+      FeatureFlag.enable(:subscriber_icon)
+      user.add_role(:base_subscriber)
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
+      allow(memory_cache).to receive(:fetch).and_call_original
       original_cache_store = ActionController::Base.cache_store
       original_perform_caching = ActionController::Base.perform_caching
       ActionController::Base.cache_store = ActiveSupport::Cache::MemoryStore.new
       ActionController::Base.perform_caching = true
 
-      get "/#{user.username}"
+      cold_role_queries = []
+      cold_cb = ->(*, payload) { cold_role_queries << payload[:sql] if payload[:sql].include?('"users_roles"') }
+      ActiveSupport::Notifications.subscribed(cold_cb, "sql.active_record") { get "/#{user.username}" }
       expect(response).to have_http_status(:ok)
+      expect(cold_role_queries).to be_empty
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).to include('class="subscription-icon"')
 
       extra_queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
 
         sql = payload[:sql]
-        extra_queries << sql if sql.include?('FROM "users_roles"') || sql.include?('FROM "users_settings"')
+        extra_queries << sql if sql.include?('"users_roles"') || sql.include?('FROM "users_settings"')
       end
 
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/#{user.username}" }
       expect(response).to have_http_status(:ok)
       expect(extra_queries).to be_empty
+      expect(response.body).not_to include('name="robots" content="noindex"')
+
+      user.add_role(:suspended, create(:tag))
+      get "/#{user.username}"
+      expect(response).to have_http_status(:ok)
       expect(response.body).not_to include('name="robots" content="noindex"')
 
       user.add_role(:suspended)
@@ -1141,6 +1156,7 @@ RSpec.describe "StoriesIndex" do
       user.add_role(:spam)
       expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
     ensure
+      FeatureFlag.disable(:subscriber_icon)
       ActionController::Base.perform_caching = original_perform_caching
       ActionController::Base.cache_store = original_cache_store
     end
