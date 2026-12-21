@@ -74,6 +74,28 @@ RSpec.describe CrayonsHelper do
 
       expect(File).not_to have_received(:read)
     end
+
+    it "renders icons with an embedded title on the native path identically to inline_svg_tag" do
+      allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("fixed")
+      opts = { aria_hidden: true, width: 24, height: 24, id: "mlh-btn" }
+      expected = helper.inline_svg_tag("mlh-icon.svg", aria: true, class: "crayons-icon crayons-icon--default", **opts)
+      allow(helper).to receive(:inline_svg_tag).and_call_original
+
+      expect(helper.crayons_icon_tag("mlh-icon", class: "crayons-icon--default", **opts)).to eq(expected)
+      expect(helper).not_to have_received(:inline_svg_tag)
+
+      override = helper.inline_svg_tag("mlh-icon.svg", aria: true, class: "crayons-icon", width: 24, height: 24,
+                                                       title: "MLH")
+      expect(helper.crayons_icon_tag("mlh-icon", title: "MLH")).to eq(override)
+    end
+
+    it "preserves sequential title IDs when an embedded-title icon falls back" do
+      allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("seq-1", "seq-2", "seq-3")
+      base = { aria: true, class: "crayons-icon", height: 24 }
+      expected = [24.5, 24].map { |width| helper.inline_svg_tag("mlh-icon.svg", width: width, **base) }
+      allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("seq-1", "seq-2", "seq-3")
+      expect([helper.crayons_icon_tag("mlh-icon", width: 24.5), helper.crayons_icon_tag("mlh-icon")]).to eq(expected)
+    end
   end
 
   describe "checked gem icons" do

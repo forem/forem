@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
-import { render, fireEvent } from '@testing-library/preact';
+import { render, fireEvent, createEvent } from '@testing-library/preact';
 import { CommentCuePopup } from '../CommentCuePopup';
 
 function renderPopup(overrides = {}) {
@@ -19,7 +19,7 @@ function renderPopup(overrides = {}) {
 
 function finishLeaveAnimation(container) {
   const popup = container.querySelector('.comment-cue-popup--leaving');
-  if (popup) fireEvent.animationEnd(popup);
+  if (popup) fireEvent(popup, createEvent.animationEnd(popup));
 }
 
 describe('CommentCuePopup', () => {

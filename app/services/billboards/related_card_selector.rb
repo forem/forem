@@ -57,8 +57,15 @@ module Billboards
       @event_ids ||= matching_event_ids
     end
 
+    def related_billboards_active?
+      return @related_billboards_active if defined?(@related_billboards_active)
+
+      @related_billboards_active = Billboard.active_placement_areas.include?(Billboard::RELATED_PLACEMENT)
+    end
+
     # A billboard for an organization the article references or a matching Event.
     def direct_billboard
+      return unless related_billboards_active?
       return if referenced_organization_ids.empty? && event_ids.empty?
 
       base = billboard_scope
@@ -69,7 +76,8 @@ module Billboards
     # A billboard for an organization matched only by a tag, which ranks below everything the
     # article references or matches through an Event.
     def tagged_billboard
-      return if tags.empty?
+      return unless related_billboards_active?
+      return if matching_organization_tags.empty?
 
       pick_billboard(billboard_scope.where(event_id: nil, organization_id: tagged_organization_scope.select(:id)))
     end
@@ -93,6 +101,8 @@ module Billboards
     end
 
     def cards_for(ids)
+      return [] if ids.empty?
+
       Organization.where(id: ids, related_cards_hidden: false).map do |organization|
         Organizations::RelatedCard.new(organization)
       end
@@ -110,7 +120,7 @@ module Billboards
 
     # Organizations matched only by a tag can be many, so only the chosen one is loaded.
     def tagged_card
-      return if tags.empty?
+      return if matching_organization_tags.empty?
 
       featured, standard = Organizations::RelatedCard.partition(tagged_organization_scope)
       if @article.permit_adjacent_sponsors?
@@ -130,16 +140,24 @@ module Billboards
     end
 
     def tagged_organization_scope
+      return tagged_organizations if referenced_organization_ids.empty?
+
       tagged_organizations.where.not(id: referenced_organization_ids)
     end
 
     def tagged_organizations
-      return Organization.none if tags.empty?
+      return Organization.none if matching_organization_tags.empty?
 
-      @organization_tags ||= Organization.preferred_tag_names(tags)
       scope = Organization.where(related_cards_hidden: false)
-        .where("related_tag_names && ARRAY[?]::varchar[]", @organization_tags)
+        .where("related_tag_names && ARRAY[?]::varchar[]", matching_organization_tags)
       @article.organization_id ? scope.where.not(id: @article.organization_id) : scope
+    end
+
+    def matching_organization_tags
+      @matching_organization_tags ||= begin
+        active_tags = tags.empty? ? [] : Organization.active_related_tag_names
+        active_tags.empty? ? [] : Organization.preferred_tag_names(tags).select { |tag| active_tags.include?(tag) }
+      end
     end
 
     def tags

@@ -594,6 +594,8 @@ Rails.application.routes.draw do
     get "/menu", to: "menus#show"
     get "/dashboard", to: "dashboards#show"
     get "/dashboard/sidebar", to: "dashboards#sidebar"
+    get "/dashboard/series", to: "dashboard_series#index"
+    delete "/dashboard/series/:id", to: "dashboard_series#destroy", as: :dashboard_series_collection
     get "/dashboard/analytics", to: "dashboards#analytics"
     get "dashboard/analytics/org/:org_id", to: "dashboards#analytics", as: :dashboard_analytics_org
     get "dashboard/following", to: "dashboards#following_tags"

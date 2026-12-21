@@ -92,6 +92,7 @@ class User < ApplicationRecord
   has_many :articles, dependent: :destroy
   has_many :event_signups, dependent: :destroy
   has_many :signed_up_events, through: :event_signups, source: :event
+  has_many :event_speakers
   has_many :ai_audits, foreign_key: :affected_user_id, inverse_of: :affected_user, dependent: :nullify
   has_many :audit_logs, dependent: :nullify
   has_many :authored_notes, inverse_of: :author, class_name: "Note", foreign_key: :author_id, dependent: :delete_all
@@ -332,6 +333,7 @@ class User < ApplicationRecord
   after_update :create_password_change_note, if: :saved_change_to_encrypted_password?
   before_destroy :remove_from_mailchimp_newsletters, prepend: true
   before_destroy :destroy_follows, prepend: true
+  before_destroy :reset_event_speakers
 
   after_create_commit :send_welcome_notification
   after_create_commit :create_onboarding_checklist
@@ -1000,11 +1002,11 @@ class User < ApplicationRecord
   end
 
   def can_manage_embed_pages?
-    registered? && !actively_spam_or_suspended? && embed_pages_enabled?
+    registered? && !actively_spam_or_suspended? && !limited? && embed_pages_enabled?
   end
 
   def can_serve_embed_pages?
-    registered? && !spam_or_suspended? && embed_pages_enabled?
+    registered? && !spam_or_suspended? && !limited? && embed_pages_enabled?
   end
 
   def reactions_to
@@ -1543,6 +1545,9 @@ class User < ApplicationRecord
     Rails.cache.delete("user-#{id}/moderator_for_tags")
     Rails.cache.delete("user-#{id}/moderator_for_subforems")
     Rails.cache.delete(Rack::Attack::ADMIN_API_CACHE_KEY) if role.name.in?(Rack::Attack::ADMIN_ROLES)
+    if role.name.in?([SubPermissions::ROLE_NAME, "suspended", "spam"])
+      Rack::Attack.clear_single_resource_admin_api_cache!
+    end
     refresh_auto_audience_segments
     trusted?
 
@@ -1553,13 +1558,27 @@ class User < ApplicationRecord
       Users::BustCacheWorker.perform_async(target_user_id)
     end
 
+    if role.name.in?(%w[spam suspended limited])
+      ActiveRecord.after_all_transactions_commit do
+        Page.embed_html.where(user_id: target_user_id).pluck(:slug).each do |page_slug|
+          Pages::BustCacheWorker.perform_async(page_slug, nil, target_user_id)
+        end
+      end
+    end
+
     # Check for spam patterns when user gets spam or suspended role
     return unless role.name.in?(%w[spam suspended])
 
     ActiveRecord.after_all_transactions_commit do
-      Page.embed_html.where(user_id: target_user_id).pluck(:slug).each do |page_slug|
-        Pages::BustCacheWorker.perform_async(page_slug, nil, target_user_id)
-      end
+      Organization.joins(:active_memberships)
+        .where(organization_memberships: { user_id: target_user_id })
+        .distinct
+        .find_each do |org|
+          Organizations::BustCacheWorker.perform_async(org.id, org.slug)
+          org.pages.embed_html.pluck(:slug).each do |page_slug|
+            Pages::BustCacheWorker.perform_async(page_slug, org.id)
+          end
+        end
     end
 
     # The domain scan can hit the statement timeout, so keep it out of this
@@ -1591,6 +1610,16 @@ class User < ApplicationRecord
 
   def revoke_auth_tokens_on_password_change
     Authentication::AuthToken.revoke_for_user!(id)
+  end
+
+  def reset_event_speakers
+    self.class.where(id: id).lock.pick(:id)
+    event_speakers.update_all(
+      user_id: nil,
+      status: EventSpeaker.statuses[:unclaimed],
+      match_confidence: nil,
+      updated_at: Time.current,
+    )
   end
 
   def invalidate_admin_stats_day_on_registration

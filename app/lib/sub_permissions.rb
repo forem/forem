@@ -128,6 +128,7 @@ module SubPermissions
                                                          resource: resource_type)])
     end
 
+    Rack::Attack.clear_single_resource_admin_api_cache!
     Result.new(success?: true, errors: [])
   end
 end

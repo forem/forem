@@ -31,13 +31,25 @@ RSpec.describe "/admin/content_manager/organizations org features" do
       expect(flash[:notice]).to include("enabled")
     end
 
-    it "disables org_readme for an organization" do
+    it "disables org_readme for an organization and busts org and embed caches", :aggregate_failures do
       FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
+      embed_page = create(
+        :page,
+        organization: organization,
+        slug: "#{organization.slug}/embed/widget",
+        template: Page::EMBED_HTML_TEMPLATE,
+        body_markdown: nil,
+        body_html: "<p>Widget</p>",
+      )
+      allow(Organizations::BustCacheWorker).to receive(:perform_async)
+      allow(Pages::BustCacheWorker).to receive(:perform_async)
 
       patch update_org_feature_admin_organization_path(organization),
             params: { feature: "org_readme", enabled: "false" }
 
       expect(FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[organization])).to be(false)
+      expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, organization.id)
       expect(response).to redirect_to(admin_organization_path(organization))
       expect(flash[:notice]).to include("disabled")
     end

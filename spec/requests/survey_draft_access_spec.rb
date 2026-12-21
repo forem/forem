@@ -1,14 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
+# Api::V0::SurveysController and Api::V1::SurveysController share Api::SurveysController and SurveyPolicy.
 RSpec.describe "Restricted survey draft access" do
-  let(:editor) { create(:user) }
-
-  before do
-    FeatureFlag.enable(:survey_drafts)
-    editor.add_role(:single_resource_admin, Survey)
-    SubPermissions.update_grant(user: editor, resource_type: "Survey",
+  let_it_be(:editor, refind: true) do
+    u = create(:user, :without_profile, :single_resource_admin, resource: Survey, profile_image: nil)
+    SubPermissions.update_grant(user: u, resource_type: "Survey",
                                 sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
+    u
   end
+  let_it_be(:editor_key) { create(:api_secret, user: editor) }
+  let_it_be(:staff) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:staff_key) { create(:api_secret, user: staff) }
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+
+  before { FeatureFlag.enable(:survey_drafts) }
 
   context "when signed in to survey admin" do
     before { sign_in editor }
@@ -54,12 +60,9 @@ RSpec.describe "Restricted survey draft access" do
     end
   end
 
-  %w[v0 v1].each do |version|
-    context "when using the #{version} API" do
-      let(:key) { create(:api_secret, user: editor) }
-      let(:headers) do
-        { "api-key" => key.secret, "Accept" => "application/vnd.forem.api-v#{version.last}+json" }
-      end
+  describe "API access" do
+    context "when using the v1 API" do
+      let(:headers) { { "api-key" => editor_key.secret, "Accept" => "application/vnd.forem.api-v1+json" } }
 
       before { Audit::Subscribe.listen(:admin_api) }
       after { Audit::Subscribe.forget(:admin_api) }
@@ -121,8 +124,7 @@ RSpec.describe "Restricted survey draft access" do
         get api_survey_path(other), headers: headers
         expect(response).to have_http_status(:not_found)
 
-        staff = create(:user, :admin)
-        staff_headers = headers.merge("api-key" => create(:api_secret, user: staff).secret)
+        staff_headers = headers.merge("api-key" => staff_key.secret)
         path = api_survey_path(draft)
         patch path, params: { survey: { active: true } }, headers: staff_headers
         expect(response).to have_http_status(:ok)
@@ -144,6 +146,46 @@ RSpec.describe "Restricted survey draft access" do
         expect(response.parsed_body).to be_empty
         post api_surveys_path, params: { survey: { title: "No longer authorized" } }, headers: headers
         expect(response).to have_http_status(:forbidden)
+      end
+    end
+
+    context "when using the v0 API" do
+      let(:headers) { { "api-key" => editor_key.secret, "Accept" => "application/vnd.forem.api-v0+json" } }
+
+      it "enforces restricted draft scoping, write guards, audit logging, and suspension parity",
+         :aggregate_failures do
+        Audit::Subscribe.listen(:admin_api)
+        other = create(:survey, draft: true)
+        post api_surveys_path, params: { survey: { title: "V0 Draft" } }, headers: headers
+        expect(response).to have_http_status(:created)
+        draft = Survey.find(response.parsed_body.fetch("id"))
+        path = api_survey_path(draft.slug)
+        expect(draft).to have_attributes(draft_author: editor, draft: true, active: false)
+        patch path, params: { survey: { title: "V0 Draft Updated" } }, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(AuditLog.where(user_id: editor.id).pluck(:slug))
+          .to contain_exactly("api_survey_create", "api_survey_update")
+
+        get api_surveys_path, headers: headers
+        expect(response.parsed_body.pluck("id")).to eq([draft.id])
+        get api_survey_path(other), headers: headers
+        expect(response).to have_http_status(:not_found)
+
+        [
+          [:post, api_surveys_path, { survey: { title: "Launch", draft: false } }],
+          [:patch, path, { survey: { active: true } }], [:delete, path, {}],
+          [:get, poll_votes_api_survey_path(draft), {}], [:get, poll_text_responses_api_survey_path(draft), {}]
+        ].each do |verb, req_path, params|
+          public_send(verb, req_path, params: params, headers: headers)
+          expect(response).to have_http_status(:forbidden)
+        end
+        expect(response.headers.fetch("Cache-Control")).to include("no-store")
+
+        editor.add_role(:suspended)
+        get api_surveys_path, headers: headers
+        expect(response).to have_http_status(:unauthorized)
+      ensure
+        Audit::Subscribe.forget(:admin_api)
       end
     end
   end
@@ -191,8 +233,7 @@ RSpec.describe "Restricted survey draft access" do
 
   it "rejects a restricted update if staff launches the draft before the row lock is acquired" do
     draft = create(:survey, draft: true, draft_author: editor, title: "Original draft")
-    key = create(:api_secret, user: editor)
-    headers = { "api-key" => key.secret, "Accept" => "application/vnd.forem.api-v1+json" }
+    headers = { "api-key" => editor_key.secret, "Accept" => "application/vnd.forem.api-v1+json" }
 
     launched_before_lock = false
     callback = lambda do |*, payload|
@@ -211,8 +252,7 @@ RSpec.describe "Restricted survey draft access" do
   end
 
   it "can be granted and restricted through Admin::PermissionsController", :aggregate_failures do
-    super_admin = create(:user, :super_admin)
-    target = create(:user)
+    target = create(:user, :without_profile, profile_image: nil)
     sign_in super_admin
 
     post grant_admin_permissions_path, params: {
@@ -228,8 +268,9 @@ RSpec.describe "Restricted survey draft access" do
   end
 
   it "nullifies draft_author_id when the draft author user is destroyed" do
-    draft = create(:survey, draft: true, draft_author: editor)
-    editor.destroy!
+    draft_author = create(:user, :without_profile, profile_image: nil)
+    draft = create(:survey, draft: true, draft_author: draft_author)
+    draft_author.destroy!
 
     expect(draft.reload.draft_author_id).to be_nil
   end

@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { EditorBody } from '../article-form/components/EditorBody';
 import { Tabs } from '../article-form/components/Tabs';
+import { initializePageEmbedSandboxLoader } from '@utilities/pageEmbedSandboxLoader';
 
 const TEXTAREA_ID = 'org_page_markdown';
 const PLACEHOLDER = `Use Markdown and Liquid tags to customize your org page.\n\nExample:\n{% org_team your-org-slug %}\n{% org_team your-org-slug limit=5 %}\n{% org_posts your-org-slug %}\n{% org_posts your-org-slug limit=5 sort=reactions min_reactions=10 since=30d %}`;
@@ -21,7 +22,15 @@ export const OrgPageEditor = ({
   const bodyRef = useRef(defaultValue);
   const containerRef = useRef(null);
   const headerRef = useRef(null);
+  const previewContainerRef = useRef(null);
   const [fixedStyle, setFixedStyle] = useState(null);
+
+  useEffect(() => {
+    if (!previewShowing || previewLoading || previewError || !previewHTML) return;
+    if (previewContainerRef.current) {
+      initializePageEmbedSandboxLoader(previewContainerRef.current);
+    }
+  }, [previewShowing, previewLoading, previewError, previewHTML]);
 
   useEffect(() => {
     const update = () => {
@@ -130,6 +139,7 @@ export const OrgPageEditor = ({
                 Preview may differ slightly from the published page.
               </p>
               <div
+                ref={previewContainerRef}
                 className="crayons-article__body text-styles p-4"
                 dangerouslySetInnerHTML={{ __html: previewHTML }}
               />

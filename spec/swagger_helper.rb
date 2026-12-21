@@ -1091,6 +1091,34 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               parent_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
               sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
               schedule: { "$ref": "#/components/schemas/EventScheduleSummary" },
+              speakers: {
+                type: :array,
+                description: "Ordered event speakers; included on single-event responses.",
+                items: {
+                  type: :object,
+                  properties: {
+                    id: { type: :integer, format: :int64 },
+                    display_name: { type: :string },
+                    role: { type: :string, nullable: true },
+                    position: { type: :integer },
+                    status: { type: :string, enum: %w[unclaimed suggested claimed] },
+                    user_id: { type: :integer, format: :int64, nullable: true },
+                    match_confidence: { type: :number, nullable: true },
+                    source_speaker_key: { type: :string, nullable: true },
+                    user: {
+                      type: :object,
+                      nullable: true,
+                      properties: {
+                        id: { type: :integer, format: :int64 },
+                        name: { type: :string },
+                        username: { type: :string },
+                        profile_image_90: { type: :string, nullable: true }
+                      }
+                    }
+                  },
+                  required: %w[id display_name position status]
+                }
+              },
               pages_count: { type: :integer },
               billboards_count: { type: :integer },
               tagged_articles_count: { type: :integer },
@@ -1159,6 +1187,23 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                         featured: { type: :boolean }
                       },
                       required: %w[child_event_id]
+                    }
+                  },
+                  speakers: {
+                    type: :array,
+                    description: "Optional ordered speaker records synced atomically (max 25). Omit to leave existing speakers unchanged; pass [] to clear.",
+                    items: {
+                      type: :object,
+                      properties: {
+                        display_name: { type: :string },
+                        user_id: { type: :integer, format: :int64, nullable: true },
+                        role: { type: :string, nullable: true },
+                        position: { type: :integer },
+                        status: { type: :string, enum: %w[unclaimed suggested claimed] },
+                        match_confidence: { type: :number, nullable: true },
+                        source_speaker_key: { type: :string, nullable: true }
+                      },
+                      required: %w[display_name]
                     }
                   },
                   data: { type: :object, nullable: true }

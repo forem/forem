@@ -28,6 +28,22 @@ RSpec.describe Organizations::Delete, type: :service do
     expect(Organization.find_by(id: org_id)).to be_nil
   end
 
+  it "destroys embed_html pages owned by the organization instead of leaving orphaned rows" do
+    embed_page = create(
+      :page,
+      organization: org,
+      slug: "#{org.slug}/embed/widget",
+      template: Page::EMBED_HTML_TEMPLATE,
+      body_markdown: nil,
+      body_html: "<p>Widget</p>",
+    )
+
+    described_class.call(org)
+
+    expect(Organization.find_by(id: org_id)).to be_nil
+    expect(Page.exists?(embed_page.id)).to be(false)
+  end
+
   context "with events" do
     let!(:event) { create(:event, organization: org) }
 

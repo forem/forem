@@ -6,7 +6,114 @@ import { locale } from '@utilities/locale';
 import { loadApexCharts } from '@utilities/apexChartsLoader';
 
 const activeCharts = new Map();
+const activeChartTables = new Set();
 let controls;
+
+function formatChartValue(chartId, seriesIndex, value) {
+  if (value == null) return '';
+  const seconds = chartId === 'readers-chart' && seriesIndex === 1;
+  return seconds ? `${Math.round(value)}s` : dashboardNumber(value);
+}
+
+function chartAriaLabel(title, labels) {
+  if (labels.length === 1) {
+    return locale('core.dashboard_analytics_chart_aria_label_single', {
+      title,
+      date: labels[0],
+    });
+  }
+  return locale('core.dashboard_analytics_chart_aria_label', {
+    title,
+    start: labels[0],
+    end: labels[labels.length - 1],
+  });
+}
+
+function applyChartSvgA11y(container, { label, describedBy } = {}) {
+  const svg = container.querySelector('svg.apexcharts-svg');
+  if (!svg) return;
+  if (label) svg.setAttribute('aria-label', label);
+  if (describedBy) svg.setAttribute('aria-describedby', describedBy);
+}
+
+function buildChartDataTable({ id, title, labels, series }) {
+  const details = document.createElement('details');
+  details.className = 'analytics-chart-table';
+  details.dataset.chartTableFor = id;
+
+  const summary = document.createElement('summary');
+  summary.id = `${id}-table-summary`;
+  summary.className = 'analytics-chart-table__summary';
+  summary.append(
+    document.createTextNode(locale('core.dashboard_analytics_view_as_table')),
+  );
+  if (title) {
+    const context = document.createElement('span');
+    context.className = 'screen-reader-only';
+    context.textContent = ` (${title})`;
+    summary.append(context);
+  }
+  details.append(summary);
+
+  const captionId = `${id}-table-caption`;
+  const scroll = document.createElement('div');
+  scroll.className = 'analytics-chart-table__scroll';
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-labelledby', captionId);
+
+  const table = document.createElement('table');
+  table.id = `${id}-table`;
+  table.className =
+    'crayons-table crayons-table--compact w-100 analytics-chart-table__table';
+
+  const caption = document.createElement('caption');
+  caption.id = captionId;
+  caption.className = 'screen-reader-only';
+  caption.textContent = title || id;
+  table.append(caption);
+
+  const thead = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  const dateHeading = document.createElement('th');
+  dateHeading.scope = 'col';
+  dateHeading.className = 'align-left';
+  dateHeading.textContent = locale('core.dashboard_analytics_date');
+  headerRow.append(dateHeading);
+
+  series.forEach(({ name }) => {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.className = 'align-right';
+    th.textContent = name;
+    headerRow.append(th);
+  });
+  thead.append(headerRow);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  labels.forEach((label, rowIndex) => {
+    const row = document.createElement('tr');
+    const dateCell = document.createElement('th');
+    dateCell.scope = 'row';
+    dateCell.className = 'align-left';
+    dateCell.textContent = label;
+    row.append(dateCell);
+
+    series.forEach((entry, seriesIndex) => {
+      const td = document.createElement('td');
+      td.className = 'align-right';
+      td.textContent = formatChartValue(id, seriesIndex, entry.data[rowIndex]);
+      row.append(td);
+    });
+    tbody.append(row);
+  });
+  table.append(tbody);
+  scroll.append(table);
+  details.append(scroll);
+
+  return { details, summary };
+}
 
 function isDarkMode() {
   return document.body.classList.contains('dark-theme');
@@ -85,9 +192,35 @@ function writeCards(data, timeRangeLabel, totals) {
   }
 }
 
-async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoints = true, labels, series, colors, strokeDashArray, fillOptions, dataLabels, yaxis, isInfinity = false }) {
+async function renderChart(
+  ApexCharts,
+  signal,
+  {
+    id,
+    title,
+    chartType = 'line',
+    showPoints = true,
+    labels,
+    series,
+    colors,
+    strokeDashArray,
+    fillOptions,
+    dataLabels,
+    yaxis,
+    isInfinity = false,
+  },
+) {
+  const el = document.getElementById(id);
+  if (!el) return;
+
   const brushId = `brush-${id}`;
   const mainChartId = `main-${id}`;
+  const mainAriaLabel = title ? chartAriaLabel(title, labels) : null;
+  let summaryId = null;
+  const applyMainA11y = () => {
+    if (signal.aborted || !el.isConnected) return;
+    applyChartSvgA11y(el, { label: mainAriaLabel, describedBy: summaryId });
+  };
 
   // Convert labels to timestamps for infinity mode (enables datetime x-axis + brush)
   const timestamps = isInfinity ? labels.map((l) => new Date(l).getTime()) : null;
@@ -129,12 +262,18 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
       ...(isInfinity ? { id: mainChartId } : {}),
       type: chartType,
       height: 320,
+      redrawOnParentResize: false,
+      ...(mainAriaLabel ? { accessibility: { description: mainAriaLabel } } : {}),
       toolbar: { show: isInfinity, autoSelected: 'zoom' },
       zoom: { enabled: isInfinity },
       animations: {
         enabled: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         easing: 'easeinout',
         speed: 400,
+      },
+      events: {
+        mounted: applyMainA11y,
+        updated: applyMainA11y,
       },
     },
     series: chartSeries,
@@ -177,21 +316,17 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
     options.dataLabels = dataLabels;
   }
 
-  const el = document.getElementById(id);
-  if (!el) return;
+  options.tooltip.y = {
+    formatter(value, { seriesIndex }) {
+      return formatChartValue(id, seriesIndex, value);
+    },
+  };
 
   // Keep room for the plot on narrow screens. The second readers axis
   // measures time, and the tooltip still exposes each exact data point.
   if (el.closest('.dashboard-analytics')) {
     const counts = Array.isArray(options.yaxis) ? options.yaxis[0] : options.yaxis;
     counts.labels.formatter = (value) => dashboardNumber(Math.round(value), 10_000);
-    options.tooltip.y = {
-      formatter(value, { seriesIndex }) {
-        if (value == null) return '';
-        const seconds = id === 'readers-chart' && seriesIndex === 1;
-        return seconds ? `${Math.round(value)}s` : dashboardNumber(value);
-      },
-    };
   }
 
   el.replaceChildren();
@@ -199,16 +334,41 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
   activeCharts.set(el, chart);
   // Brushes can only bind after the main chart is in the Apex registry.
   await chart.render();
-  if (signal.aborted || !el.isConnected || !timestamps?.length) return;
+  if (signal.aborted || !el.isConnected) return;
+
+  el.parentNode?.querySelector(`[data-chart-table-for="${id}"]`)?.remove();
+  const { details, summary } = buildChartDataTable({
+    id,
+    title,
+    labels,
+    series,
+  });
+  el.parentNode?.insertBefore(details, el.nextSibling);
+  activeChartTables.add(details);
+
+  summaryId = summary.id;
+  applyMainA11y();
+
+  if (!timestamps?.length) return;
 
   const brushEl = document.createElement('div');
   brushEl.id = brushId;
   el.parentNode.insertBefore(brushEl, el.nextSibling);
 
+  const brushAriaLabel = title
+    ? locale('core.dashboard_analytics_chart_range_aria_label', { title })
+    : null;
+  const applyBrushA11y = () => {
+    if (signal.aborted || !brushEl.isConnected) return;
+    applyChartSvgA11y(brushEl, { label: brushAriaLabel });
+  };
+
   const brushOptions = {
     chart: {
       type: 'area',
       height: 100,
+      redrawOnParentResize: false,
+      ...(brushAriaLabel ? { accessibility: { description: brushAriaLabel } } : {}),
       brush: {
         target: mainChartId,
         enabled: true,
@@ -219,6 +379,10 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
       },
       toolbar: { show: false },
       animations: { enabled: false },
+      events: {
+        mounted: applyBrushA11y,
+        updated: applyBrushA11y,
+      },
     },
     series: [{ name: chartSeries[0].name, data: chartSeries[0].data }],
     colors: [colors[0]],
@@ -250,6 +414,7 @@ async function renderChart(ApexCharts, signal, { id, chartType = 'line', showPoi
   const brushChart = new ApexCharts(brushEl, brushOptions);
   activeCharts.set(brushEl, brushChart);
   await brushChart.render();
+  applyBrushA11y();
 }
 
 function drawCharts(ApexCharts, signal, data, isInfinity) {
@@ -293,6 +458,7 @@ function drawCharts(ApexCharts, signal, data, isInfinity) {
 
   charts.push({
     id: 'reactions-chart',
+    title: locale('core.dashboard_analytics_reactions'),
     showPoints,
     labels,
     isInfinity,
@@ -300,47 +466,52 @@ function drawCharts(ApexCharts, signal, data, isInfinity) {
     // dashArray: 0 = solid for first 7 series (including Gems), 5 = dashed for Bookmarks (last)
     strokeDashArray: [0, 0, 0, 0, 0, 0, 0, 5],
     series: [
-      { name: 'Total', data: reactionsExclBookmarks },
-      { name: 'Likes', data: likes },
-      { name: 'Unicorns', data: unicorns },
-      { name: 'Exploding Heads', data: explodingHeads },
-      { name: 'Raised Hands', data: raisedHands },
-      { name: 'Fire', data: fires },
-      { name: 'Gems', data: gems },
-      { name: 'Bookmarks', data: readingList },
+      { name: locale('core.dashboard_analytics_series_total'), data: reactionsExclBookmarks },
+      { name: locale('core.dashboard_analytics_series_likes'), data: likes },
+      { name: locale('core.dashboard_analytics_series_unicorns'), data: unicorns },
+      { name: locale('core.dashboard_analytics_series_exploding_heads'), data: explodingHeads },
+      { name: locale('core.dashboard_analytics_series_raised_hands'), data: raisedHands },
+      { name: locale('core.dashboard_analytics_series_fire'), data: fires },
+      { name: locale('core.dashboard_analytics_series_gems'), data: gems },
+      { name: locale('core.dashboard_analytics_bookmarks'), data: readingList },
     ],
   });
 
   charts.push({
     id: 'comments-chart',
+    title: locale('core.dashboard_analytics_comments'),
     showPoints,
     labels,
     isInfinity,
     colors: ['#4bc0c0'],
-    series: [{ name: 'Comments', data: comments }],
+    series: [{ name: locale('core.dashboard_analytics_comments'), data: comments }],
   });
+
+  const readsLabel = locale('core.dashboard_analytics_series_reads');
+  const avgReadTimeLabel = locale('core.dashboard_analytics_series_avg_read_time');
 
   charts.push({
     id: 'readers-chart',
+    title: locale('core.dashboard_analytics_readers'),
     showPoints,
     labels,
     isInfinity,
     colors: ['#9d39e9', '#10b981'],
     strokeDashArray: [0, 4],
     series: [
-      { name: 'Reads', data: readers },
-      { name: 'Avg Read Time (s)', data: avgReadTime },
+      { name: readsLabel, data: readers },
+      { name: avgReadTimeLabel, data: avgReadTime },
     ],
     yaxis: [
       {
         min: 0,
-        title: { text: 'Reads', style: { color: '#9d39e9', fontSize: '12px' } },
+        title: { text: readsLabel, style: { color: '#9d39e9', fontSize: '12px' } },
         labels: { formatter: (val) => Math.round(val) },
       },
       {
         opposite: true,
         min: 0,
-        title: { text: 'Avg Read Time (s)', style: { color: '#10b981', fontSize: '12px' } },
+        title: { text: avgReadTimeLabel, style: { color: '#10b981', fontSize: '12px' } },
         labels: { formatter: (val) => `${Math.round(val)}s` },
       },
     ],
@@ -348,12 +519,13 @@ function drawCharts(ApexCharts, signal, data, isInfinity) {
 
   charts.push({
     id: 'followers-chart',
+    title: locale('core.dashboard_analytics_followers'),
     chartType: 'area',
     showPoints: false,
     labels,
     isInfinity,
     colors: ['#f59e0b'],
-    series: [{ name: 'Total Followers', data: cumulativeFollowers }],
+    series: [{ name: locale('core.dashboard_analytics_series_total_followers'), data: cumulativeFollowers }],
     fillOptions: {
       type: 'gradient',
       gradient: {
@@ -614,6 +786,8 @@ function clearCharts() {
     if (el.id.startsWith('brush-')) el.remove();
   });
   activeCharts.clear();
+  activeChartTables.forEach((details) => details.remove());
+  activeChartTables.clear();
 }
 
 function startDate(button, floor) {

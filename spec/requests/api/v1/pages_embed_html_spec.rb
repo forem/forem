@@ -424,6 +424,19 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
       expect_embed_pages_hidden(headers_for(org_admin), write_status: :unauthorized)
     end
 
+    it "forbids limited organization admins from creating or updating embed pages", :aggregate_failures do
+      org_admin.add_role(:limited)
+      limited_headers = headers_for(org_admin)
+
+      expect { post api_pages_path, params: embed_params.to_json, headers: limited_headers }
+        .not_to change(Page, :count)
+      expect(response).to have_http_status(:unauthorized)
+
+      put api_page_path(embed_page.id), params: { body_html: "<p>limited edit</p>" }.to_json, headers: limited_headers
+      expect(response).to have_http_status(:unauthorized)
+      expect(embed_page.reload.body_html).to eq("<p>widget</p>")
+    end
+
     it "hides embed pages when unauthenticated and keeps them out of public listings", :aggregate_failures do
       showcase_page
 

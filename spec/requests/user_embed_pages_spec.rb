@@ -242,6 +242,15 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       post "/dashboard/embed_pages/preview", params: { body_html: "a" * (Page::MAX_EMBED_HTML_BYTES + 1) }
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error"]).to be_present
+
+      limiter = instance_double(RateLimitChecker)
+      allow(user).to receive(:rate_limiter).and_return(limiter)
+      allow(limiter).to receive(:consume!).with(:embed_page_preview)
+        .and_raise(RateLimitChecker::LimitReached.new(60))
+
+      post "/dashboard/embed_pages/preview", params: { body_html: "<p>Rate limited</p>" }
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["error"]).to be_present
     end
   end
 
@@ -418,6 +427,25 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       user.add_role(:suspended)
 
       expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, nil, user.id)
+
+      get "/#{embed_page.slug}", params: { mode: "embed" }, headers: { "Sec-Fetch-Dest" => "iframe" }
+      expect(response).to have_http_status(:not_found)
+
+      sign_in user
+      expect do
+        get "/dashboard/embed_pages"
+      end.to raise_error(Pundit::NotAuthorizedError)
+    end
+
+    it "stops serving embeds, blocks management, and purges cache when user is marked limited",
+       :aggregate_failures do
+      allow(Pages::BustCacheWorker).to receive(:perform_async)
+
+      user.add_role(:limited)
+
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, nil, user.id)
+      expect(user.can_manage_embed_pages?).to be(false)
+      expect(user.can_serve_embed_pages?).to be(false)
 
       get "/#{embed_page.slug}", params: { mode: "embed" }, headers: { "Sec-Fetch-Dest" => "iframe" }
       expect(response).to have_http_status(:not_found)
