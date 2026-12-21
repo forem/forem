@@ -8,7 +8,13 @@ Rack::Attack.throttled_response_retry_after_header = true
 module Rack
   class Attack
     ADMIN_API_CACHE_KEY = "rack_attack_admin_api_keys".freeze
+    SINGLE_RESOURCE_ADMIN_API_CACHE_KEY = "rack_attack_single_resource_admin_api_keys_v2".freeze
     ADMIN_ROLES = %w[admin super_admin tech_admin].freeze
+    SINGLE_RESOURCE_ADMIN_WRITE_LIMIT = 10
+    SINGLE_RESOURCE_ADMIN_WRITE_PER_MINUTE_LIMIT = 300
+    SINGLE_RESOURCE_ADMIN_READ_LIMIT = 20
+    SINGLE_RESOURCE_ADMIN_READ_PER_MINUTE_LIMIT = 240
+    SINGLE_RESOURCE_ADMIN_SEARCH_PER_MINUTE_LIMIT = 120
     API_PATH_REGEX = %r{\A(?:/locale/[^/]+)?/api/}
     API_SEARCH_PATH_REGEX = %r{
       \A(?:/locale/[^/]+)?/api/(?:v\d+/)?
@@ -37,6 +43,67 @@ module Rack
 
       admin_keys.include?(api_key)
     end
+
+    # Returns the user_id when the request's API key belongs to an active (non-suspended,
+    # non-spam) user with an active single_resource_admin grant (unrestricted or restricted
+    # with at least one valid allow clause).
+    def self.single_resource_admin_user_id(request)
+      api_key = request.env["HTTP_API_KEY"]
+      return unless api_key.is_a?(String) && !api_key.empty?
+
+      keys = Rails.cache.fetch(SINGLE_RESOURCE_ADMIN_API_CACHE_KEY, expires_in: 24.hours) do
+        fetch_single_resource_admin_api_keys
+      end
+
+      keys[api_key]
+    end
+
+    def self.single_resource_admin_api_key?(request)
+      single_resource_admin_user_id(request).present?
+    end
+
+    def self.elevated_api_key?(request)
+      admin_api_key?(request) || single_resource_admin_api_key?(request)
+    end
+
+    def self.clear_single_resource_admin_api_cache!
+      ActiveRecord.after_all_transactions_commit do
+        Rails.cache.delete(SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)
+      end
+    end
+
+    def self.fetch_single_resource_admin_api_keys
+      rows = ApiSecret
+        .joins("INNER JOIN users_roles ON users_roles.user_id = api_secrets.user_id")
+        .joins("INNER JOIN roles ON roles.id = users_roles.role_id")
+        .where(roles: { name: SubPermissions::ROLE_NAME })
+        .pluck(:secret, :user_id, "roles.resource_type",
+               Arel.sql("users_roles.sub_permissions IS NULL"),
+               "users_roles.sub_permissions")
+      return {} if rows.empty?
+
+      candidate_user_ids = rows.map(&:second).uniq
+      blocked_user_ids = UserRole.joins(:role)
+        .where(user_id: candidate_user_ids, roles: { name: %w[suspended spam] })
+        .distinct
+        .pluck(:user_id)
+        .to_set
+
+      rows.each_with_object({}) do |(secret, user_id, resource_type, unrestricted, raw_sub_permissions), secrets|
+        next if blocked_user_ids.include?(user_id)
+        next unless active_single_resource_admin_grant?(resource_type, unrestricted, raw_sub_permissions)
+
+        secrets[secret] = user_id
+      end
+    end
+    private_class_method :fetch_single_resource_admin_api_keys
+
+    def self.active_single_resource_admin_grant?(resource_type, unrestricted, raw_sub_permissions)
+      return true if unrestricted
+
+      SubPermissions::Config.new(raw_sub_permissions, resource_type: resource_type).allows_any?
+    end
+    private_class_method :active_single_resource_admin_grant?
 
     # Checks whether the request carries a server-verified session (Redis session / Warden)
     # or a verified admin API key, without trusting raw unverified cookie/header values.
@@ -74,8 +141,12 @@ module Rack
         end
       end
 
+      def api_path?
+        normalized_path.match?(API_PATH_REGEX)
+      end
+
       def api_write?
-        (put? || patch? || post? || delete?) && normalized_path.match?(API_PATH_REGEX)
+        (put? || patch? || post? || delete?) && api_path?
       end
 
       def api_users_read?
@@ -151,7 +222,7 @@ module Rack
 
     throttle("api_throttle_signed_in", limit: 4, period: 1) do |request|
       api_endpoint = request.path.starts_with?("/api/")
-      if api_endpoint && request.get? && user_signed_in?(request) && !admin_api_key?(request)
+      if api_endpoint && request.get? && user_signed_in?(request) && !elevated_api_key?(request)
         request.track_and_return_ip
       end
     end
@@ -165,22 +236,40 @@ module Rack
 
     throttle("api_throttle_signed_in_per_minute", limit: 40, period: 1.minute) do |request|
       api_endpoint = request.path.starts_with?("/api/")
-      if api_endpoint && request.get? && user_signed_in?(request) && !admin_api_key?(request)
+      if api_endpoint && request.get? && user_signed_in?(request) && !elevated_api_key?(request)
         request.track_and_return_ip
       end
     end
 
     throttle("api_key_throttle", limit: 4, period: 1) do |request|
       api_endpoint = request.path.starts_with?("/api/")
-      if api_endpoint && request.get? && !admin_api_key?(request)
-        request.env["HTTP_API_KEY"] if request.env["HTTP_API_KEY"].present?
+      if api_endpoint && request.get? && !elevated_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
       end
     end
 
     throttle("api_key_throttle_per_minute", limit: 40, period: 1.minute) do |request|
       api_endpoint = request.path.starts_with?("/api/")
-      if api_endpoint && request.get? && !admin_api_key?(request)
-        request.env["HTTP_API_KEY"] if request.env["HTTP_API_KEY"].present?
+      if api_endpoint && request.get? && !elevated_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
+      end
+    end
+
+    throttle("api_key_single_resource_admin_throttle",
+             limit: SINGLE_RESOURCE_ADMIN_READ_LIMIT,
+             period: 1) do |request|
+      if request.api_path? && request.get? &&
+          !admin_api_key?(request) && single_resource_admin_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
+      end
+    end
+
+    throttle("api_key_single_resource_admin_throttle_per_minute",
+             limit: SINGLE_RESOURCE_ADMIN_READ_PER_MINUTE_LIMIT,
+             period: 1.minute) do |request|
+      if request.api_path? && request.get? &&
+          !admin_api_key?(request) && single_resource_admin_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
       end
     end
 
@@ -193,15 +282,31 @@ module Rack
     throttle("api_write_throttle", limit: 1, period: 1) do |request|
       if request.api_write?
         Honeycomb.add_field("user_api_key", request.env["HTTP_API_KEY"])
-        unless admin_api_key?(request)
+        unless elevated_api_key?(request)
           request.track_and_return_ip
         end
       end
     end
 
     throttle("api_write_key_throttle", limit: 1, period: 1) do |request|
-      if request.api_write? && !admin_api_key?(request)
+      if request.api_write? && !elevated_api_key?(request)
         request.env["HTTP_API_KEY"].presence
+      end
+    end
+
+    throttle("api_write_single_resource_admin_key_throttle",
+             limit: SINGLE_RESOURCE_ADMIN_WRITE_LIMIT,
+             period: 1) do |request|
+      if request.api_write? && !admin_api_key?(request) && single_resource_admin_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
+      end
+    end
+
+    throttle("api_write_single_resource_admin_account_throttle_per_minute",
+             limit: SINGLE_RESOURCE_ADMIN_WRITE_PER_MINUTE_LIMIT,
+             period: 1.minute) do |request|
+      if request.api_write? && !admin_api_key?(request)
+        single_resource_admin_user_id(request)
       end
     end
 
@@ -273,13 +378,24 @@ module Rack
       if request.get? &&
           request.path.chomp("/").match?(API_SEARCH_PATH_REGEX) &&
           user_signed_in?(request) &&
-          !admin_api_key?(request)
+          !elevated_api_key?(request)
         request.track_and_return_ip
       end
     end
 
     throttle("api_search_key_throttle_per_minute", limit: 30, period: 1.minute) do |request|
-      if request.get? && request.path.chomp("/").match?(API_SEARCH_PATH_REGEX) && !admin_api_key?(request)
+      if request.get? && request.path.chomp("/").match?(API_SEARCH_PATH_REGEX) && !elevated_api_key?(request)
+        request.env["HTTP_API_KEY"].presence
+      end
+    end
+
+    throttle("api_search_single_resource_admin_key_throttle_per_minute",
+             limit: SINGLE_RESOURCE_ADMIN_SEARCH_PER_MINUTE_LIMIT,
+             period: 1.minute) do |request|
+      if request.get? &&
+          request.path.chomp("/").match?(API_SEARCH_PATH_REGEX) &&
+          !admin_api_key?(request) &&
+          single_resource_admin_api_key?(request)
         request.env["HTTP_API_KEY"].presence
       end
     end
@@ -312,10 +428,10 @@ module Rack
     # These pages are edge-cached globally (signed-in vs signed-out only)
     # so Rack Attack rarely applies and wastes Redis resources:
     # - Homepage (/)
-    # - Latest (/latest) 
+    # - Latest (/latest)
     # - Article pages (/:username/:slug)
     # - Tag pages (/t/:tag)
-    # 
+    #
     # Focus Rack Attack on dynamic, non-cached content only
   end
 end

@@ -1545,6 +1545,9 @@ class User < ApplicationRecord
     Rails.cache.delete("user-#{id}/moderator_for_tags")
     Rails.cache.delete("user-#{id}/moderator_for_subforems")
     Rails.cache.delete(Rack::Attack::ADMIN_API_CACHE_KEY) if role.name.in?(Rack::Attack::ADMIN_ROLES)
+    if role.name.in?([SubPermissions::ROLE_NAME, "suspended", "spam"])
+      Rack::Attack.clear_single_resource_admin_api_cache!
+    end
     refresh_auto_audience_segments
     trusted?
 

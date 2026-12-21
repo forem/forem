@@ -899,4 +899,272 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
       end
     end
   end
+
+  describe "single_resource_admin elevated API throttles" do
+    def create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      bot = create(:user)
+      bot.add_role(:single_resource_admin, resource_class)
+      unless allow.nil?
+        SubPermissions.update_grant(user: bot, resource_type: resource_class.name,
+                                    sub_permissions: SubPermissions.build(allow: allow))
+      end
+      create(:api_secret, user: bot)
+    end
+
+    def write_headers(secret, ip: "5.6.7.8")
+      {
+        "api-key" => secret.secret,
+        "content-type" => "application/json",
+        "HTTP_FASTLY_CLIENT_IP" => ip
+      }
+    end
+
+    it "allows up to 10 API writes per second per key for an active restricted grant and avoids IP collisions",
+       :aggregate_failures do
+      bot_one = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      bot_two = create_bot_secret(resource_class: Survey, allow: %w[manage_own_drafts])
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        bot_one_valid = Array.new(10).map do
+          post api_articles_path, params: params, headers: write_headers(bot_one, ip: "10.2.0.1")
+        end
+        bot_one_throttled = post api_articles_path, params: params, headers: write_headers(bot_one, ip: "10.2.0.2")
+        # Second bot on the exact same IP does not collide with bot_one
+        bot_two_valid = post api_articles_path, params: params, headers: write_headers(bot_two, ip: "10.2.0.1")
+
+        expect(bot_one_valid).to all(satisfy { |status| status != 429 })
+        expect(bot_one_throttled).to eq(429)
+        expect(bot_two_valid).not_to eq(429)
+      end
+    end
+
+    it "aggregates sustained writes per bot account across multiple keys without colliding across accounts on one IP",
+       :aggregate_failures do
+      bot_one_key_a = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      bot_one_key_b = create(:api_secret, user: bot_one_key_a.user)
+      bot_two_key = create_bot_secret(resource_class: Survey, allow: %w[manage_own_drafts])
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+      throttle = Rack::Attack.throttles.fetch("api_write_single_resource_admin_account_throttle_per_minute")
+      allow(throttle).to receive(:limit).and_return(4)
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        first_two = (1..2).map do |i|
+          Timecop.travel(start_time + i.seconds)
+          post api_articles_path, params: params, headers: write_headers(bot_one_key_a, ip: "10.2.0.9")
+        end
+        next_two = (3..4).map do |i|
+          Timecop.travel(start_time + i.seconds)
+          post api_articles_path, params: params, headers: write_headers(bot_one_key_b, ip: "10.2.0.9")
+        end
+        Timecop.travel(start_time + 5.seconds)
+        throttled = post api_articles_path, params: params, headers: write_headers(bot_one_key_a, ip: "10.2.0.9")
+        # Independent bot account on the exact same IP still has its own account budget.
+        other_account = post api_articles_path, params: params, headers: write_headers(bot_two_key, ip: "10.2.0.9")
+
+        expect(first_two + next_two).to all(satisfy { |status| status != 429 })
+        expect(throttled).to eq(429)
+        expect(other_account).not_to eq(429)
+      end
+    end
+
+    it "allows elevated reads per second and per minute for an unrestricted single_resource_admin grant",
+       :aggregate_failures do
+      bot_secret = create_bot_secret(resource_class: Billboard, allow: nil)
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "10.2.0.10", "api-key" => bot_secret.secret }
+
+      Timecop.freeze do
+        valid_burst = Array.new(20).map { get api_articles_path, headers: headers }
+        throttled_burst = get api_articles_path, headers: headers
+
+        expect(valid_burst).to all(satisfy { |status| status != 429 })
+        expect(throttled_burst).to eq(429)
+      end
+
+      Rack::Attack.cache.store.clear
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        valid_minute = (1..240).map do |i|
+          Timecop.travel(start_time + ((i / 20) * 2).seconds)
+          get api_articles_path, headers: headers
+        end
+        Timecop.travel(start_time + 50.seconds)
+        throttled_minute = get api_articles_path, headers: headers
+
+        expect(valid_minute).to all(satisfy { |status| status != 429 })
+        expect(throttled_minute).to eq(429)
+      end
+    end
+
+    it "allows up to 120 API search requests per minute per key for an active single_resource_admin",
+       :aggregate_failures do
+      allow(Articles::ApiSearchQuery).to receive(:call).and_return(Article.none)
+      bot_secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "10.2.0.11", "api-key" => bot_secret.secret }
+
+      Timecop.freeze do
+        start_time = Time.current.beginning_of_minute
+        valid_responses = (1..120).map do |i|
+          Timecop.travel(start_time + ((i / 10) * 2).seconds)
+          get "/api/articles/search", params: { q: "ruby" }, headers: headers
+        end
+        Timecop.travel(start_time + 50.seconds)
+        throttled_response = get "/api/articles/search", params: { q: "ruby" }, headers: headers
+
+        expect(valid_responses).to all(satisfy { |status| status != 429 })
+        expect(throttled_response).to eq(429)
+      end
+    end
+
+    it "keeps restricted grants with an empty allow list on default non-admin throttles", :aggregate_failures do
+      empty_secret = create_bot_secret(resource_class: SpamReport, allow: [])
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        first = post api_articles_path, params: params, headers: write_headers(empty_secret, ip: "10.2.0.20")
+        second = post api_articles_path, params: params, headers: write_headers(empty_secret, ip: "10.2.0.20")
+
+        expect(first).not_to eq(429)
+        expect(second).to eq(429)
+      end
+    end
+
+    it "fails closed for stored JSON null and malformed sub_permissions", :aggregate_failures do
+      json_null_bot = create(:user)
+      json_null_bot.add_role(:single_resource_admin, SpamReport)
+      role = Role.find_by!(name: "single_resource_admin", resource_type: "SpamReport", resource_id: nil)
+      UserRole.where(user_id: json_null_bot.id, role_id: role.id)
+        .update_all(Arel.sql("sub_permissions = 'null'::jsonb"))
+      Rack::Attack.clear_single_resource_admin_api_cache!
+      json_null_secret = create(:api_secret, user: json_null_bot)
+
+      malformed_bot = create(:user)
+      malformed_bot.add_role(:single_resource_admin, SpamReport)
+      UserRole.where(user_id: malformed_bot.id, role_id: role.id)
+        .update_all(sub_permissions: { "version" => 99, "allow" => %w[submit] })
+      Rack::Attack.clear_single_resource_admin_api_cache!
+      malformed_secret = create(:api_secret, user: malformed_bot)
+
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        expect(post(api_articles_path, params: params, headers: write_headers(json_null_secret, ip: "10.2.0.21")))
+          .not_to eq(429)
+        expect(post(api_articles_path, params: params, headers: write_headers(json_null_secret, ip: "10.2.0.21")))
+          .to eq(429)
+
+        expect(post(api_articles_path, params: params, headers: write_headers(malformed_secret, ip: "10.2.0.22")))
+          .not_to eq(429)
+        expect(post(api_articles_path, params: params, headers: write_headers(malformed_secret, ip: "10.2.0.22")))
+          .to eq(429)
+      end
+    end
+
+    it "treats multiple single_resource_admin grants additively", :aggregate_failures do
+      bot = create(:user)
+      bot.add_role(:single_resource_admin, Billboard)
+      SubPermissions.update_grant(user: bot, resource_type: "Billboard",
+                                  sub_permissions: SubPermissions.build(allow: []))
+      bot.add_role(:single_resource_admin, SpamReport)
+      SubPermissions.update_grant(user: bot, resource_type: "SpamReport",
+                                  sub_permissions: SubPermissions.build(allow: %w[submit]))
+      secret = create(:api_secret, user: bot)
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        responses = Array.new(3).map do
+          post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.23")
+        end
+
+        expect(responses).to all(satisfy { |status| status != 429 })
+      end
+    end
+
+    it "keeps suspended single_resource_admin users on default non-admin throttles", :aggregate_failures do
+      secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      secret.user.add_role(:suspended)
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        first = post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.24")
+        second = post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.24")
+
+        expect(first).not_to eq(429)
+        expect(second).to eq(429)
+      end
+    end
+
+    it "invalidates the single_resource_admin cache when the spam role is granted or removed",
+       :aggregate_failures do
+      cache_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(cache_store)
+
+      secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+      rack_request = instance_double(Rack::Request, env: { "HTTP_API_KEY" => secret.secret })
+
+      expect(Rack::Attack.single_resource_admin_api_key?(rack_request)).to be(true)
+      expect(cache_store.exist?(Rack::Attack::SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)).to be(true)
+
+      secret.user.add_role(:spam)
+      expect(cache_store.exist?(Rack::Attack::SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)).to be(false)
+
+      Timecop.freeze do
+        first = post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.26")
+        second = post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.26")
+
+        expect(first).not_to eq(429)
+        expect(second).to eq(429)
+      end
+
+      secret.user.remove_role(:spam)
+      expect(cache_store.exist?(Rack::Attack::SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)).to be(false)
+      expect(Rack::Attack.single_resource_admin_api_key?(rack_request)).to be(true)
+    end
+
+    it "still resolves active single_resource_admin keys when users_roles contains a NULL user_id spam row" do
+      secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      spam_role = Role.find_or_create_by!(name: "spam", resource_type: nil, resource_id: nil)
+      UserRole.connection.execute(
+        "INSERT INTO users_roles (user_id, role_id) VALUES (NULL, #{spam_role.id})",
+      )
+      rack_request = instance_double(Rack::Request, env: { "HTTP_API_KEY" => secret.secret })
+
+      expect(Rack::Attack.single_resource_admin_api_key?(rack_request)).to be(true)
+    end
+
+    it "keeps full admins who also hold single_resource_admin completely exempt from throttling" do
+      admin = create(:user, :admin)
+      admin.add_role(:single_resource_admin, SpamReport)
+      secret = create(:api_secret, user: admin)
+      params = { article: { body_markdown: "", title: Faker::Book.title } }.to_json
+
+      Timecop.freeze do
+        responses = Array.new(12).map do
+          post api_articles_path, params: params, headers: write_headers(secret, ip: "10.2.0.25")
+        end
+
+        expect(responses).to all(satisfy { |status| status != 429 })
+      end
+    end
+
+    it "does not treat single_resource_admin keys as verified_signed_in? for ?agent_view=1 previews",
+       :aggregate_failures do
+      article = create(:article, published: true)
+      bot_secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "198.51.100.79", "HTTP_API_KEY" => bot_secret.secret }
+
+      Timecop.freeze do
+        valid_responses = Array.new(30).map do
+          get "#{article.path}?agent_view=1", headers: headers
+        end
+        throttled_response = get "#{article.path}?agent_view=1", headers: headers
+
+        expect(valid_responses).to all(satisfy { |status| status != 429 })
+        expect(throttled_response).to eq(429)
+      end
+    end
+  end
 end

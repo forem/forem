@@ -121,6 +121,47 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
     expect(Rack::Attack.admin_api_key?(request)).to be(false)
   end
 
+  it "serves single_resource_admin API keys from L1 and evicts them on grant, suspension, and key changes",
+     :aggregate_failures do
+    bot = create(:user)
+    bot.add_role(:single_resource_admin, SpamReport)
+    SubPermissions.update_grant(user: bot, resource_type: "SpamReport",
+                                sub_permissions: SubPermissions.build(allow: %w[submit]))
+    secret = create(:api_secret, user: bot)
+    request = Rack::Attack::Request.new("HTTP_API_KEY" => secret.secret)
+
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(true)
+    expect_local_hit { expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(true) }
+
+    # Restricting to an empty allow list evicts the cached key list
+    SubPermissions.update_grant(user: bot, resource_type: "SpamReport",
+                                sub_permissions: SubPermissions.build(allow: []))
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(false)
+    expect_local_hit { expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(false) }
+
+    # Re-enabling a clause evicts the cached key list
+    SubPermissions.update_grant(user: bot, resource_type: "SpamReport",
+                                sub_permissions: SubPermissions.build(allow: %w[submit]))
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(true)
+
+    # Suspending the bot evicts the cached key list
+    bot.add_role(:suspended)
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(false)
+
+    bot.remove_role(:suspended)
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(true)
+
+    # Revoking the role evicts the cached key list
+    bot.remove_role(:single_resource_admin, SpamReport)
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(false)
+
+    # Re-granting the role and then destroying the secret both evict the cache
+    bot.add_role(:single_resource_admin, SpamReport)
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(true)
+    secret.destroy!
+    expect(Rack::Attack.single_resource_admin_api_key?(request)).to be(false)
+  end
+
   it "serves Googlebot IP prefixes from L1 and evicts them when prefixes are updated" do
     key = GooglebotVerifier::CACHE_KEY
     store.write(key, ["192.0.2.0/27"], expires_in: 24.hours)
