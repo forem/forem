@@ -204,6 +204,6 @@ pt:
         badge: Feed do Evento
         subtitle: Atualizações e artigos publicados especificamente para este evento.
       community_articles:
-        heading_with_tag: "O que a comunidade %{tag_name} tem escrito"
+        heading_with_tag: "Posts recentes de #%{tag_name}"
         heading: "O que a comunidade tem escrito"
         explore_tag: "Ver todos os posts de #%{tag_name}"
