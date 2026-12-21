@@ -1,0 +1,18 @@
+app/models/article.rb
+  h_a5e25bc086eb00 1525,1534,1552,1560-1563,2255,2263-2266
+app/view_objects/articles/social_image.rb
+  h_a5e25bc086eb00 37-38
+spec/models/article_spec.rb
+  h_a5e25bc086eb00 1912-1945,4000-4030
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fcc8d13796f4a78e8582b5e95b50189a370c90ce",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}

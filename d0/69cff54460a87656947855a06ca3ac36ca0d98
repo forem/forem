@@ -1,0 +1,18 @@
+app/helpers/forem_ssr_helper.rb
+  h_a5e25bc086eb00 1392
+app/javascript/packs/articleOutline.jsx
+  h_a5e25bc086eb00 64-66
+spec/integration/forem_ssr_helper_article_outline_spec.rb
+  h_a5e25bc086eb00 37-38,76,82,85,87,90,92,95-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d069cff54460a87656947855a06ca3ac36ca0d98",
+  "prompts": {},
+  "humans": {
+    "h_a5e25bc086eb00": {
+      "author": "Mikey Dorje <mikeydorje@gmail.com>"
+    }
+  }
+}
