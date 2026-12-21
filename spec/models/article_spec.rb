@@ -363,13 +363,16 @@ RSpec.describe Article do
 
       it "returns personal collections" do
         personal_collection = create(:collection, user: org_member, organization: nil, slug: "personal-series")
+        create(:article, user: org_member, with_collection: personal_collection, published: false)
         article = build(:article, user: org_member)
         series = article.all_series
         expect(series).to include(hash_including(slug: "personal-series", is_personal: true))
       end
 
       it "returns organization collections for orgs the user is a member of" do
-        org_collection = create(:collection, user: org_member, organization: organization, slug: "org-series")
+        org_author = create(:user)
+        org_collection = create(:collection, user: org_author, organization: organization, slug: "org-series")
+        create(:article, user: org_author, organization: organization, with_collection: org_collection)
         article = build(:article, user: org_member)
         series = article.all_series
         expect(series).to include(hash_including(slug: "org-series", organization_id: organization.id,
@@ -378,18 +381,27 @@ RSpec.describe Article do
 
       it "does not return collections from orgs the user is not a member of" do
         non_member_org = create(:organization)
-        create(:collection, user: create(:user), organization: non_member_org, slug: "other-org-series")
+        org_author = create(:user)
+        org_collection = create(:collection, user: org_author, organization: non_member_org, slug: "other-org-series")
+        create(:article, user: org_author, organization: non_member_org, with_collection: org_collection)
         article = build(:article, user: org_member)
         series = article.all_series
-        expect(series.map { |s| s[:slug] }).not_to include("other-org-series")
+        expect(series.pluck(:slug)).not_to include("other-org-series")
       end
 
       it "returns collections with organization name" do
         org_collection = create(:collection, user: org_member, organization: organization, slug: "org-series")
+        create(:article, user: org_member, organization: organization, with_collection: org_collection)
         article = build(:article, user: org_member)
         series = article.all_series
         org_series = series.find { |s| s[:slug] == "org-series" }
         expect(org_series[:organization_name]).to eq(organization.name)
+      end
+
+      it "does not return empty personal or organization collections" do
+        create(:collection, user: org_member, organization: nil)
+        create(:collection, user: org_member, organization: organization)
+        expect(build(:article, user: org_member).all_series).to be_empty
       end
     end
 

@@ -77,6 +77,19 @@ pt:
         feed_imports: Importações de Feeds RSS
         for_org: Analytics para %{org}
         upload: Fazer upload de um vídeo
+      personal_series:
+        heading: Séries pessoais
+        view_public: Ver séries públicas
+        description: Só é possível excluir séries sem artigos. Os rascunhos contam como artigos.
+        empty: Nenhuma série pessoal para exibir.
+        posts:
+          one: "%{count} artigo"
+          other: "%{count} artigos"
+        delete: Excluir série
+        confirm: 'Excluir permanentemente a série “%{name}”?'
+        confirm_button: Confirmar exclusão
+        deleted: Série excluída.
+        not_empty: Esta série ainda tem artigos e não pode ser excluída.
       embed_pages:
         copied: "Copiado"
         copy_error: "Copie o código selecionado manualmente."

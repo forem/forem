@@ -1,0 +1,45 @@
+<% title t("views.dashboard.actions.series") %>
+
+<main id="main-content" class="crayons-layout crayons-layout--2-cols dashboard">
+  <%= render "dashboards/header_and_action", page_title: t("views.dashboard.actions.series"), dashboard_state: "series" %>
+  <div class="crayons-layout__content dashboard-sections" id="user-dashboard">
+    <% if flash[:notice] %>
+      <div class="crayons-notice crayons-notice--success" role="status"><%= flash[:notice] %></div>
+    <% elsif flash[:alert] %>
+      <div class="crayons-notice crayons-notice--warning" role="alert"><%= flash[:alert] %></div>
+    <% end %>
+
+    <section class="dashboard-panel dashboard-section">
+      <header class="dashboard-section__header">
+        <h2><%= t("views.dashboard.personal_series.heading") %></h2>
+        <%= link_to t("views.dashboard.personal_series.view_public"), user_series_path(current_user.username), class: "crayons-link" %>
+      </header>
+      <p><%= t("views.dashboard.personal_series.description") %></p>
+
+      <% if @collections.any? %>
+        <ul class="list-none mt-4">
+          <% @collections.each do |collection| %>
+            <% count = @article_counts.fetch(collection.id, 0) %>
+            <li class="border-t border-base-10 py-3">
+              <div class="dashboard-section__header">
+                <h3 class="fs-base fw-bold"><%= collection.slug %></h3>
+                <span class="fs-s color-base-70"><%= t("views.dashboard.personal_series.posts", count: count) %></span>
+              </div>
+              <% if count.zero? %>
+                <details class="mt-2">
+                  <summary class="color-accent-danger fs-s"><%= t("views.dashboard.personal_series.delete") %></summary>
+                  <p class="my-2"><%= t("views.dashboard.personal_series.confirm", name: collection.slug) %></p>
+                  <%= button_to t("views.dashboard.personal_series.confirm_button"), dashboard_series_collection_path(collection),
+                                method: :delete, class: "crayons-btn crayons-btn--danger crayons-btn--s" %>
+                </details>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+        <%= paginate @collections %>
+      <% else %>
+        <p class="mt-4"><%= t("views.dashboard.personal_series.empty") %></p>
+      <% end %>
+    </section>
+  </div>
+</main>

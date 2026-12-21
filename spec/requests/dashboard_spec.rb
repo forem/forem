@@ -62,7 +62,7 @@ RSpec.describe "Dashboards" do
         mobile_option_values = html.css("select#mobile_nav_dashboard option").pluck("value")
         expect(mobile_option_values).to include(
           "/dashboard",
-          user_series_path(user.username),
+          dashboard_series_path,
           "/dashboard/user_followers",
           "/dashboard/following_tags",
           "/dashboard/following_users",
@@ -428,7 +428,7 @@ RSpec.describe "Dashboards" do
 
         get "/dashboard/sidebar", params: { state: "series", type_of: "mobile" }, xhr: true
         html = Nokogiri::HTML(response.body)
-        expect(html.at_css("option[value='#{user_series_path(user.username)}'][selected]")).to be_present
+        expect(html.at_css("option[value='#{dashboard_series_path}'][selected]")).to be_present
 
         get "/dashboard/sidebar", params: { state: "agent_sessions", type_of: "mobile" }, xhr: true
         html = Nokogiri::HTML(response.body)
