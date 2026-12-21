@@ -3,12 +3,12 @@ class CreateEventSpeakers < ActiveRecord::Migration[8.0]
     create_table :event_speakers do |t|
       t.references :event, null: false, foreign_key: { on_delete: :cascade }, index: false
       t.references :user, null: true, foreign_key: { on_delete: :nullify }, index: false
-      t.string :display_name, limit: 150, null: false
-      t.string :role, limit: 64
+      t.string :display_name, null: false
+      t.string :role
       t.integer :position, default: 0, null: false
       t.integer :status, default: 0, null: false
       t.decimal :match_confidence, precision: 4, scale: 3
-      t.string :source_speaker_key, limit: 128
+      t.string :source_speaker_key
 
       t.timestamps
 

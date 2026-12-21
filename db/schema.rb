@@ -869,12 +869,12 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
 
   create_table "event_speakers", force: :cascade do |t|
     t.datetime "created_at", null: false
-    t.string "display_name", limit: 150, null: false
+    t.string "display_name", null: false
     t.bigint "event_id", null: false
     t.decimal "match_confidence", precision: 4, scale: 3
     t.integer "position", default: 0, null: false
-    t.string "role", limit: 64
-    t.string "source_speaker_key", limit: 128
+    t.string "role"
+    t.string "source_speaker_key"
     t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id"
