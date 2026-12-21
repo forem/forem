@@ -257,6 +257,25 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(selected_billboard).to be_nil
   end
 
+  it "does not suggest a challenge from the generic devchallenge tag alone" do
+    post = create(:published_article, tag_list: "devchallenge")
+    create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
+                   start_time: 1.day.ago, end_time: 1.day.from_now)
+
+    expect(select(for_article: post)).to be_nil
+  end
+
+  it "matches the specific challenge even when another challenge has a related billboard" do
+    post = create(:published_article, tag_list: "devchallenge, openclawchallenge, ai, security")
+    presage = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
+                             start_time: 1.day.ago, end_time: 1.day.from_now)
+    openclaw = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge openclawchallenge],
+                              start_time: 1.day.ago, end_time: 1.day.from_now)
+    related_card(event: presage, organization: nil)
+
+    expect(select(for_article: post)).to have_attributes(class: Events::RelatedCard, event: openclaw)
+  end
+
   it "prefers paid billboards" do
     reference(organization)
     reference(other_organization)

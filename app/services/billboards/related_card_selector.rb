@@ -165,9 +165,10 @@ module Billboards
     end
 
     def matching_event_ids
-      return [] if tags.empty?
+      event_tags = tags - %w[devchallenge]
+      return [] if event_tags.empty?
 
-      Event.published.where("end_time > ?", @now).where("tags_array && ARRAY[?]::text[]", tags).ids
+      Event.published.where("end_time > ?", @now).where("tags_array && ARRAY[?]::text[]", event_tags).ids
     end
 
     def exclude_hidden_organizations(scope)
