@@ -77,7 +77,7 @@ module Billboards
     # article references or matches through an Event.
     def tagged_billboard
       return unless related_billboards_active?
-      return if tags.empty?
+      return if matching_organization_tags.empty?
 
       pick_billboard(billboard_scope.where(event_id: nil, organization_id: tagged_organization_scope.select(:id)))
     end
@@ -120,7 +120,7 @@ module Billboards
 
     # Organizations matched only by a tag can be many, so only the chosen one is loaded.
     def tagged_card
-      return if tags.empty?
+      return if matching_organization_tags.empty?
 
       featured, standard = Organizations::RelatedCard.partition(tagged_organization_scope)
       if @article.permit_adjacent_sponsors?
@@ -146,12 +146,18 @@ module Billboards
     end
 
     def tagged_organizations
-      return Organization.none if tags.empty?
+      return Organization.none if matching_organization_tags.empty?
 
-      @organization_tags ||= Organization.preferred_tag_names(tags)
       scope = Organization.where(related_cards_hidden: false)
-        .where("related_tag_names && ARRAY[?]::varchar[]", @organization_tags)
+        .where("related_tag_names && ARRAY[?]::varchar[]", matching_organization_tags)
       @article.organization_id ? scope.where.not(id: @article.organization_id) : scope
+    end
+
+    def matching_organization_tags
+      @matching_organization_tags ||= begin
+        active_tags = tags.empty? ? [] : Organization.active_related_tag_names
+        active_tags.empty? ? [] : Organization.preferred_tag_names(tags).select { |tag| active_tags.include?(tag) }
+      end
     end
 
     def tags

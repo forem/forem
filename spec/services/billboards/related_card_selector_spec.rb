@@ -20,6 +20,12 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     described_class.call(article: for_article&.decorate)
   end
 
+  def count_sql(pattern, &block)
+    count = 0
+    cb = ->(*, payload) { count += 1 if payload[:sql].match?(pattern) }
+    [ActiveSupport::Notifications.subscribed(cb, "sql.active_record", &block), count]
+  end
+
   # Referenced organizations also get a card rendered from the organization; these examples are
   # about which billboard wins.
   def selected_billboard
@@ -307,7 +313,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
                                  article: article.decorate)).to be_nil
   end
 
-  context "with active_placement_areas caching" do
+  context "with related card caching" do
     let(:shared_cache) { ActiveSupport::Cache::MemoryStore.new }
 
     before do
@@ -329,11 +335,8 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
       expect(Billboard).to have_received(:active_placement_areas).once
 
       RequestStore.clear!
-      display_ads_queries = 0
-      callback = ->(*, payload) { display_ads_queries += 1 if payload[:sql].include?('FROM "display_ads"') }
-      card = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { select }
-      expect(card).to have_attributes(class: Organizations::RelatedCard, organization: organization)
-      expect(display_ads_queries).to eq(0)
+      expect(count_sql(/FROM "display_ads"/) { select })
+        .to match([have_attributes(class: Organizations::RelatedCard, organization: organization), 0])
 
       billboard = related_card(organization: organization)
       expect(select).to eq(billboard)
@@ -353,6 +356,37 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
       RequestStore.clear!
       expect(select).to eq(billboard)
     end
+
+    it "caches active org tags, ignores stale refills, resolves aliases, and busts on changes", :aggregate_failures do
+      expect(select).to be_nil
+      RequestStore.clear!
+      expect(count_sql(/FROM "tags"|related_tag_names/) { select }).to eq([nil, 0])
+      Organization.bust_active_related_tag_names_cache
+      allow(Organization).to receive(:fetch_active_related_tag_names).and_wrap_original do |orig|
+        orig.call.tap { organization.update!(related_tag_names: ["rust"]) if organization.related_tag_names.empty? }
+      end
+      expect(Organization.active_related_tag_names).to be_empty
+      RequestStore.clear!
+      expect(count_sql(/related_tag_names/) { select }).to eq([nil, 1])
+      expect(Organization.active_related_tag_names).to eq(Set["rust"])
+      RequestStore.clear!
+      expect(count_sql(/related_tag_names/) { select }).to eq([nil, 0])
+      create(:tag, name: "js", alias_for: "javascript")
+      article.update_column(:cached_tag_list, "js")
+      expect(article.reload.cached_tag_list_array).to eq(["js"])
+      Organization.transaction do
+        organization.update!(related_tag_names: ["javascript"])
+        organization.update!(summary: "Updated summary")
+      end
+      expect(Organization.where(verified: true).active_related_tag_names).to include("javascript")
+      expect(select).to have_attributes(organization: organization)
+      organization.update!(related_cards_hidden: true)
+      expect(Organization.active_related_tag_names).to be_empty
+      organization.update!(related_cards_hidden: false)
+      expect(select).to have_attributes(organization: organization)
+      organization.destroy!
+      expect(Organization.active_related_tag_names).to be_empty
+    end
   end
 
   it "skips querying events when a referenced Pro organization wins and no related billboards are active",
@@ -362,10 +396,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     reference(organization)
     allow(Billboard).to receive(:active_placement_areas).and_return(Set.new)
 
-    skipped_queries = 0
-    callback = ->(*, payload) { skipped_queries += 1 if payload[:sql].match?(/FROM "(?:display_ads|events)"/) }
-    card = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { select }
-
+    card, skipped_queries = count_sql(/FROM "(?:display_ads|events)"/) { select }
     expect(card).to have_attributes(class: Organizations::RelatedCard, organization: organization, featured?: true)
     expect(skipped_queries).to eq(0)
   end
