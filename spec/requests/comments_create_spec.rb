@@ -41,6 +41,48 @@ RSpec.describe "CommentsCreate" do
     expect(NotificationSubscription.last.notifiable).to eq(comment)
   end
 
+  it "renders newly posted comments immediately on an article previously cached with zero displayed comments",
+     :aggregate_failures do
+    create(:profile, user: user)
+    # Initial visit before any comments caches displayed_comments_count = 0
+    get article.path
+    expect(response).to have_http_status(:ok)
+    expect(article.reload.displayed_comments_count).to eq(0)
+
+    # Posting a comment updates displayed_comments_count synchronously even before async score calculation runs
+    post comments_path, params: comment_params(body_markdown: "First visible comment on fresh article")
+    expect(response).to be_successful
+    created_comment = Comment.last
+    expect(article.reload.displayed_comments_count).to eq(1)
+
+    get article.path
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include('data-comments-count="1"')
+    expect(response.body).to include(%(id="comment-node-#{created_comment.id}"))
+    expect(response.body).to include("First visible comment on fresh article")
+  end
+
+  it "renders moderator_create comments immediately on an article previously cached with zero displayed comments",
+     :aggregate_failures do
+    create(:profile, user: user)
+    mascot = create(:user)
+    create(:profile, user: mascot)
+    allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    template = create(:response_template, type_of: "mod_comment", content: "Moderator welcome note", user_id: nil)
+    user.add_role(:admin)
+
+    get article.path
+    expect(article.reload.displayed_comments_count).to eq(0)
+
+    post moderator_create_comments_path, params: comment_params.merge(response_template: { id: template.id })
+    expect(response).to be_successful
+    expect(article.reload.displayed_comments_count).to eq(1)
+
+    get article.path
+    expect(response.body).to include('data-comments-count="1"')
+    expect(response.body).to include("Moderator welcome note")
+  end
+
   it "rejects a reply to a deleted comment", :aggregate_failures do
     parent_comment = create(:comment, commentable: article, user: user, deleted: true)
 
