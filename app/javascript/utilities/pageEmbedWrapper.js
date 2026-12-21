@@ -9,6 +9,8 @@ const AUTO_SUSPEND_TIMEOUT_MS = 15000;
 const MIN_EMBED_HEIGHT = 150;
 const MAX_EMBED_HEIGHT = 2000;
 const AUTO_HEIGHT_SHRINK_TOLERANCE = 48;
+const AUTO_HEIGHT_WINDOW_MS = 2000;
+const AUTO_HEIGHT_MAX_UPDATES_PER_WINDOW = 12;
 const STATE_KEY = '__foremPageEmbedState';
 const COORDINATOR_BRIDGE_KEY = '__foremPageEmbedCoordinatorBridge';
 
@@ -201,9 +203,24 @@ function renderOverlay(controller, { message, tone = 'neutral', actions = [] }) 
   controller.overlayEl = overlay;
 }
 
+function generateDiscoverNonce() {
+  try {
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(12);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (_err) {
+    // Fallback below
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 function suspendController(controller, reasonText, buttonLabel) {
   controller.suspended = true;
   controller.unresponsive = false;
+  controller.bootLocked = true;
+  controller.discoverNonce = null;
   controller.pendingPingSince = null;
   closeControllerPort(controller);
 
@@ -238,6 +255,9 @@ export function reloadSandboxedEmbed(embedEl) {
   controller.suspended = false;
   controller.pausedByUser = false;
   controller.unresponsive = false;
+  controller.bootLocked = false;
+  controller.discoverNonce = null;
+  controller.resizeTimestamps = [];
   controller.hasLoadedOnce = false;
   controller.expectingReload = true;
   controller.pendingPingSince = null;
@@ -290,8 +310,10 @@ function deferControllerLoad(controller) {
 function sendDiscoverPing(controller) {
   if (!controller?.iframe?.contentWindow) return;
   try {
+    const nonce = generateDiscoverNonce();
+    controller.discoverNonce = nonce;
     controller.iframe.contentWindow.postMessage(
-      { __foremEmbedHost: 'discover' },
+      { __foremEmbedHost: 'discover', nonce },
       '*',
     );
   } catch (_err) {
@@ -366,6 +388,14 @@ function applyAutoHeight(controller, rawHeight) {
   ) {
     return;
   }
+  const now = nowMs();
+  const timestamps = (controller.resizeTimestamps || []).filter(
+    (ts) => now - ts <= AUTO_HEIGHT_WINDOW_MS,
+  );
+  if (timestamps.length >= AUTO_HEIGHT_MAX_UPDATES_PER_WINDOW) {
+    controller.resizeTimestamps = timestamps;
+    return;
+  }
   const clamped = Math.max(
     MIN_EMBED_HEIGHT,
     Math.min(MAX_EMBED_HEIGHT, Math.round(rawHeight)),
@@ -381,6 +411,8 @@ function applyAutoHeight(controller, rawHeight) {
   ) {
     return;
   }
+  timestamps.push(now);
+  controller.resizeTimestamps = timestamps;
   controller.iframe.style.height = `${clamped}px`;
   controller.iframe.setAttribute('height', `${clamped}px`);
 }
@@ -389,6 +421,8 @@ function attachPort(controller, port) {
   closeControllerPort(controller);
   controller.port = port;
   controller.connected = true;
+  controller.bootLocked = true;
+  controller.discoverNonce = null;
   controller.lastPongAt = nowMs();
   controller.pendingPingSince = null;
   port.onmessage = (evt) => handlePortMessage(controller, evt);
@@ -408,15 +442,52 @@ function onGlobalMessage(event) {
 
   for (const controller of controllers.values()) {
     if (controller.iframe?.contentWindow === event.source) {
+      if (controller.bootLocked) {
+        try {
+          port.close?.();
+        } catch (_err) {
+          // Ignore
+        }
+        return;
+      }
+      if (
+        typeof data.nonce === 'string' &&
+        controller.discoverNonce &&
+        data.nonce !== controller.discoverNonce
+      ) {
+        try {
+          port.close?.();
+        } catch (_err) {
+          // Ignore
+        }
+        return;
+      }
       attachPort(controller, port);
       return;
     }
   }
 }
 
+function detachController(controller) {
+  if (!controller) return;
+  closeControllerPort(controller);
+  clearOverlay(controller);
+  if (
+    state.intersectionObserver &&
+    typeof state.intersectionObserver.unobserve === 'function'
+  ) {
+    state.intersectionObserver.unobserve(controller.embedEl);
+  }
+  controllers.delete(controller.embedEl);
+}
+
 function runHeartbeatTick() {
   const now = nowMs();
   controllers.forEach((controller) => {
+    if (!controller.embedEl?.isConnected) {
+      detachController(controller);
+      return;
+    }
     if (!controller.connected || !controller.port) return;
     if (!computeIsActive(controller)) {
       controller.pendingPingSince = null;
@@ -597,7 +668,9 @@ function bindIframeLoadListener(controller) {
 
     controller.hasLoadedOnce = true;
     controller.expectingReload = false;
-    sendDiscoverPing(controller);
+    if (!controller.bootLocked) {
+      sendDiscoverPing(controller);
+    }
   });
 }
 
@@ -617,18 +690,37 @@ export function notifyEmbedFullscreenChange(openEmbedEl) {
 export function prepareEmbedPreviewReload(embedEl, onReloadRequested) {
   const controller = controllers.get(embedEl);
   if (!controller) return;
+  closeControllerPort(controller);
   controller.expectingReload = true;
   controller.suspended = false;
   controller.unresponsive = false;
+  controller.bootLocked = false;
+  controller.discoverNonce = null;
+  controller.resizeTimestamps = [];
   clearOverlay(controller);
   if (typeof onReloadRequested === 'function') {
     controller.onReloadRequested = onReloadRequested;
   }
 }
 
+export function destroySandboxedEmbeds(root) {
+  if (!root) return;
+  controllers.forEach((controller) => {
+    if (
+      controller.embedEl === root ||
+      (typeof root.contains === 'function' && root.contains(controller.embedEl))
+    ) {
+      detachController(controller);
+    }
+  });
+}
+
 export function initializeSandboxedEmbeds(root = document, options = {}) {
   if (!globalThis.__foremInitSandboxedEmbeds) {
     globalThis.__foremInitSandboxedEmbeds = initializeSandboxedEmbeds;
+  }
+  if (!globalThis.__foremDestroySandboxedEmbeds) {
+    globalThis.__foremDestroySandboxedEmbeds = destroySandboxedEmbeds;
   }
   getCoordinatorBridge().notifyFullscreenChange = notifyEmbedFullscreenChange;
 
@@ -682,6 +774,9 @@ export function initializeSandboxedEmbeds(root = document, options = {}) {
         embedEl.dataset.embedPreview === 'true',
       port: null,
       connected: false,
+      bootLocked: false,
+      discoverNonce: null,
+      resizeTimestamps: [],
       inViewport: true,
       pausedByUser: false,
       suspended: false,

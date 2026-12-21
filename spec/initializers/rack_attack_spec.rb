@@ -1167,4 +1167,21 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
       end
     end
   end
+
+  describe "org_directory_preview_throttle_per_minute" do
+    it "throttles signed-out requests to /orgs/:slug/preview after 30 requests per minute", :aggregate_failures do
+      org = create(:organization)
+      headers = { "HTTP_FASTLY_CLIENT_IP" => "198.51.100.88" }
+
+      Timecop.freeze do
+        valid_responses = Array.new(30).map do
+          get organization_directory_preview_path(org.slug), headers: headers
+        end
+        throttled_response = get organization_directory_preview_path(org.slug), headers: headers
+
+        expect(valid_responses).to all(satisfy { |status| status != 429 })
+        expect(throttled_response).to eq(429)
+      end
+    end
+  end
 end

@@ -1002,11 +1002,11 @@ class User < ApplicationRecord
   end
 
   def can_manage_embed_pages?
-    registered? && !actively_spam_or_suspended? && embed_pages_enabled?
+    registered? && !actively_spam_or_suspended? && !limited? && embed_pages_enabled?
   end
 
   def can_serve_embed_pages?
-    registered? && !spam_or_suspended? && embed_pages_enabled?
+    registered? && !spam_or_suspended? && !limited? && embed_pages_enabled?
   end
 
   def reactions_to
@@ -1558,13 +1558,27 @@ class User < ApplicationRecord
       Users::BustCacheWorker.perform_async(target_user_id)
     end
 
+    if role.name.in?(%w[spam suspended limited])
+      ActiveRecord.after_all_transactions_commit do
+        Page.embed_html.where(user_id: target_user_id).pluck(:slug).each do |page_slug|
+          Pages::BustCacheWorker.perform_async(page_slug, nil, target_user_id)
+        end
+      end
+    end
+
     # Check for spam patterns when user gets spam or suspended role
     return unless role.name.in?(%w[spam suspended])
 
     ActiveRecord.after_all_transactions_commit do
-      Page.embed_html.where(user_id: target_user_id).pluck(:slug).each do |page_slug|
-        Pages::BustCacheWorker.perform_async(page_slug, nil, target_user_id)
-      end
+      Organization.joins(:active_memberships)
+        .where(organization_memberships: { user_id: target_user_id })
+        .distinct
+        .find_each do |org|
+          Organizations::BustCacheWorker.perform_async(org.id, org.slug)
+          org.pages.embed_html.pluck(:slug).each do |page_slug|
+            Pages::BustCacheWorker.perform_async(page_slug, org.id)
+          end
+        end
     end
 
     # The domain scan can hit the statement timeout, so keep it out of this
