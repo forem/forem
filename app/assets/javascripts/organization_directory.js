@@ -201,6 +201,7 @@ if (!customElements.get('org-directory-previews')) {
         request?.abort();
         portal.hidden = true;
         portal.classList.remove('is-visible');
+        window.__foremDestroySandboxedEmbeds?.(portal);
         portal.replaceChildren();
       };
       const scheduleHide = (event) => {
@@ -213,7 +214,9 @@ if (!customElements.get('org-directory-previews')) {
       const show = (card, html) => {
         if (!card.isConnected || !card.matches(':hover') || !html) return;
         card.dataset.previewState = 'open';
+        window.__foremDestroySandboxedEmbeds?.(portal);
         portal.innerHTML = html;
+        window.__foremLoadSandboxedEmbeds?.(portal);
         portal.style.visibility = 'hidden';
         portal.hidden = false;
         const rect = card.getBoundingClientRect();

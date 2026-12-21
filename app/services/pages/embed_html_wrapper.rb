@@ -1,9 +1,14 @@
 module Pages
   class EmbedHtmlWrapper
-    SANDBOX_DIRECTIVE = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox".freeze
+    SANDBOX_DIRECTIVE = "allow-scripts allow-popups allow-popups-to-escape-sandbox".freeze
     MAX_TREE_DEPTH = 256
     MAX_DOM_NODES = 15_000
     GUARD_SCRIPT_PATH = Rails.root.join("app/javascript/utilities/embedInnerGuard.js")
+    SAFE_CSP_HOST_REGEXP = /\A[a-z0-9]+(?:[.-][a-z0-9]+)*(?::\d+)?\z/i
+    SAFE_S3_BUCKET_REGEXP = /\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z/i
+    SAFE_AWS_REGION_REGEXP = /\A[a-z0-9-]+\z/i
+    SAFE_CSP_PATH_REGEXP = %r{\A/[a-zA-Z0-9._~/-]*\z}
+    XLINK_NAMESPACE = "http://www.w3.org/1999/xlink".freeze
 
     DANGEROUS_ELEMENTS = %w[base iframe frame frameset portal object embed applet].freeze
     DANGEROUS_META_HTTP_EQUIV = %w[
@@ -80,16 +85,16 @@ module Pages
     private_class_method :legacy_validate_complexity
 
     def self.meta_csp_directives(local_http: Rails.env.local?)
-      local_http_sources = local_http ? " http://localhost:* http://127.0.0.1:*" : ""
-      local_ws_sources = local_http ? " ws://localhost:* ws://127.0.0.1:*" : ""
+      media_sources = (["data:", "blob:"] + first_party_media_sources(local_http: local_http)).join(" ")
+      font_sources = (["data:"] + first_party_asset_sources(local_http: local_http)).join(" ")
       directives = [
         "default-src 'none'",
-        "script-src 'unsafe-inline' https:#{local_http_sources}",
-        "style-src 'unsafe-inline' https: data: blob:#{local_http_sources}",
-        "img-src https: data: blob:#{local_http_sources}",
-        "font-src https: data:#{local_http_sources}",
-        "media-src https: data: blob:#{local_http_sources}",
-        "connect-src https: wss:#{local_http_sources}#{local_ws_sources}",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline' data: blob:",
+        "img-src #{media_sources}",
+        "font-src #{font_sources}",
+        "media-src #{media_sources}",
+        "connect-src 'none'",
         "base-uri 'none'",
         "object-src 'none'",
         "frame-src 'none'",
@@ -101,6 +106,155 @@ module Pages
       directives << "upgrade-insecure-requests" unless local_http
       directives
     end
+
+    def self.first_party_media_sources(local_http: Rails.env.local?)
+      sources = first_party_asset_sources(local_http: local_http).dup
+
+      first_party_app_domains.each do |host|
+        sources << "https://#{host}/uploads/"
+        sources << "https://#{host}/remoteimages/uploads/"
+        if local_http && loopback_host?(host)
+          sources << "http://#{host}/uploads/"
+        end
+      end
+
+      carrierwave_hosts = [
+        ApplicationConfig["CARRIERWAVE_ASSET_HOST"],
+        (CarrierWave::Uploader::Base.asset_host if defined?(CarrierWave::Uploader::Base)),
+      ]
+      carrierwave_hosts.each do |raw_host|
+        origin, base_path = parse_first_party_origin(raw_host, local_http: local_http)
+        next unless origin
+
+        upload_path = base_path.end_with?("/uploads") ? "#{base_path}/" : "#{base_path}/uploads/"
+        sources << "#{origin}#{upload_path}"
+      end
+
+      bucket = ApplicationConfig["AWS_BUCKET_NAME"].to_s.strip
+      if bucket.match?(SAFE_S3_BUCKET_REGEXP)
+        sources << "https://#{bucket}.s3.amazonaws.com/uploads/"
+        region = configured_aws_region
+        if region.match?(SAFE_AWS_REGION_REGEXP)
+          sources << "https://#{bucket}.s3.#{region}.amazonaws.com/uploads/"
+        end
+      end
+
+      if local_http
+        sources << "http://localhost:*/uploads/"
+        sources << "http://127.0.0.1:*/uploads/"
+      end
+
+      sources.uniq
+    end
+
+    def self.first_party_asset_sources(local_http: Rails.env.local?)
+      sources = []
+
+      first_party_app_domains.each do |host|
+        sources << "https://#{host}/assets/"
+        if local_http && loopback_host?(host)
+          sources << "http://#{host}/assets/"
+        end
+      end
+
+      static_hosts = [
+        (ActionController::Base.asset_host if defined?(ActionController::Base)),
+        ApplicationConfig["FASTLY_CDN_URL"],
+      ]
+      static_hosts.each do |raw_host|
+        origin, base_path = parse_first_party_origin(raw_host, local_http: local_http)
+        next unless origin
+
+        asset_path = base_path.end_with?("/assets") ? "#{base_path}/" : "#{base_path}/assets/"
+        sources << "#{origin}#{asset_path}"
+      end
+
+      if local_http
+        sources << "http://localhost:*/assets/"
+        sources << "http://127.0.0.1:*/assets/"
+      end
+
+      sources.uniq
+    end
+
+    def self.first_party_app_domains
+      domains = []
+      domains.concat(Subforem.cached_all_domains) if defined?(Subforem)
+      domains << Settings::General.app_domain if defined?(Settings::General)
+      domains << ApplicationConfig["APP_DOMAIN"]
+      excluded = excluded_image_proxy_hosts
+
+      domains
+        .compact_blank
+        .map { |host| host.to_s.downcase.strip.sub(%r{\Ahttps?://}, "").sub(%r{/.*\z}, "") }
+        .select { |host| host.match?(SAFE_CSP_HOST_REGEXP) && excluded.exclude?(host.sub(/:\d+\z/, "")) }
+        .uniq
+    rescue StandardError
+      []
+    end
+    private_class_method :first_party_app_domains
+
+    def self.excluded_image_proxy_hosts
+      [
+        ApplicationConfig["CLOUDFLARE_IMAGES_DOMAIN"],
+        ApplicationConfig["PRIOR_CLOUDFLARE_IMAGES_DOMAIN"],
+      ]
+        .compact_blank
+        .map { |host| host.to_s.downcase.strip.sub(%r{\Ahttps?://}, "").sub(%r{/.*\z}, "").sub(/:\d+\z/, "") }
+        .uniq
+    end
+    private_class_method :excluded_image_proxy_hosts
+
+    def self.parse_first_party_origin(raw_value, local_http:)
+      uri = parse_origin_uri(raw_value, local_http: local_http)
+      return unless uri
+
+      host_with_port = validated_origin_host(uri)
+      return unless host_with_port
+
+      path = uri.path.to_s.sub(%r{/+\z}, "")
+      return unless path.empty? || path.match?(SAFE_CSP_PATH_REGEXP)
+
+      ["#{uri.scheme.downcase}://#{host_with_port}", path]
+    end
+    private_class_method :parse_first_party_origin
+
+    def self.parse_origin_uri(raw_value, local_http:)
+      return unless raw_value.is_a?(String) && raw_value.present?
+
+      candidate = raw_value.strip
+      candidate = "https://#{candidate}" unless candidate.include?("://")
+      uri = URI.parse(candidate)
+      allowed_schemes = local_http ? %w[https http] : %w[https]
+      return unless allowed_schemes.include?(uri.scheme&.downcase)
+      return if uri.userinfo.present? || uri.query.present? || uri.fragment.present?
+
+      uri
+    rescue URI::InvalidURIError
+      nil
+    end
+    private_class_method :parse_origin_uri
+
+    def self.validated_origin_host(uri)
+      host = uri.host.to_s.downcase
+      return if host.blank? || excluded_image_proxy_hosts.include?(host)
+
+      host_with_port = uri.port && uri.port != uri.default_port ? "#{host}:#{uri.port}" : host
+      host_with_port if host_with_port.match?(SAFE_CSP_HOST_REGEXP)
+    end
+    private_class_method :validated_origin_host
+
+    def self.configured_aws_region
+      (ApplicationConfig["AWS_UPLOAD_REGION"].presence ||
+        ApplicationConfig["AWS_DEFAULT_REGION"].presence).to_s.strip
+    end
+    private_class_method :configured_aws_region
+
+    def self.loopback_host?(host)
+      stripped = host.to_s.downcase.sub(/:\d+\z/, "")
+      %w[localhost 127.0.0.1].include?(stripped)
+    end
+    private_class_method :loopback_host?
 
     def self.meta_csp_content(local_http: Rails.env.local?)
       # `upgrade-insecure-requests` is valid in HTTP CSP headers; omit from <meta>
@@ -145,10 +299,16 @@ module Pages
     end
 
     def self.wrapper_digest
+      payload = [
+        SANDBOX_DIRECTIVE,
+        meta_csp_content(local_http: false),
+        BASE_WRAPPER_CSS,
+        inner_guard_source,
+      ].join("\n")
       if Rails.env.development?
-        Digest::SHA256.hexdigest("#{BASE_WRAPPER_CSS}\n#{inner_guard_source}").first(12)
+        Digest::SHA256.hexdigest(payload).first(12)
       else
-        @wrapper_digest ||= Digest::SHA256.hexdigest("#{BASE_WRAPPER_CSS}\n#{inner_guard_source}").first(12)
+        @wrapper_digest ||= Digest::SHA256.hexdigest(payload).first(12)
       end
     end
 
@@ -261,6 +421,10 @@ module Pages
         sanitize_link_node!(link)
       end
 
+      doc.css("a").each do |link|
+        sanitize_svg_xlink_node!(link)
+      end
+
       doc.css("img").each do |img|
         img["loading"] = "lazy" if img["loading"].blank?
         img["decoding"] = "async" if img["decoding"].blank?
@@ -278,6 +442,26 @@ module Pages
       normalized = href.gsub(/[\x00-\x20]+/, "").downcase
       if normalized.match?(UNSAFE_URI_SCHEME_REGEXP) || unsafe_explicit_scheme?(normalized)
         link.remove_attribute("href")
+        return
+      end
+
+      link["target"] = "_blank"
+      existing_rel = link["rel"].to_s.split(/\s+/).compact_blank
+      link["rel"] = (existing_rel | %w[noopener noreferrer]).join(" ")
+    end
+
+    def sanitize_svg_xlink_node!(link)
+      xlink_attr = link.attribute_nodes.detect do |attr|
+        attr.name == "href" && attr.namespace&.href == XLINK_NAMESPACE
+      end
+      return unless xlink_attr
+
+      href = xlink_attr.value.to_s.strip
+      return if href.blank? || href.start_with?("#")
+
+      normalized = href.gsub(/[\x00-\x20]+/, "").downcase
+      if normalized.match?(UNSAFE_URI_SCHEME_REGEXP) || unsafe_explicit_scheme?(normalized)
+        xlink_attr.remove
         return
       end
 
@@ -364,6 +548,8 @@ module Pages
       config_json = JSON.generate(
         blockedHosts: @blocked_hosts,
         allowLocalHttp: @local_http,
+        allowExternalNetwork: false,
+        lockdown: true,
       ).gsub("</", '<\/')
 
       "(() => { #{self.class.inner_guard_source}\ninitEmbedInnerGuard(#{config_json}, window, document); })();"

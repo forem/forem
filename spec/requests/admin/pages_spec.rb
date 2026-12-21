@@ -26,6 +26,19 @@ RSpec.describe "/admin/customization/pages" do
       get new_admin_page_path, params: { page: page.id }
       expect(response.body).to include(" (Forking <code style='margin-left: 8px;'>#{page.slug}</code>)")
     end
+
+    it "prevents forking embed_html pages and hides their Fork button", :aggregate_failures do
+      owner = create(:user, username: "embedforkuser")
+      embed_page = create(:page, user: owner, title: "Sandboxed Widget", body_html: "<script>alert(1)</script>")
+      sign_in create(:user, :admin)
+
+      get admin_pages_path
+      expect(response.body).not_to include(new_admin_page_path(page: embed_page.id))
+
+      get new_admin_page_path, params: { page: embed_page.id }
+      expect(response).to redirect_to(admin_pages_path)
+      expect(flash[:error]).to eq(I18n.t("admin.pages_controller.cannot_fork_embed_html"))
+    end
   end
 
   describe "removing the social image" do

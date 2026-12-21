@@ -24,6 +24,20 @@ RSpec.describe OrganizationPolicy, type: :policy do
     it { is_expected.to forbid_actions(%i[create update]) }
   end
 
+  context "when user is a suspended or spam org admin" do
+    subject(:organization_policy) { described_class.new(user, org) }
+
+    let(:user) { create(:user) }
+    let(:org)  { create(:organization) }
+
+    before do
+      create(:organization_membership, user: user, organization: org, type_of_user: "admin")
+      user.add_role(:suspended)
+    end
+
+    it { is_expected.to forbid_action(:update) }
+  end
+
   context "when user is an org admin of an org" do
     subject(:organization_policy) { described_class.new(user, org) }
 

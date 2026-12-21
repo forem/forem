@@ -17,7 +17,7 @@ class OrganizationDirectoryController < ApplicationController
     @showcases = showcase_list.to_set
     @rich_previews = rich_preview_list.to_set
     verified = Organization.where(verified: true)
-    auto_elevated = verified.or(Organization.where(id: showcase_list))
+    auto_elevated = org_readme_globally_enabled? ? verified : verified.or(Organization.where(id: showcase_list))
     elevated = Organization.where(directory_featured: true).or(auto_elevated.where(directory_featured: nil))
     @status = params[:status].presence_in(%w[verified showcase]) || "all"
     base_scope = Organization.where(directory_priority: 0..)
@@ -64,13 +64,33 @@ class OrganizationDirectoryController < ApplicationController
     main_page = pages.first
     return head :no_content unless main_page
 
-    custom_preview = org.pages.find_by(slug: "#{org.slug}/embed/preview", template: "embed_html")
+    custom_preview = if custom_preview_eligible?(org)
+                       org.pages.find_by(slug: "#{org.slug}/embed/preview", template: "embed_html")
+                     end
     tabs = custom_preview ? [] : pages.where(show_in_navigation: true).limit(5).pluck(:title)
+    set_cache_control_headers
+    surrogate_keys = [org.record_key]
+    if custom_preview
+      surrogate_keys << "show-page-#{custom_preview.slug}"
+      surrogate_keys << "embed-html-wrapper-#{Pages::EmbedHtmlWrapper.wrapper_digest}"
+    end
+    set_surrogate_key_header(surrogate_keys)
     render partial: "organization_directory/preview", layout: false,
            locals: { org: org, main_page: main_page, tabs: tabs, custom_preview: custom_preview }
   end
 
   private
+
+  def org_readme_globally_enabled?
+    Flipper[:org_readme].gate_values.boolean
+  end
+
+  def custom_preview_eligible?(org)
+    return false unless org.can_serve_embed_pages?
+    return true unless org_readme_globally_enabled?
+
+    org.verified? || org.directory_featured? || org.fully_trusted?
+  end
 
   def status_scope_for(base_scope, showcase_list)
     case @status
@@ -91,11 +111,16 @@ class OrganizationDirectoryController < ApplicationController
     rich_previews = if showcases.empty?
                       []
                     else
-                      Page.joins(:organization)
+                      scope = Page.joins(:organization)
                         .where(organization_id: showcases, template: "embed_html")
                         .where("pages.slug = organizations.slug || '/embed/preview'")
-                        .distinct
-                        .pluck(:organization_id)
+                      if org_readme_globally_enabled?
+                        scope = scope.where(
+                          "organizations.verified = TRUE OR organizations.directory_featured = TRUE " \
+                          "OR organizations.fully_trusted = TRUE",
+                        )
+                      end
+                      scope.distinct.pluck(:organization_id)
                     end
     [showcases, rich_previews]
   end

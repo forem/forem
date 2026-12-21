@@ -26,6 +26,7 @@ module Rack
     NEW_ARTICLE_PATH_REGEX = %r{\A(?:/locale/[^/]+)?/new(?:/[^/]+)?(?:\.[^/.?]+)?\z}
     MAGIC_LINK_CREATE_PATH_REGEX = %r{\A(?:/locale/[^/]+)?/magic_links(?:\.[^/.?]+)?\z}
     MAGIC_LINK_SHOW_PATH_REGEX = %r{\A(?:/locale/[^/]+)?/magic_links/(?!new(?:\.[^/.?]+)?\z)[^/]+\z}
+    ORG_DIRECTORY_PREVIEW_PATH_REGEX = %r{\A(?:/locale/[^/]+)?/orgs/[^/]+/preview(?:\.[^/.?]+)?\z}
 
     # Method that checks API Key from the request and returns true if it
     # belongs to an admin, false otherwise
@@ -185,6 +186,10 @@ module Rack
         ActionDispatch::Request.new(env).query_parameters.key?("agent_view")
       rescue ActionDispatch::Http::Parameters::ParseError, Rack::Utils::InvalidParameterError
         query_string.to_s.match?(/(?:\A|&)agent_view=/i)
+      end
+
+      def org_directory_preview?
+        (get? || head?) && normalized_path.match?(ORG_DIRECTORY_PREVIEW_PATH_REGEX)
       end
 
       private
@@ -420,6 +425,18 @@ module Rack
 
     throttle("agent_view_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
       if request.agent_view_preview? && !verified_signed_in?(request)
+        request.track_and_return_ip
+      end
+    end
+
+    throttle("org_directory_preview_throttle_per_minute", limit: 30, period: 1.minute) do |request|
+      if request.org_directory_preview? && !user_signed_in?(request)
+        request.track_and_return_ip
+      end
+    end
+
+    throttle("org_directory_preview_signed_in_throttle_per_minute", limit: 60, period: 1.minute) do |request|
+      if request.org_directory_preview? && user_signed_in?(request)
         request.track_and_return_ip
       end
     end

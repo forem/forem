@@ -265,6 +265,21 @@ class Organization < ApplicationRecord
     pages.embed_html.order(:created_at, :id)
   end
 
+  def can_serve_embed_pages?
+    return false unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[self])
+
+    if active_memberships.exists?
+      blocked_user_ids = UserRole.joins(:role).where(roles: { name: %w[spam suspended] }).select(:user_id)
+      return false unless active_users.where.not(id: blocked_user_ids).exists?
+
+      if !verified? && !fully_trusted? && baseline_score.zero? && active_users.sum(:score).negative?
+        return false
+      end
+    end
+
+    true
+  end
+
   def main_page
     ordered_pages.first
   end
