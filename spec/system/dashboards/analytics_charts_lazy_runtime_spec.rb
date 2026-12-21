@@ -38,6 +38,36 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_css("#reactions-chart .apexcharts-canvas")
     expect(page).to have_css('script[data-apex-charts-runtime-bundle="true"]', count: 1, visible: :all)
     expect(page).to have_css('.summary-stats[aria-busy="false"]')
+    expect(page).to have_css('details[data-chart-table-for="readers-chart"]:not([open])')
+    expect(page).to have_css('details[data-chart-table-for="reactions-chart"]:not([open])')
+    expect(page).to have_css('details[data-chart-table-for="comments-chart"]:not([open])')
+    expect(page).to have_css('details[data-chart-table-for="followers-chart"]:not([open])')
+    expect(page).to have_css('#readers-chart svg.apexcharts-svg[aria-describedby="readers-chart-table-summary"]')
+    expect(find("#readers-chart svg.apexcharts-svg")["aria-label"]).to include("Readers")
+    page.execute_script(
+      "document.querySelector('#readers-chart svg.apexcharts-svg').dataset.beforeToggle = 'true'",
+    )
+    find_by_id("readers-chart-table-summary").click
+    expect(page).to have_css("#readers-chart-table tbody tr")
+    expect(page.evaluate_script(<<~JS)).to eq("auto")
+      getComputedStyle(
+        document.querySelector('details[data-chart-table-for="readers-chart"] .analytics-chart-table__scroll')
+      ).overflowX
+    JS
+    expect(page.evaluate_script("document.body.scrollWidth")).to be <= 390
+    find_by_id("readers-chart-table-summary").click
+    find_by_id("reactions-chart-table-summary").click
+    expect(page).to have_css("#reactions-chart-table tbody tr")
+    expect(page.evaluate_script(<<~JS)).to be(true)
+      (() => {
+        const region = document.querySelector(
+          'details[data-chart-table-for="reactions-chart"] .analytics-chart-table__scroll'
+        );
+        return getComputedStyle(region).overflowX === 'auto' && region.scrollWidth > region.clientWidth;
+      })()
+    JS
+    expect(page.evaluate_script("document.body.scrollWidth")).to be <= 390
+    find_by_id("reactions-chart-table-summary").click
     expect(page).to have_css("[data-heatmap-date]")
     expect(page.evaluate_script("typeof window.Forem?.ApexCharts")).to eq("function")
 
@@ -73,6 +103,7 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_css(".dashboard-heatmap[aria-busy='false'] #dashboard-heatmap .apexcharts-canvas")
     expect(page).to have_css("[data-heatmap-subtitle]", text: year)
     expect(page).to have_no_css("[data-heatmap-error]")
+    expect(page).to have_css('#readers-chart svg.apexcharts-svg[data-before-toggle="true"]')
     expect(page.evaluate_script(audience_position)).to be_within(1).of(original_top)
     expect(page.evaluate_script("document.body.scrollWidth")).to be <= 390
 
@@ -101,7 +132,16 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page.evaluate_script("window.scrollY")).to be_within(1).of(scroll_position)
     expect(page.evaluate_script(breakdown_height)).to eq(reserved_height)
 
+    expect(page).to have_css("#readers-chart svg.apexcharts-svg")
+    page.execute_script(
+      "document.querySelector('#readers-chart svg.apexcharts-svg').dataset.beforeResize = 'true'",
+    )
     page.current_window.resize_to(1440, 1000)
+    expect(page).to have_no_css("#readers-chart svg.apexcharts-svg[data-before-resize]")
+    expect(page).to have_css(
+      '#readers-chart svg.apexcharts-svg[aria-describedby="readers-chart-table-summary"][aria-label*="Readers"]',
+    )
+    expect(page).to have_css('details[data-chart-table-for="readers-chart"]', count: 1)
 
     org = create(:organization)
     create(:organization_membership, user: user, organization: org, type_of_user: :admin)
@@ -115,6 +155,12 @@ RSpec.describe "Dashboard and post analytics", :js do
     expect(page).to have_no_css(".dashboard-analytics, .dashboard-heatmap")
     expect(page).to have_no_css('link[href*="dashboard_page"]', visible: :all)
     retry_period("article_id", article.id)
+    expect(page).to have_css('details[data-chart-table-for="readers-chart"]:not([open])')
+    expect(page.evaluate_script(<<~JS)).to be >= 380
+      parseFloat(
+        getComputedStyle(document.querySelector('#readers-chart').closest('.charts-container')).minHeight
+      )
+    JS
     expect(page).to have_no_css("#followers-card")
     expect(page).to have_link(article.title, href: article.current_state_path)
   ensure
