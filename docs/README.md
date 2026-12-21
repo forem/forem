@@ -19,6 +19,7 @@ For platform-wide guides, getting started tutorials, and API references, please 
 
 ### 🔒 Authentication & Access
 - **[Delegated API Access](delegated_access.md)** - Specification for short-lived RFC 9068 access-token JWTs from trusted delegation services without shared secrets.
+- **[Testing OAuth and OmniAuth Flows](testing_oauth_omniauth.md)** - Testing Forem's real OmniAuth OAuth handshake locally or in E2E/CI without registering provider apps.
 
 ### 📋 Features & Workflows
 - **[Agent Pages & Agent Billboards Guide](agent_pages.md)** - Vendor-agnostic Markdown & slim HTML delivery for AI agents on canonical URLs, Fastly Edge Dictionary agent-by-agent rollout, `?agent_view=` previews, native `agent_post`/`agent_page` Billboards, and optional external ad decision provider integration.
