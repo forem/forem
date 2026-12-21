@@ -166,6 +166,57 @@ RSpec.describe "Stories::TaggedArticlesIndex" do
           expect(queries.first).not_to include('"articles"."score" >=')
         end
 
+        it "coalesces published predicates only on unbounded default tag feeds without changing results",
+           :aggregate_failures do
+          stub_const("Stories::TaggedArticlesController::SIGNED_OUT_RECORD_COUNT", 1)
+          first_page = create(:article, :past, user: user, tags: tag.name, featured: true,
+                                               past_published_at: 2.days.ago)
+          second_page = create(:article, :past, user: user, tags: tag.name, featured: true,
+                                                past_published_at: 1.day.ago)
+          draft = create(:article, user: user, tags: tag.name, featured: true, published: false)
+          scheduled = create(:article, user: user, tags: tag.name, featured: true, published_at: 1.day.from_now)
+          nil_published = create(:article, user: user, tags: tag.name, featured: true)
+          [first_page, second_page, draft, scheduled].zip([500, 100, 400, 300]).each do |record, score|
+            record.update_column(:hotness_score, score)
+          end
+          nil_published.update_columns(published: true, published_at: nil, hotness_score: 350)
+
+          capture = lambda do |path, marker = "hotness_score"|
+            sql = []
+            cb = ->(*, payload) { sql << payload[:sql] if payload[:sql].include?(marker) }
+            ActiveSupport::Notifications.subscribed(cb, "sql.active_record") { get path }
+            sql.first
+          end
+
+          bare_published = /"articles"\."published" = (?:TRUE|\$\d+)\b/i
+          page_two_sql = capture.call("/t/#{tag.name}/page/2")
+          expect(response).to have_http_status(:ok)
+          expect(controller.instance_variable_get(:@stories).map(&:id)).to eq([second_page.id])
+          expect(page_two_sql).to include("COALESCE(articles.published AND articles.published_at <=")
+          expect(page_two_sql).not_to match(bare_published)
+
+          approval_tag = create(:tag, supported: true, requires_approval: true)
+          create_list(:article, 2, user: user, tags: approval_tag.name, approved: true, featured: true, score: 20)
+          [
+            ["/t/#{tag.name}", "hotness_score"],
+            ["/t/#{tag.name}/latest", 'ORDER BY "articles"."published_at" DESC'],
+            ["/t/#{tag.name}/top/week", 'ORDER BY "articles"."score" DESC'],
+            ["/t/#{approval_tag.name}/page/2", "hotness_score"],
+          ].each do |path, marker|
+            sql = capture.call(path, marker)
+            expect(response).to have_http_status(:ok)
+            expect(sql).to match(bare_published)
+            expect(sql).not_to include("COALESCE(articles.published AND")
+          end
+
+          sign_in user
+          signed_in_sql = capture.call("/t/#{tag.name}")
+          expect(response).to have_http_status(:ok)
+          expect(controller.instance_variable_get(:@stories).map(&:id)).to eq([first_page.id, second_page.id])
+          expect(signed_in_sql).to include("COALESCE(articles.published AND articles.published_at <=")
+          expect(signed_in_sql).not_to match(bare_published)
+        end
+
         it "renders page when tag is not supported but has at least one approved article", :aggregate_failures do
           create(:article, :past, user: user, published: true, approved: true, tags: unsupported_tag,
                                   past_published_at: 5.years.ago)
