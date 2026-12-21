@@ -106,6 +106,21 @@ pt:
     follower_engagement_detail: "(%{engaged} de %{total})"
     dashboard_analytics_no_data: Nenhum dado disponível para este período
     dashboard_analytics_no_referrers: Ainda sem fontes de tráfego
+    dashboard_analytics_view_as_table: Ver como tabela
+    dashboard_analytics_date: Data
+    dashboard_analytics_chart_aria_label: "Gráfico de %{title} de %{start} a %{end}"
+    dashboard_analytics_chart_aria_label_single: "Gráfico de %{title} em %{date}"
+    dashboard_analytics_chart_range_aria_label: "Seletor de intervalo de datas para %{title}"
+    dashboard_analytics_series_total: Total
+    dashboard_analytics_series_likes: Curtidas
+    dashboard_analytics_series_unicorns: Unicórnios
+    dashboard_analytics_series_exploding_heads: Cabeças explodindo
+    dashboard_analytics_series_raised_hands: Mãos levantadas
+    dashboard_analytics_series_fire: Fogo
+    dashboard_analytics_series_gems: Joias
+    dashboard_analytics_series_reads: Leituras
+    dashboard_analytics_series_avg_read_time: Tempo médio de leitura (s)
+    dashboard_analytics_series_total_followers: Total de seguidores
     stats_by: por
     editor_new_title: Novo título do post aqui...
     editor_body_placeholder: Escreva o conteúdo do seu post aqui...
