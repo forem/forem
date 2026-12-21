@@ -182,6 +182,16 @@ RSpec.describe "UserProfiles" do
     end
 
     context "when organization" do
+      it "exposes the organization for page view tracking on full and internal navigations", :aggregate_failures do
+        [organization.path, "#{organization.path}?i=i"].each do |path|
+          get path
+
+          page_content = Nokogiri::HTML(response.body).at_css("#page-content-inner")
+          expect(page_content["data-viewable-type"]).to eq("Organization")
+          expect(page_content["data-viewable-id"]).to eq(organization.id.to_s)
+        end
+      end
+
       it "renders a no-article organization with noindex, no feed link, sanitized fields, and sidebar users",
          :aggregate_failures do
         user_with_image = create(
