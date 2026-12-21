@@ -1,15 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/NestedGroups
 RSpec.describe "Stories::TaggedArticlesIndex" do
   describe "tag index pages" do
     context "with tag, article, and organization fixtures" do
       describe "GET /tag/:tag" do
-        let(:user) { create(:user) }
-        let(:tag) { create(:tag) }
-        let(:org) { create(:organization) }
+        # Clear RequestStore before before_all and refind shared records after rollback.
+        let_it_be(:user, refind: true) do
+          RequestStore.clear!
+          create(:user)
+        end
+        let_it_be(:tag, refind: true) { create(:tag) }
+        let_it_be(:org, refind: true) { create(:organization) }
+        let_it_be(:unsupported_tag, refind: true) { create(:tag, supported: false) }
         let(:article) { create(:article, user: user, tags: tag.name, score: 5) }
-        let(:unsupported_tag) { create(:tag, supported: false) }
 
         def create(name, *traits, **options)
           opts = traits.last.is_a?(Hash) ? traits.pop.merge(options) : options
