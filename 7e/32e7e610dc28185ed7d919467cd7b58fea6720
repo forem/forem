@@ -1,0 +1,128 @@
+app/assets/javascripts/organization_directory.js
+  h_f968154a99632d 204,217,219
+app/assets/stylesheets/ltags/PageTag.scss
+  h_f968154a99632d 200-201
+app/controllers/admin/org_features_controller.rb
+  h_f968154a99632d 79-81
+app/controllers/admin/organizations_controller.rb
+  h_f968154a99632d 218-223
+app/controllers/admin/pages_controller.rb
+  h_f968154a99632d 51-54
+app/controllers/api/v1/pages_controller.rb
+  h_f968154a99632d 70-71,143,253
+app/controllers/concerns/owned_page_management.rb
+  h_f968154a99632d 32,41-42
+app/controllers/liquid_embeds_controller.rb
+  h_f968154a99632d 31,45
+app/controllers/organization_directory_controller.rb
+  h_f968154a99632d 20,67-69,71-77,84-94,114,117-123
+app/controllers/organization_embeds_controller.rb
+  h_f968154a99632d 118
+app/controllers/organization_pages_controller.rb
+  h_f968154a99632d 20-23,27-30,35,37,51-53,58,60,75-77,96
+app/controllers/user_embed_pages_controller.rb
+  h_f968154a99632d 63,66-67,86-88
+app/javascript/article-form/components/Preview.jsx
+  h_f968154a99632d 9,156
+app/javascript/orgPageEditor/OrgPageEditor.jsx
+  h_f968154a99632d 5,25,28-34,142
+app/javascript/packs/initializers/initializeCommentPreview.js
+  h_f968154a99632d 3,22
+app/javascript/utilities/__tests__/embedInnerGuard.test.js
+  h_f968154a99632d 192,195,200-208,261-281,313,349,525-619
+app/javascript/utilities/__tests__/pageEmbedWrapper.test.js
+  h_f968154a99632d 4,6,119-122,445-539
+app/javascript/utilities/embedInnerGuard.js
+  h_f968154a99632d 29-30,173-174,204,585,601-608,610,641-642,944-947,1181-1193,1199,1204,1214,1219,1419-1421,1425,1427-1434,1438,1443-1444,1689-1745
+app/javascript/utilities/pageEmbedSandboxLoader.js
+  h_f968154a99632d 31-33
+app/javascript/utilities/pageEmbedWrapper.js
+  h_f968154a99632d 12-13,206-218,222-223,258-260,313-314,316,391-398,414-415,424-425,445-464,471-483,487-490,671-673,693,697-699,706-717,722-724,777-779
+app/liquid_tags/page_tag.rb
+  h_f968154a99632d 83,91-92,100-101,109-110,118-119,365,513-521
+app/models/organization.rb
+  h_f968154a99632d 268-282
+app/models/settings/rate_limit.rb
+  h_f968154a99632d 90
+app/models/user.rb
+  h_f968154a99632d 1005,1009,1561-1568,1573-1581
+app/policies/organization_policy.rb
+  h_f968154a99632d 11
+app/services/organizations/delete.rb
+  h_f968154a99632d 17
+app/services/pages/embed_html_wrapper.rb
+  h_f968154a99632d 3,7-11,88-89,92-97,110-258,302-307,309,311,424-427,453-472,551-552
+app/services/rate_limit_checker.rb
+  h_f968154a99632d 22
+app/views/admin/pages/index.html.erb
+  h_f968154a99632d 55-57
+app/views/liquids/_page.html.erb
+  h_f968154a99632d 5,36-38
+app/views/organization_directory/_preview.html.erb
+  h_f968154a99632d 2-4
+config/initializers/rack_attack.rb
+  h_f968154a99632d 29,191-194,432-443
+config/locales/controllers/admin/en.yml
+  h_f968154a99632d 193
+config/locales/controllers/admin/fr.yml
+  h_f968154a99632d 193
+config/locales/controllers/admin/pt.yml
+  h_f968154a99632d 158
+config/locales/liquid_tags/en.yml
+  h_f968154a99632d 84
+config/locales/liquid_tags/fr.yml
+  h_f968154a99632d 84
+config/locales/liquid_tags/pt.yml
+  h_f968154a99632d 84
+config/locales/services/en.yml
+  h_f968154a99632d 69
+config/locales/services/fr.yml
+  h_f968154a99632d 69
+config/locales/services/pt.yml
+  h_f968154a99632d 69
+config/locales/views/organizations/en.yml
+  h_f968154a99632d 69
+config/locales/views/organizations/fr.yml
+  h_f968154a99632d 69
+config/locales/views/organizations/pt.yml
+  h_f968154a99632d 69
+spec/initializers/rack_attack_spec.rb
+  h_f968154a99632d 1170-1186
+spec/liquid_tags/page_tag_spec.rb
+  h_f968154a99632d 342-343,419-429
+spec/policies/organization_policy_spec.rb
+  h_f968154a99632d 27-40
+spec/requests/admin/org_features_spec.rb
+  h_f968154a99632d 45,47,52-53
+spec/requests/admin/organizations_org_features_spec.rb
+  h_f968154a99632d 34,36-45,51-52
+spec/requests/admin/pages_spec.rb
+  h_f968154a99632d 29-41
+spec/requests/api/v1/pages_embed_html_spec.rb
+  h_f968154a99632d 427-439
+spec/requests/liquid_embeds_spec.rb
+  h_f968154a99632d 96-124
+spec/requests/organization_directory_spec.rb
+  h_f968154a99632d 39,41-42,46-49,52-54,58-86,227-228,235-239
+spec/requests/organization_embeds_spec.rb
+  h_f968154a99632d 42,143-148,246-265
+spec/requests/organization_pages_spec.rb
+  h_f968154a99632d 348-380
+spec/requests/user_embed_pages_spec.rb
+  h_f968154a99632d 245-253,435-453
+spec/services/organizations/delete_spec.rb
+  h_f968154a99632d 31-46
+spec/services/pages/embed_html_wrapper_spec.rb
+  h_f968154a99632d 254-319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7e32e7e610dc28185ed7d919467cd7b58fea6720",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
