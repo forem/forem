@@ -259,6 +259,20 @@ RSpec.describe "Public Markdown renditions" do
     expect(response.media_type).to eq("text/html")
   end
 
+  it "answers unacceptable and malformed Accept headers without a cacheable response", :aggregate_failures do
+    org = create(:organization)
+
+    get "/#{org.slug}/members", headers: { "Accept" => "text/plain" }
+    expect(response).to have_http_status(:not_acceptable)
+    expect(response.headers["Cache-Control"]).to include("no-store")
+    expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    expect(response.headers["Vary"].to_s.split(/,\s*/)).to include("Accept")
+
+    get "/", headers: { "Accept" => "text/markdown;;q=1" }
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("text/markdown")
+  end
+
   it "keeps named index content separate from the homepage" do
     page = create(:page, slug: "index", is_top_level_path: true)
     get "/index"
