@@ -361,6 +361,13 @@ class Tag < ActsAsTaggableOn::Tag
   def bust_cache
     Tags::BustCacheWorker.perform_async(name)
     Rails.cache.delete("view-helper-#{name}/tag_colors")
+    FlareTag.bust_tags_cache if flare_tag?
+  end
+
+  def flare_tag?
+    FlareTag::FLARE_TAG_IDS_HASH.value?(id) ||
+      Constants::Tags::FLARE_TAG_NAMES.include?(name) ||
+      Constants::Tags::FLARE_TAG_NAMES.include?(name_before_last_save)
   end
 
   # Edge-cached tag lists (e.g. /api/tags, or a ?name= lookup that found
