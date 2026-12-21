@@ -1,18 +1,39 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboard do
-  let(:organization) { build(:organization) }
+  let(:organization) { build_stubbed(:organization, profile_image: nil) }
   let(:billboard) { build(:billboard, organization: nil) }
-  let(:audience_segment) { create(:audience_segment) }
+
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
 
   def create(name, *traits_and_overrides, &block)
-    if name == :billboard
-      overrides = traits_and_overrides.extract_options!
+    overrides = traits_and_overrides.extract_options!
+    case name
+    when :billboard
       overrides[:organization] = nil unless overrides.key?(:organization) || overrides.key?(:organization_id)
       overrides[:name] = "Billboard" unless overrides.key?(:name)
-      return super(name, *traits_and_overrides, **overrides, &block)
+    when :article
+      overrides[:user] = user unless overrides.key?(:user) || overrides.key?(:user_id)
+      unless overrides.key?(:tag_list) || overrides.key?(:tags) || overrides.key?(:with_tags)
+        overrides[:with_tags] = false
+      end
+      overrides[:with_main_image] = false unless overrides.key?(:main_image) || overrides.key?(:with_main_image)
     end
-    super
+    super(name, *traits_and_overrides, **overrides, &block)
+  end
+
+  def build(name, *traits_and_overrides, &block)
+    overrides = traits_and_overrides.extract_options!
+    if name == :billboard
+      overrides[:organization] = nil unless overrides.key?(:organization) || overrides.key?(:organization_id)
+    elsif name == :user
+      overrides[:profile_image] = nil unless overrides.key?(:profile_image)
+    end
+    super(name, *traits_and_overrides, **overrides, &block)
   end
 
   def create_list(name, amount, *traits_and_overrides)
@@ -24,7 +45,7 @@ RSpec.describe Billboard do
   it_behaves_like "Taggable"
 
   describe "#update_links_with_bb_param" do
-    let(:billboard) do
+    let_it_be(:billboard, refind: true) do
       create(:billboard,
              body_markdown: "Some content with [a link](https://example.com).",
              processed_html: '<p>Some content with <a href="https://example.com">a link</a>.</p>')
@@ -90,6 +111,8 @@ RSpec.describe Billboard do
   end
 
   describe "validations" do
+    let_it_be(:audience_segment) { create(:audience_segment) }
+
     describe "builtin validations" do
       subject { billboard }
 
@@ -265,7 +288,6 @@ RSpec.describe Billboard do
 
   context "when parsing liquid tags" do
     it "renders username embed" do
-      user = create(:user)
       url = "#{URL.url}/#{user.username}"
       allow(UnifiedEmbed::Tag).to receive(:validate_link).with(any_args).and_return(url)
       username_ad = create(:billboard, body_markdown: "Hello! {% embed #{url}} %}")
@@ -277,11 +299,11 @@ RSpec.describe Billboard do
     it "renders survey tag" do
       survey = create(:survey)
       create(:poll, survey: survey)
-      admin_user = create(:user, :admin)
+      user.add_role(:admin)
 
       survey_billboard = create(:billboard,
                                 body_markdown: "Take our survey! {% survey #{survey.id} %}",
-                                creator: admin_user)
+                                creator: user)
       expect(survey_billboard.processed_html).to include("survey_#{survey.id}")
       expect(survey_billboard.processed_html).to include(survey.title)
     end
@@ -322,7 +344,7 @@ RSpec.describe Billboard do
   end
 
   context "when callbacks are triggered before save" do
-    before { billboard.save! }
+    let_it_be(:billboard, refind: true) { create(:billboard) }
 
     it "generates #processed_html from #body_markdown" do
       expect(billboard.processed_html).to start_with("<p>Hello <em>hey</em> Hey hey")
@@ -688,7 +710,7 @@ RSpec.describe Billboard do
   end
 
   describe "#update_exclude_article_ids" do
-    let(:article) { create(:article) }
+    let_it_be(:article) { create(:article) }
 
     it "extracts article IDs from internal/subforem links and ignores external or invalid paths", :aggregate_failures do
       app_url = URI.parse(URL.url)
@@ -705,7 +727,7 @@ RSpec.describe Billboard do
         { body_markdown: "Check out this great post: [link](https://customdomain.com#{article.path})" },
         { body_markdown: "Check out this great post: [link](https://#{subforem_domain}#{article.path})" },
       ].each do |attrs|
-        bb = build(:billboard, **attrs)
+        bb = build(:billboard, name: "Billboard", **attrs)
         expect { bb.save! }.to change(bb, :exclude_article_ids).from([]).to([article.id])
       end
 
@@ -713,7 +735,7 @@ RSpec.describe Billboard do
         "Check out this great post: [link](https://external-domain.com#{article.path})",
         "Check out this great post: [link](/not-a-real-path)",
       ].each do |markdown|
-        bb = build(:billboard, body_markdown: markdown)
+        bb = build(:billboard, name: "Billboard", body_markdown: markdown)
         expect { bb.save! }.not_to change(bb, :exclude_article_ids)
       end
     end
@@ -919,7 +941,7 @@ RSpec.describe Billboard do
   end
 
   describe "#update_event_counts_when_taking_down" do
-    let!(:active_billboard) { create(:billboard, published: true, approved: true) }
+    let_it_be(:active_billboard, refind: true) { create(:billboard, published: true, approved: true) }
 
     before do
       # Make sure Sidekiq is in fake mode and clear any existing jobs
@@ -947,10 +969,7 @@ RSpec.describe Billboard do
     end
 
     context "when the billboard is already down" do
-      before do
-        active_billboard.update!(approved: false, published: false)
-        Sidekiq::Worker.clear_all
-      end
+      let_it_be(:active_billboard, refind: true) { create(:billboard, published: false, approved: false) }
 
       it "does not enqueue a worker if approved remains false" do
         expect do
@@ -981,7 +1000,7 @@ RSpec.describe Billboard do
   end
 
   describe ".for_display" do
-    let!(:paired_bb) do
+    let_it_be(:paired_bb) do
       create(
         :billboard,
         placement_area: "digest_second",
@@ -990,7 +1009,7 @@ RSpec.describe Billboard do
       )
     end
 
-    let!(:other_bb) do
+    let_it_be(:other_bb) do
       create(
         :billboard,
         placement_area: "digest_second",
@@ -1000,7 +1019,7 @@ RSpec.describe Billboard do
     end
 
     context "when delivery rate configuration is set" do
-      let!(:config) do
+      let_it_be(:config, refind: true) do
         BillboardPlacementAreaConfig.create!(placement_area: "digest_second", signed_in_rate: 0, signed_out_rate: 50)
       end
 
@@ -1111,7 +1130,7 @@ RSpec.describe Billboard do
   end
 
   describe "#check_and_handle_delivery_limits" do
-    let(:billboard) { create(:billboard, approved: true, published: true) }
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: true) }
 
     it "does nothing when expires_at is nil" do
       billboard.expires_at = nil
@@ -1154,7 +1173,8 @@ RSpec.describe Billboard do
   end
 
   describe "delivery caps" do
-    let(:billboard) { create(:billboard, approved: true, published: true) }
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: true) }
+    let_it_be(:draft, refind: true) { create(:billboard, approved: false, published: false) }
 
     it "takes the billboard down once it reaches its impression cap" do
       billboard.update_columns(max_impressions_count: 100, impressions_count: 100)
@@ -1207,7 +1227,7 @@ RSpec.describe Billboard do
        :aggregate_failures do
       campaign = BillboardCampaign.create!(name: "Launch", max_impressions_count: 100)
       billboard.update_columns(billboard_campaign_id: campaign.id, impressions_count: 60)
-      joining = create(:billboard, approved: false, published: false)
+      joining = draft
       joining.update_column(:impressions_count, 50)
 
       expect(joining.update(billboard_campaign: campaign)).to be(true)
@@ -1215,22 +1235,21 @@ RSpec.describe Billboard do
     end
 
     it "does not allow approving a billboard that has reached its cap" do
-      capped = create(:billboard, approved: false, max_clicks_count: 5)
-      capped.update_column(:clicks_count, 5)
+      capped = draft
+      capped.update_columns(max_clicks_count: 5, clicks_count: 5)
       expect(capped.update(approved: true)).to be(false)
       expect(capped.errors[:approved])
         .to include("cannot be set to true once the billboard or its campaign has ended or reached a cap")
     end
 
     it "allows approving a capped billboard when its cap is raised in the same save" do
-      capped = create(:billboard, approved: false, max_clicks_count: 5)
-      capped.update_column(:clicks_count, 5)
+      capped = draft
+      capped.update_columns(max_clicks_count: 5, clicks_count: 5)
       expect(capped.update(approved: true, max_clicks_count: 10)).to be(true)
     end
 
     [nil, "", 1.5, 2**31].each do |value|
       it "rejects a cap of #{value.inspect} with a validation error when approving", :aggregate_failures do
-        draft = create(:billboard, approved: false)
         expect(draft.update(approved: true, max_impressions_count: value, max_clicks_count: value)).to be(false)
         expect(draft.errors.attribute_names).to include(:max_impressions_count, :max_clicks_count)
       end
@@ -1238,7 +1257,6 @@ RSpec.describe Billboard do
 
     it "counts the billboard being approved toward a campaign it is joining in the same save" do
       campaign = BillboardCampaign.create!(name: "Launch", max_impressions_count: 100)
-      draft = create(:billboard, approved: false)
       draft.update_column(:impressions_count, 100)
 
       expect(draft.update(approved: true, billboard_campaign: campaign)).to be(false)
@@ -1247,7 +1265,6 @@ RSpec.describe Billboard do
 
     it "allows joining and approving when the campaign stays under its cap" do
       campaign = BillboardCampaign.create!(name: "Launch", max_impressions_count: 101)
-      draft = create(:billboard, approved: false)
       draft.update_column(:impressions_count, 100)
 
       expect(draft.update(approved: true, billboard_campaign: campaign)).to be(true)
@@ -1281,7 +1298,7 @@ RSpec.describe Billboard do
   end
 
   describe "#content_updated_at" do
-    let(:billboard) { create(:billboard) }
+    let_it_be(:billboard, refind: true) { create(:billboard) }
 
     it "is set on creation" do
       expect(billboard.content_updated_at).not_to be_nil
@@ -1373,13 +1390,15 @@ RSpec.describe Billboard do
   end
 
   describe ".select_billboard_by_weighted_strategy edge cases" do
-    let(:billboards) { create_list(:billboard, 3, approved: true, published: true, placement_area: "sidebar_left") }
+    let_it_be(:billboards) do
+      create_list(:billboard, 3, approved: true, published: true, placement_area: "sidebar_left")
+    end
     let(:area) { "sidebar_left" }
 
-    before do
+    before_all do
       # Create a config for the placement area
       BillboardPlacementAreaConfig.create!(
-        placement_area: area,
+        placement_area: "sidebar_left",
         signed_in_rate: 100,
         signed_out_rate: 100,
         selection_weights: {
@@ -1550,7 +1569,7 @@ RSpec.describe Billboard do
   end
 
   describe "#bust_billboard_cache (when being taken down)" do
-    let(:billboard) { create(:billboard, approved: true, published: true) }
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: true) }
 
     it "purges the billboard surrogate key when approved is set to false" do
       allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -1572,7 +1591,9 @@ RSpec.describe Billboard do
   end
 
   describe "#should_bust_home_page_cache?" do
-    let(:billboard) { create(:billboard, placement_area: "feed_first", approved: false, published: false) }
+    let_it_be(:billboard, refind: true) do
+      create(:billboard, placement_area: "feed_first", approved: false, published: false)
+    end
 
     it "busts home page cache when feed_first billboard is approved from unapproved state" do
       allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -1697,8 +1718,9 @@ RSpec.describe Billboard do
   end
 
   describe "Liquid embed tracking and refresh" do
+    let_it_be(:article, refind: true) { create(:article, title: "Original Post A") }
+
     it "enqueues SyncLiquidEmbedReferencesWorker when markdown contains Liquid tags" do
-      article = create(:article)
       allow(SyncLiquidEmbedReferencesWorker).to receive(:perform_async)
 
       billboard = create(:billboard, render_mode: :forem_markdown, body_markdown: "{% link #{article.path} %}")
@@ -1707,7 +1729,7 @@ RSpec.describe Billboard do
     end
 
     it "re-renders stale embeds automatically when an inactive billboard is activated" do
-      article = create(:article, title: "Draft Stage Title")
+      article.update_column(:title, "Draft Stage Title")
       billboard = create(
         :billboard,
         approved: false,
@@ -1725,7 +1747,7 @@ RSpec.describe Billboard do
     end
 
     it "returns false without DB writes when refresh_embedded_markdown! produces identical HTML" do
-      article = create(:article, title: "Stable Title")
+      article.update_column(:title, "Stable Title")
       billboard = create(
         :billboard,
         approved: true,
@@ -1738,7 +1760,6 @@ RSpec.describe Billboard do
     end
 
     it "enqueues SyncLiquidEmbedReferencesWorker even when name is nil and generated in after_save" do
-      article = create(:article)
       allow(SyncLiquidEmbedReferencesWorker).to receive(:perform_async)
 
       billboard = create(
@@ -1753,7 +1774,7 @@ RSpec.describe Billboard do
     end
 
     it "does not overwrite a concurrent admin markdown edit during refresh_embedded_markdown!" do
-      article_a = create(:article, title: "Original Post A")
+      article_a = article
       article_b = create(:article, title: "Concurrent Admin Post B")
       billboard = create(
         :billboard,
@@ -1777,7 +1798,7 @@ RSpec.describe Billboard do
     end
 
     it "re-renders embeds when extending an expired billboard's expires_at back into the future" do
-      article = create(:article, title: "Before Expiration Title")
+      article.update_column(:title, "Before Expiration Title")
       billboard = create(
         :billboard,
         approved: true,
