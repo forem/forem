@@ -1193,4 +1193,14 @@ RSpec.describe Comment do
       expect(purge_events).to eq([{ open_transactions: baseline_transactions, displayed_comments_count: 0 }])
     end
   end
+
+  describe "database indexes" do
+    it "has a partial covering index on user_id and commentable_id for profile comment lookups" do
+      index = described_class.connection.indexes(:comments)
+        .detect { |i| i.name == "index_comments_on_user_id_and_commentable_id_for_profile" }
+      expect(index).to be_present
+      expect(index.columns).to eq(%w[user_id commentable_id])
+      expect(index.where).to include("deleted = false", "'Article'", "-75")
+    end
+  end
 end
