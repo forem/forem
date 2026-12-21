@@ -2,8 +2,11 @@ class DashboardSeriesController < ApplicationController
   before_action :set_no_cache_header
   before_action :authenticate_user!
 
+  COLLECTIONS_PER_PAGE = 25
+
   def index
-    @collections = current_user.collections.personal.order(id: :desc).page(params[:page]).per(25).load
+    @collections = current_user.collections.personal.order(id: :desc)
+      .page(page_number_param).per(COLLECTIONS_PER_PAGE).load
     @article_counts = Article.where(collection_id: @collections.map(&:id)).group(:collection_id).count
   end
 

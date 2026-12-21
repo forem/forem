@@ -35,6 +35,27 @@ RSpec.describe "Dashboard series" do
       expect(forms.pluck("action")).to eq([dashboard_series_collection_path(empty)])
     end
 
+    it "paginates without carrying over InstantClick's internal navigation flag", :aggregate_failures do
+      stub_const("DashboardSeriesController::COLLECTIONS_PER_PAGE", 2)
+      create_list(:collection, 3, user: user)
+
+      get dashboard_series_path, params: { i: "i" }
+
+      html = Nokogiri::HTML(response.body)
+      next_link = html.at_css("nav.pagination a[rel='next']")
+      expect(next_link["href"]).to eq("#{dashboard_series_path}?page=2")
+      expect(html.css("#user-dashboard li").size).to eq(2)
+    end
+
+    it "falls back to the first page for non-scalar page parameters", :aggregate_failures do
+      collection = create(:collection, user: user)
+
+      get dashboard_series_path, params: { page: ["2"] }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(collection.slug)
+    end
+
     it "deletes an empty personal series", :aggregate_failures do
       collection = create(:collection, user: user)
 
