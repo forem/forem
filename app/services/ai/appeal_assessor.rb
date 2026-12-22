@@ -102,7 +102,8 @@ module Ai
     def build_user_context
       canonical_count, canonical_hosts = canonical_url_signals
       org_names = organization_signals
-      email_domain = @user.email.to_s.split("@", 2).last.to_s.downcase.presence || "none"
+      email_domain = @user.email.to_s.split("@", 2)[1].to_s.downcase.presence || "none"
+      profile_summary = @user.profile&.summary.to_s.gsub(/[\r\n]+/, " ").strip.truncate(300).presence || "none"
       prior_auto_blocks = AuditLog.where(category: "spam.automatic_block")
         .on_user(@user)
         .where(created_at: 90.days.ago..)
@@ -111,7 +112,7 @@ module Ai
       <<~USER_CONTEXT
         Name: #{escape(@user.name)} (@#{escape(@user.username)})
         Email domain: #{escape(email_domain)}
-        Profile summary: #{escape(@user.profile&.summary.to_s.truncate(300).presence || 'none')}
+        Profile summary: #{escape(profile_summary)}
         Website URL: #{escape(@user.profile&.website_url.presence || 'none')}
         Member since: #{@user.created_at.strftime('%B %Y')}
         Badges count: #{@user.badge_achievements_count}

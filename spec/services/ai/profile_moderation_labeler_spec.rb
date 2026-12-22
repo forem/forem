@@ -215,11 +215,10 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
         expect(labeler.__send__(:profile_image_parts)).to eq([])
       end
 
-      it "falls back to text-only evaluation when Gemini Decision rejects the multimodal request" do
+      it "falls back to text-only evaluation on non-retryable multimodal errors" do
         stub_const("Ai::Base::DEFAULT_KEY", "test-key")
         Settings::AiFunctions.set_global_function_models("profile_moderation" => "gemini_decision")
         client = instance_double(Ai::GeminiDecision::Client)
-        allow(client).to receive(:is_a?).with(Ai::GeminiDecision::Client).and_return(true)
         allow(Ai::GeminiDecision::Client).to receive(:new).and_return(client)
         allow(SafeHttp).to receive(:get) do |_url, **_opts, &block|
           block.call(fragment_class.new("\x89PNG\r\n", code: 200))
@@ -236,7 +235,7 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
           },
         )
         allow(client).to receive(:evaluate) do |**kwargs|
-          raise Ai::GeminiDecision::Client::Error, "bad image" if kwargs.key?(:images)
+          raise Ai::GeminiDecision::Client::Error.new("bad image", status_code: 400) if kwargs.key?(:images)
 
           text_result
         end
@@ -244,6 +243,22 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
         expect(described_class.new(user).label).to eq("clear_and_obvious_spam")
         expect(client).to have_received(:evaluate).with(hash_including(:images)).once
         expect(client).to have_received(:evaluate).with(hash_excluding(:images)).once
+      end
+
+      it "does not fall back to text-only on retryable outage errors (503)" do
+        stub_const("Ai::Base::DEFAULT_KEY", "test-key")
+        Settings::AiFunctions.set_global_function_models("profile_moderation" => "gemini_decision")
+        client = instance_double(Ai::GeminiDecision::Client)
+        allow(Ai::GeminiDecision::Client).to receive(:new).and_return(client)
+        allow(SafeHttp).to receive(:get) do |_url, **_opts, &block|
+          block.call(fragment_class.new("\x89PNG\r\n", code: 200))
+          response_class.new(success: true, content_type: "image/png")
+        end
+        allow(client).to receive(:evaluate)
+          .and_raise(Ai::GeminiDecision::Client::Error.new("overloaded", status_code: 503))
+
+        expect(described_class.new(user).label).to eq("no_moderation_label")
+        expect(client).to have_received(:evaluate).once
       end
     end
 

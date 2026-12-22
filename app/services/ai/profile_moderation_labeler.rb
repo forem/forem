@@ -70,17 +70,24 @@ module Ai
     # --- Jev (TypeSafe System One) ---
 
     def label_via_jev
-      client = @selection.decision_client(wrapper: self, affected_user: @user)
+      client = @selection.decision_client(
+        wrapper: self,
+        affected_user: @user,
+        **Ai::TypeSafe::Client::FAIL_FAST,
+      )
       label_from_jev(evaluate_decision(client, state: jev_state, questions: jev_questions))
     end
 
     def evaluate_decision(client, state:, questions:)
-      images = client.is_a?(Ai::GeminiDecision::Client) ? profile_image_parts : []
+      images = @selection.gemini_decision? ? profile_image_parts : []
       return client.evaluate(state: state, questions: questions) if images.empty?
 
       client.evaluate(state: state, questions: questions, images: images)
     rescue Ai::GeminiDecision::Client::Error => e
-      raise if e.is_a?(Ai::GeminiDecision::Client::CircuitOpenError)
+      if e.is_a?(Ai::GeminiDecision::Client::CircuitOpenError) ||
+          Ai::GeminiDecision::Client::RETRYABLE_STATUS_CODES.include?(e.status_code)
+        raise
+      end
 
       Rails.logger.warn("ProfileModerationLabeler falling back to text-only after multimodal error: #{e.message}")
       client.evaluate(state: state, questions: questions)
@@ -209,11 +216,14 @@ module Ai
     end
 
     def user_email_domain
-      @user.email.to_s.split("@", 2).last.to_s.downcase.presence
+      @user.email.to_s.split("@", 2)[1].to_s.downcase.presence
     end
 
     def user_oauth_providers
-      @user.identities.distinct.pluck(:provider).sort
+      @user.identities
+        .where(provider: Authentication::Providers.available.map(&:to_s))
+        .pluck(:provider)
+        .sort
     end
 
     # Streams the user's stored avatar through SafeHttp with an overall wall-clock deadline and strict
