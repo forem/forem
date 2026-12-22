@@ -1,16 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RelatedCards for organizations" do
-  let(:article) { create(:published_article) }
-  let(:organization) do
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:published_article, user: author) }
+  let_it_be(:organization, refind: true) do
     create(:organization, name: "Temporal", tag_line: "Open-source durable execution",
                           summary: "Durable execution for everyone.", github_username: "temporalio",
                           header_cta: { "text" => "Read the Docs", "url" => "https://docs.temporal.io" })
   end
+  let_it_be(:organization_reference) do
+    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
+  end
 
   before do
     FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
   end
 
   def card_html
@@ -43,7 +50,7 @@ RSpec.describe "RelatedCards for organizations" do
 
   it "shows public post count rather than drafts or open-source label on standard cards", :aggregate_failures do
     organization.update!(directory_categories: ["open_source"])
-    create(:unpublished_article, organization: organization, user: create(:user))
+    create(:unpublished_article, organization: organization, user: author)
 
     html = card_html
 
@@ -95,14 +102,17 @@ RSpec.describe "RelatedCards for organizations" do
   end
 
   context "with a Pro organization" do
+    let_it_be(:pro_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:pro_article, refind: true) do
+      create(:published_article, organization: organization, user: pro_author, title: "Durable MCP Gateway")
+    end
+
     before do
       make_pro(organization)
-      create(:published_article, organization: organization, user: create(:user), title: "Durable MCP Gateway")
     end
 
     it "renders the featured company card, labelled Promoted, and excludes spam-authored posts", :aggregate_failures do
-      spammer = create(:user)
-      spammer.add_role(:spam)
+      spammer = create(:user, :spam, :without_profile, profile_image: nil)
       create(:published_article, organization: organization, user: spammer, title: "Spam Promo Post")
 
       html = card_html

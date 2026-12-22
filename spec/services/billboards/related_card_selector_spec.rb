@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboards::RelatedCardSelector, type: :service do
-  let(:article) { create(:published_article, tag_list: "javascript, sentrychallenge") }
-  let(:organization) { create(:organization) }
-  let(:other_organization) { create(:organization) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:published_article, user: author, tag_list: "javascript, sentrychallenge")
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_organization, refind: true) { create(:organization) }
 
   before { FeatureFlag.enable(described_class::FEATURE_FLAG) }
 
@@ -258,7 +265,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
   end
 
   it "does not suggest a challenge from the generic devchallenge tag alone" do
-    post = create(:published_article, tag_list: "devchallenge")
+    post = create(:published_article, user: author, tag_list: "devchallenge")
     create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
                    start_time: 1.day.ago, end_time: 1.day.from_now)
 
@@ -266,7 +273,7 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
   end
 
   it "matches the specific challenge even when another challenge has a related billboard" do
-    post = create(:published_article, tag_list: "devchallenge, openclawchallenge, ai, security")
+    post = create(:published_article, user: author, tag_list: "devchallenge, openclawchallenge, ai, security")
     presage = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
                              start_time: 1.day.ago, end_time: 1.day.from_now)
     openclaw = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge openclawchallenge],
@@ -377,12 +384,14 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     end
 
     it "caches active org tags, ignores stale refills, resolves aliases, and busts on changes", :aggregate_failures do
+      # Destroyed below, which removes its CarrierWave upload on disk; keep a fresh row instead of shared let_it_be.
+      tagged_org = create(:organization)
       expect(select).to be_nil
       RequestStore.clear!
       expect(count_sql(/FROM "tags"|related_tag_names/) { select }).to eq([nil, 0])
       Organization.bust_active_related_tag_names_cache
       allow(Organization).to receive(:fetch_active_related_tag_names).and_wrap_original do |orig|
-        orig.call.tap { organization.update!(related_tag_names: ["rust"]) if organization.related_tag_names.empty? }
+        orig.call.tap { tagged_org.update!(related_tag_names: ["rust"]) if tagged_org.related_tag_names.empty? }
       end
       expect(Organization.active_related_tag_names).to be_empty
       RequestStore.clear!
@@ -394,16 +403,16 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
       article.update_column(:cached_tag_list, "js")
       expect(article.reload.cached_tag_list_array).to eq(["js"])
       Organization.transaction do
-        organization.update!(related_tag_names: ["javascript"])
-        organization.update!(summary: "Updated summary")
+        tagged_org.update!(related_tag_names: ["javascript"])
+        tagged_org.update!(summary: "Updated summary")
       end
       expect(Organization.where(verified: true).active_related_tag_names).to include("javascript")
-      expect(select).to have_attributes(organization: organization)
-      organization.update!(related_cards_hidden: true)
+      expect(select).to have_attributes(organization: tagged_org)
+      tagged_org.update!(related_cards_hidden: true)
       expect(Organization.active_related_tag_names).to be_empty
-      organization.update!(related_cards_hidden: false)
-      expect(select).to have_attributes(organization: organization)
-      organization.destroy!
+      tagged_org.update!(related_cards_hidden: false)
+      expect(select).to have_attributes(organization: tagged_org)
+      tagged_org.destroy!
       expect(Organization.active_related_tag_names).to be_empty
     end
   end
