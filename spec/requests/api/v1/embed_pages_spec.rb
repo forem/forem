@@ -1,9 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::EmbedPages" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, username: "alicebuilder", name: "Alice Builder", profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) do
+    create(:user, :without_profile, username: "bobviewer", name: "Bob Viewer", profile_image: nil)
+  end
+  let_it_be(:user_api_secret, refind: true) { create(:api_secret, user: user) }
+
   let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:user) { create(:user, :without_profile, username: "alicebuilder", name: "Alice Builder", profile_image: nil) }
-  let(:other_user) { create(:user, :without_profile, username: "bobviewer", name: "Bob Viewer", profile_image: nil) }
+  let(:headers) { v1_headers.merge("api-key" => user_api_secret.secret) }
   let(:embed_html) do
     <<~HTML
       <div id="shader-demo">Interactive Shader</div>
@@ -31,10 +41,6 @@ RSpec.describe "Api::V1::EmbedPages" do
     FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[other_user])
   end
 
-  def headers_for(target_user)
-    v1_headers.merge("api-key" => create(:api_secret, user: target_user).secret)
-  end
-
   def create_user_embed(owner, suffix, body_html: "<p>#{suffix}</p>", title: "Widget #{suffix}")
     create(
       :page,
@@ -49,7 +55,18 @@ RSpec.describe "Api::V1::EmbedPages" do
   end
 
   describe "authentication, feature flag gating, and moderation controls" do
-    let!(:existing_embed) { create_user_embed(user, "existing") }
+    let_it_be(:existing_embed, refind: true) do
+      create(
+        :page,
+        user: user,
+        title: "Widget existing",
+        description: "desc",
+        slug: "#{user.username}/embed/existing",
+        template: Page::EMBED_HTML_TEMPLATE,
+        body_markdown: nil,
+        body_html: "<p>existing</p>",
+      )
+    end
 
     it "rejects unauthenticated and invalid API key callers with 401 and no-store headers", :aggregate_failures do
       [v1_headers, v1_headers.merge("api-key" => "invalid-secret")].each do |headers|
@@ -75,8 +92,6 @@ RSpec.describe "Api::V1::EmbedPages" do
     end
 
     it "returns 404 across all actions when user_embed_pages feature flag is disabled", :aggregate_failures do
-      headers = headers_for(user)
-
       get api_embed_pages_path, headers: headers
       expect(response).to have_http_status(:not_found)
       expect(response.headers["Cache-Control"]).to eq("private, no-store")
@@ -99,7 +114,6 @@ RSpec.describe "Api::V1::EmbedPages" do
 
     it "blocks suspended, spam, limited, and unregistered users with 401", :aggregate_failures do
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[user])
-      headers = headers_for(user)
 
       %i[suspended spam limited].each do |role|
         user.add_role(role)
@@ -123,8 +137,6 @@ RSpec.describe "Api::V1::EmbedPages" do
   end
 
   describe "CRUD and preview lifecycle" do
-    let(:headers) { headers_for(user) }
-
     before do
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[user])
     end
@@ -374,13 +386,13 @@ RSpec.describe "Api::V1::EmbedPages" do
         Page.find(page.id).update!(slug: renamed_slug)
       end
 
-      api_secret = create(:api_secret, user: user)
+      allow(user_api_secret).to receive(:user).and_return(user)
       allow(ApiSecret).to receive(:includes).with(:user).and_return(ApiSecret)
-      allow(ApiSecret).to receive(:find_by).with(secret: api_secret.secret).and_return(api_secret)
+      allow(ApiSecret).to receive(:find_by).with(secret: user_api_secret.secret).and_return(user_api_secret)
 
       patch api_embed_page_path(page.id),
             params: { body_html: "<p>concurrent-update</p>" }.to_json,
-            headers: v1_headers.merge("api-key" => api_secret.secret)
+            headers: headers
 
       expect(response).to have_http_status(:ok)
       expect(page.reload).to have_attributes(slug: renamed_slug, body_html: "<p>concurrent-update</p>")
@@ -517,20 +529,19 @@ RSpec.describe "Api::V1::EmbedPages" do
         .and_raise(RateLimitChecker::LimitReached.new(60))
 
       # Inject stubbed user via current_user/api_secret lookup
-      api_secret = create(:api_secret, user: user)
+      allow(user_api_secret).to receive(:user).and_return(user)
       allow(ApiSecret).to receive(:includes).with(:user).and_return(ApiSecret)
-      allow(ApiSecret).to receive(:find_by).with(secret: api_secret.secret).and_return(api_secret)
-      rate_headers = v1_headers.merge("api-key" => api_secret.secret)
+      allow(ApiSecret).to receive(:find_by).with(secret: user_api_secret.secret).and_return(user_api_secret)
 
-      post api_embed_pages_path, params: create_params.to_json, headers: rate_headers
+      post api_embed_pages_path, params: create_params.to_json, headers: headers
       expect(response).to have_http_status(:too_many_requests)
       expect(response.headers["Retry-After"]).to eq(60)
 
-      put api_embed_page_path(existing.id), params: { body_html: "<p>new</p>" }.to_json, headers: rate_headers
+      put api_embed_page_path(existing.id), params: { body_html: "<p>new</p>" }.to_json, headers: headers
       expect(response).to have_http_status(:too_many_requests)
       expect(response.headers["Retry-After"]).to eq(30)
 
-      post preview_api_embed_pages_path, params: { body_html: "<p>preview</p>" }.to_json, headers: rate_headers
+      post preview_api_embed_pages_path, params: { body_html: "<p>preview</p>" }.to_json, headers: headers
       expect(response).to have_http_status(:too_many_requests)
       expect(response.headers["Retry-After"]).to eq(60)
     end
