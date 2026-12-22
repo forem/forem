@@ -35,3 +35,26 @@ fr:
       suggest_a_podcast: Suggérer un podcast
       view_all_podcasts: Voir tous les podcasts
       follow: Follow
+      filters:
+        aria_label: Filtrer les podcasts
+        all: Tous les podcasts
+        following: Abonnements
+      following_episodes: Derniers épisodes de vos podcasts suivis
+      following_shows: Podcasts que vous suivez
+      search:
+        aria_label: Rechercher des podcasts
+        clear: Effacer la recherche
+        heading: "Résultats de recherche pour %{q}"
+        matching_shows: Podcasts correspondants
+        placeholder: Rechercher des podcasts...
+        results_count:
+          one: "%{count} podcast correspondant"
+          other: "%{count} podcasts correspondants"
+        submit: Rechercher des podcasts
+      empty:
+        all: Aucun podcast n'est disponible pour le moment.
+        browse_all: Parcourir tous les podcasts
+        following: Vous ne suivez encore aucun podcast. Suivez des émissions depuis leur page pour voir leurs derniers épisodes ici.
+        following_search: "Aucun podcast suivi ne correspond à « %{q} »."
+        search: "Aucun podcast ne correspond à « %{q} »."
+        search_all: Rechercher dans tous les podcasts
