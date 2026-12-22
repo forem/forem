@@ -1,11 +1,17 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 describe "GET /tags" do
-  before { create_list(:tag, 3) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin_user) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin_secret) { create(:api_secret, user: super_admin_user) }
+  let_it_be(:moderator_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tags) { create_list(:tag, 3) }
 
   path "/api/tags" do
     get "Tags" do
@@ -74,7 +80,7 @@ It supports pagination, each page will contain 10 tags by default."
                 }
 
       let(:Accept) { "application/vnd.forem.api-v1+json" }
-      let(:api_secret) { create(:api_secret, user: create(:user, :admin)) }
+      let(:api_secret) { super_admin_secret }
       let(:tag_params) { { name: "javascript", pretty_name: "JavaScript", supported: true } }
 
       response "201", "The created tag" do
@@ -176,9 +182,9 @@ It supports pagination, each page will contain 10 tags by default."
                   }
                 }
 
+      let_it_be(:tag, refind: true) { create(:tag) }
       let(:Accept) { "application/vnd.forem.api-v1+json" }
-      let(:api_secret) { create(:api_secret, user: create(:user, :super_admin)) }
-      let(:tag) { create(:tag) }
+      let(:api_secret) { super_admin_secret }
       let(:id) { tag.id }
       let(:tag_params) { { pretty_name: "JavaScript", short_summary: "All about JS", supported: true } }
 
@@ -233,11 +239,14 @@ It supports pagination, each page will contain 10 tags by default."
       }
     }
 
+    let_it_be(:tag, refind: true) { create(:tag) }
+    let_it_be(:existing_moderator, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:tag_moderator, tag) }
+    end
     let(:Accept) { "application/vnd.forem.api-v1+json" }
-    let(:api_secret) { create(:api_secret, user: create(:user, :admin)) }
-    let(:tag) { create(:tag) }
+    let(:api_secret) { super_admin_secret }
     let(:id) { tag.id }
-    let(:moderator) { create(:user) }
+    let(:moderator) { moderator_user }
     let(:moderator_params) { { username: moderator.username } }
 
     post "Add a tag moderator" do
@@ -285,7 +294,7 @@ It supports pagination, each page will contain 10 tags by default."
 
       response "422", "The user is already a moderator of the tag" do
         let(:"api-key") { api_secret.secret }
-        let(:moderator) { create(:user).tap { |user| user.add_role(:tag_moderator, tag) } }
+        let(:moderator) { existing_moderator }
         add_examples
 
         run_test!
@@ -314,7 +323,7 @@ It supports pagination, each page will contain 10 tags by default."
 
       response "200", "The moderator was removed" do
         let(:"api-key") { api_secret.secret }
-        let(:moderator) { create(:user).tap { |user| user.add_role(:tag_moderator, tag) } }
+        let(:moderator) { existing_moderator }
         schema moderator_schema
         add_examples
 
