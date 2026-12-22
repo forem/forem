@@ -71,6 +71,56 @@ RSpec.describe "Api::V1::Events" do
       expect(response.parsed_body.size).to eq(1)
     end
 
+    it "caps unpaginated V0, V1, and admin lists at 50 rows and supports explicit pagination",
+       :aggregate_failures do
+      now = Time.current
+      rows = Array.new(55) do |i|
+        {
+          title: "Bulk Event #{i}",
+          event_name_slug: "bulk-event-#{i}",
+          event_variation_slug: "2026",
+          published: true,
+          start_time: now + 1.day,
+          end_time: now + 2.days,
+          type_of: Event.type_ofs.fetch("conference"),
+          created_at: now + i.seconds,
+          updated_at: now + i.seconds
+        }
+      end
+      Event.insert_all!(rows)
+
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response).to have_http_status(:ok)
+      page_one_ids = response.parsed_body.pluck("id")
+      expect(page_one_ids.size).to eq(50)
+
+      get "/api/events", params: { page: "", per_page: "" }, headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.pluck("id")).to eq(page_one_ids)
+
+      get "/api/events", headers: { "Accept" => "application/json" }
+      expect(response.parsed_body.pluck("id")).to eq(page_one_ids)
+
+      get "/api/events", headers: admin_headers
+      expect(response.parsed_body.size).to eq(50)
+
+      get "/api/events", params: { page: 2 }, headers: { "Accept" => v1_accept }
+      page_two_ids = response.parsed_body.pluck("id")
+      expect(page_two_ids.size).to eq(6) # 55 bulk + 1 published_event from outer let!
+      expect(page_one_ids & page_two_ids).to be_empty
+
+      get "/api/events", params: { per_page: 60 }, headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(56)
+
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return("10")
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(10)
+
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return("")
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(50)
+    end
+
     it "returns body_markdown and admin counts to admins, omitting signups_count without view_signups",
        :aggregate_failures do
       create(:event_signup, event: published_event, user: regular_user)
