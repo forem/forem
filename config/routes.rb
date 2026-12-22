@@ -119,6 +119,10 @@ Rails.application.routes.draw do
           post :preview, on: :collection
         end
 
+        resources :embed_pages, only: %i[index show create update destroy] do
+          post :preview, on: :collection
+        end
+
         resources :tags, only: %i[create update] do
           member do
             post :moderators, action: :add_moderator

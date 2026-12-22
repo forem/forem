@@ -361,6 +361,25 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
             },
             required: %w[title slug description template]
           },
+          UserEmbedPage: {
+            description: "Representation of a user-owned sandboxed embed_html page",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              title: { type: :string, description: "Title of the embedded page" },
+              slug: { type: :string, description: "Full scoped slug in the form '{username}/embed/{slug_suffix}'" },
+              slug_suffix: { type: :string, description: "Normalized suffix segment after '{username}/embed/'" },
+              description: { type: :string, description: "Short description of the embedded page" },
+              template: { type: :string, enum: [Page::EMBED_HTML_TEMPLATE] },
+              body_html: { type: :string, description: "Raw HTML document rendered inside a sandboxed iframe" },
+              user_id: { type: :integer, format: :int64 },
+              embed_url: { type: :string, format: :uri, description: "Canonical URL to pass to {% embed ... %}" },
+              liquid_tag: { type: :string, description: "Ready-to-paste Liquid tag for articles" },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[id title slug slug_suffix description template body_html user_id embed_url liquid_tag created_at updated_at]
+          },
           PodcastEpisodeIndex: {
             description: "Representation of a podcast episode returned in a list",
             type: :object,

@@ -3680,6 +3680,538 @@
         }
       }
     },
+    "/api/embed_pages": {
+      "get": {
+        "summary": "list user embedded HTML pages",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Retrieve all sandboxed embedded HTML pages (`template: \"embed_html\"`) owned by the authenticated user, ordered by creation time. Each item includes its numeric `id` for `GET`, `PUT`, and `DELETE /api/embed_pages/{id}` requests.\n\n### Requirements & Caching:\n- Requires authentication and the `user_embed_pages` feature flag enabled for the user (returns `404` when disabled).\n- Suspended, spam, limited, or unregistered accounts receive `401`.\n- Always returned with `Cache-Control: private, no-store`.",
+        "operationId": "getUserEmbedPages",
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserEmbedPage"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          }
+        }
+      },
+      "post": {
+        "summary": "create a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Create a new sandboxed embedded HTML page owned by the authenticated user.\n\n### Publishing, Sandbox & Limits:\n- Saving publishes the embedded HTML page on public Forems at `/{username}/embed/{slug_suffix}?mode=embed` (owner-only API management does not make the published embed private; the public endpoint enforces `Sec-Fetch-Dest: iframe` and HTTP `Content-Security-Policy` `sandbox` / `frame-ancestors` headers).\n- Served only inside strictly sandboxed opaque-origin iframes via `{% embed <embed_url> %}` (inline/first-party CSP only; no external scripts, stylesheets, or outbound network requests).\n- At least one of `slug_suffix` or `slug` (in `{username}/embed/{suffix}` form) is required and normalized to lowercase letters, digits, and hyphens.\n- `body_html` is stored verbatim (no Markdown or Liquid execution), must be at most 256 KB, and must stay within HTML depth and DOM node limits.\n- Each user may create up to 50 embedded HTML pages and is rate limited per window (`429` with `Retry-After`).",
+        "operationId": "createUserEmbedPage",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "Display title of the embedded page"
+                      },
+                      "slug_suffix": {
+                        "type": "string",
+                        "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "Optional short description (defaults to user profile summary or name)"
+                      },
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "body_html"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "slug_suffix"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "slug"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Embedded HTML page parameters (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      }
+    },
+    "/api/embed_pages/{id}": {
+      "get": {
+        "summary": "show details for a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Retrieve details (including `body_html`, `embed_url`, and `liquid_tag`) for a single embedded HTML page owned by the authenticated user by numeric ID.",
+        "operationId": "getUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          }
+        }
+      },
+      "put": {
+        "summary": "update a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Update an existing embedded HTML page owned by the authenticated user by numeric ID. The slug stays unchanged unless `slug_suffix` or `slug` is explicitly supplied, and `template` cannot be changed away from `embed_html`. Updates publish immediately to the public embed endpoint and enqueue asynchronous best-effort edge-cache invalidation for the current and previous slugs.",
+        "operationId": "updateUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "slug_suffix": {
+                        "type": "string"
+                      },
+                      "slug": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "body_html": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Fields to update on the embedded HTML page (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      },
+      "delete": {
+        "summary": "delete a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Permanently delete an embedded HTML page owned by the authenticated user by numeric ID. A `204 No Content` response confirms database deletion and enqueues asynchronous best-effort edge-cache invalidation; previously cached public copies may remain at the edge until the background purge completes or cache entries expire.",
+        "operationId": "deleteUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          }
+        }
+      }
+    },
+    "/api/embed_pages/preview": {
+      "post": {
+        "summary": "wrap raw HTML for preview without saving",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Sanitize and wrap raw `body_html` with a document-level `<meta http-equiv=\"Content-Security-Policy\">` tag, base CSS, and the runtime guard script without saving a page.\n\n### Client Rendering & Isolation Requirements:\n- This endpoint returns JSON (`{ \"wrapped_html\": \"...\" }`), **not** the published embed HTTP response, and does **not** send an HTTP `Content-Security-Policy: sandbox` header.\n- `wrapped_html` includes only a document-level `<meta>` CSP that permits inline scripts (`script-src 'unsafe-inline'`) and omits `sandbox` / `frame-ancestors`, so it remains untrusted, script-capable HTML.\n- Browser clients MUST render `wrapped_html` only inside a strictly sandboxed `<iframe>` without `allow-same-origin` (for example, `sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\" credentialless referrerpolicy=\"no-referrer\"`, as in Forem's preview editor) and MUST NEVER inject `wrapped_html` directly into the host DOM.\n- A `200` preview response does not guarantee that the document passes save-time validations (such as HTML nesting depth or DOM node limits, which may render a complexity notice in preview while failing with `422` on create/update).",
+        "operationId": "previewUserEmbedPage",
+        "parameters": [
+
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "wrapped_html": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "wrapped_html"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                      }
+                    },
+                    "required": [
+                      "body_html"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Raw HTML payload to wrap for preview (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      }
+    },
     "/api/events": {
       "get": {
         "summary": "Retrieve events",
@@ -10375,6 +10907,77 @@
           "slug",
           "description",
           "template"
+        ]
+      },
+      "UserEmbedPage": {
+        "description": "Representation of a user-owned sandboxed embed_html page",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the embedded page"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Full scoped slug in the form '{username}/embed/{slug_suffix}'"
+          },
+          "slug_suffix": {
+            "type": "string",
+            "description": "Normalized suffix segment after '{username}/embed/'"
+          },
+          "description": {
+            "type": "string",
+            "description": "Short description of the embedded page"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "embed_html"
+            ]
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Raw HTML document rendered inside a sandboxed iframe"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "embed_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Canonical URL to pass to {% embed ... %}"
+          },
+          "liquid_tag": {
+            "type": "string",
+            "description": "Ready-to-paste Liquid tag for articles"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "slug_suffix",
+          "description",
+          "template",
+          "body_html",
+          "user_id",
+          "embed_url",
+          "liquid_tag",
+          "created_at",
+          "updated_at"
         ]
       },
       "PodcastEpisodeIndex": {
