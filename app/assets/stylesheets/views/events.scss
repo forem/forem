@@ -1537,8 +1537,26 @@ body.default-header:has(#page-content .event-top-nav) {
       }
 
       .substories {
-        .crayons-story:last-child {
-          margin-bottom: 0;
+        .crayons-story {
+          overflow: hidden;
+
+          &__body,
+          &__title {
+            min-width: 0;
+            overflow-wrap: anywhere;
+          }
+
+          &__meta .profile-preview-card__trigger {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-align: left;
+            white-space: nowrap;
+          }
+
+          &:last-child {
+            margin-bottom: 0;
+          }
         }
       }
     }
