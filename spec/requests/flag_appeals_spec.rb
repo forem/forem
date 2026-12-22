@@ -26,11 +26,27 @@ RSpec.describe "FlagAppeals" do
         sign_in user
       end
 
-      it "renders the new appeal page with no-cache headers" do
+      it "renders the new appeal page with no-cache headers and preserves moderation-appeal copy" do
+        get appeal_path
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to include("no-store")
+        expect(response.body).to include("Submit a Moderation Appeal")
+        expect(response.body).not_to include("Request an Account Review")
+      end
+    end
+
+    context "when user is flagged as spam only" do
+      before do
+        user.add_role(:spam)
+        sign_in user
+      end
+
+      it "renders the friendlier spam-check review form copy" do
         get appeal_path
         expect(response).to have_http_status(:ok)
         expect(response.headers["Cache-Control"]).to include("no-store")
         expect(response.body).to include("Request an Account Review")
+        expect(response.body).not_to include("Submit a Moderation Appeal")
       end
     end
   end
@@ -143,11 +159,22 @@ RSpec.describe "FlagAppeals" do
 
     before { sign_in user }
 
-    it "renders post-submission confirmation landing page with no-cache headers" do
+    it "renders the standard appeal confirmation copy for non-spam and suspended users" do
+      user.add_role(:suspended)
+      get appeal_success_path(id: appeal.id)
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.body).to include("Thank you for your appeal submission")
+      expect(response.body).not_to include("often within a minute")
+    end
+
+    it "renders the spam-check confirmation copy for spam-only users" do
+      user.add_role(:spam)
       get appeal_success_path(id: appeal.id)
       expect(response).to have_http_status(:ok)
       expect(response.headers["Cache-Control"]).to include("no-store")
       expect(response.body).to include("we&#39;re reviewing your request")
+      expect(response.body).to include("often within a minute")
     end
 
     it "redirects to root when accessing another user's appeal" do

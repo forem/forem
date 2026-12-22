@@ -2,20 +2,29 @@
 en:
   views:
     flag_appeals:
-      heading: Request an Account Review
-      intro: Sorry for the interruption. Our automated spam checks sometimes flag genuine accounts by mistake while working to keep bots and spam out of the community. Share a bit of context below — clear false positives are often restored automatically within a minute, and anything needing a closer look goes to our moderation team.
-      reason_label: What are you working on or hoping to share here?
-      reason_placeholder: Share a sentence or two about your activity, project, or content (a repo or project link helps)...
-      reason_help: Maximum 3,000 characters. A concise note with context is plenty.
-      submit: Submit Review Request
+      heading: Submit a Moderation Appeal
+      intro: If you believe your account or content was restricted or flagged by mistake, please explain below. Our automated safety checks and community moderation team will review your request.
+      reason_label: Why do you believe this restriction or flag was a mistake?
+      reason_placeholder: Provide context on your activity, intentional use case, or restricted content...
+      reason_help: Maximum 3,000 characters. Please be concise and accurate.
+      submit: Submit Appeal
       cancel: Cancel
-      submitted_heading: Thanks — we're reviewing your request
-      submitted_description: Our automated check reviews clear false positives right away, often within a minute. If it needs a closer look, our moderation team will review it in our queue.
-      home_link: Back to %{community}
+      submitted_heading: Thank you for your appeal submission
+      home_link: "%{community} Home"
       already_pending: You already have an open appeal pending review for this item.
       errors_heading:
         one: "1 error prohibited this appeal from being submitted:"
         other: "%{count} errors prohibited this appeal from being submitted:"
+      spam_appeal:
+        heading: Request an Account Review
+        intro: Sorry for the interruption. Our automated spam checks sometimes flag genuine accounts by mistake while working to keep bots and spam out of the community. Share a bit of context below — clear false positives are often restored automatically within a minute, and anything needing a closer look goes to our moderation team.
+        reason_label: What are you working on or hoping to share here?
+        reason_placeholder: Share a sentence or two about your activity, project, or content (a repo or project link helps)...
+        reason_help: Maximum 3,000 characters. A concise note with context is plenty.
+        submit: Submit Review Request
+        submitted_heading: Thanks — we're reviewing your request
+        submitted_description: Our automated check reviews clear false positives right away, often within a minute. If it needs a closer look, our moderation team will review it in our queue.
+        home_link: Back to %{community}
       suspended_notice:
         heading: Account Suspended
         description: Your account has been suspended and has limited access. Your ability to post and comment may be limited.

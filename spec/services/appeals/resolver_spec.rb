@@ -650,5 +650,25 @@ RSpec.describe Appeals::Resolver do
 
       expect(described_class.auto_approvable?(second_appeal)).to be(true)
     end
+
+    it "skips the system repeat cap when check_repeat_cap is false (delegated actors)" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
+      expect(described_class.auto_approvable?(second_appeal, check_repeat_cap: false)).to be(true)
+    end
+
+    it "fails closed to human review if a prior approving admin was deleted and resolved_by_id was nullified" do
+      deleted_admin = insert_user("deleted_admin")
+      prior = create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: deleted_admin,
+                                   created_at: 2.days.ago, updated_at: 2.days.ago)
+      User.where(id: deleted_admin.id).delete_all
+      expect(prior.reload.resolved_by_id).to be_nil
+
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
+    end
   end
 end
