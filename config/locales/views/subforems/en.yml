@@ -157,6 +157,8 @@ en:
               description: Upload an image file for the navigation link icon. Image will be automatically optimized for display.
               description_edit: Upload a new image to replace the current icon.
               current: Current image
+              remove: Remove icon image
+              remove_description: The link will fall back to its SVG icon or the default link icon.
             icon:
               label: Icon SVG
               placeholder: '<svg ...>'
