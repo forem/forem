@@ -5,7 +5,7 @@ RSpec.describe "Event speaker attribution" do
   let(:talk) { create(:event, title: "Ruby internals") }
   let(:conference) { create(:event, type_of: :conference, title: "Ruby Summit") }
 
-  it "links the speaker preview, keeps unlinked names in order and leaves the host intact" do
+  it "links the speaker preview, keeps unlinked names in order and leaves the host intact", :aggregate_failures do
     host = create(:user)
     talk.update!(user: host)
     create(:event_speaker, event: talk, user: speaker, display_name: "Ruby Expert", position: 1)
@@ -16,6 +16,7 @@ RSpec.describe "Event speaker attribution" do
     cards = Nokogiri::HTML(response.body).css("#event-speakers > ul > li")
     expect(cards.first.text.strip).to eq("Guest")
     expect(cards.first.css("a")).to be_empty
+    expect(cards.first.at_css("svg path")).to be_present
     link = cards.last.at_css("a.profile-preview-card__trigger")
     expect(link["href"]).to eq(speaker.path)
     expect(link.text).to include("Ruby Expert", "@#{speaker.username}")
