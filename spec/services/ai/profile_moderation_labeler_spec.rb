@@ -158,7 +158,16 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
       end
 
       before do
+        user.update_columns(profile_image: "custom-avatar.png")
         allow(user).to receive(:profile_image_90).and_return("https://cdn.example.com/avatar.png")
+      end
+
+      it "skips default backup avatars when the user has no stored profile_image" do
+        user.update_columns(profile_image: nil)
+        allow(SafeHttp).to receive(:get)
+
+        expect(described_class.new(user).__send__(:profile_image_parts)).to eq([])
+        expect(SafeHttp).not_to have_received(:get)
       end
 
       it "streams and attaches a valid avatar image within the byte limit" do
@@ -204,6 +213,37 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
         end
 
         expect(labeler.__send__(:profile_image_parts)).to eq([])
+      end
+
+      it "falls back to text-only evaluation when Gemini Decision rejects the multimodal request" do
+        stub_const("Ai::Base::DEFAULT_KEY", "test-key")
+        Settings::AiFunctions.set_global_function_models("profile_moderation" => "gemini_decision")
+        client = instance_double(Ai::GeminiDecision::Client)
+        allow(client).to receive(:is_a?).with(Ai::GeminiDecision::Client).and_return(true)
+        allow(Ai::GeminiDecision::Client).to receive(:new).and_return(client)
+        allow(SafeHttp).to receive(:get) do |_url, **_opts, &block|
+          block.call(fragment_class.new("\x89PNG\r\n", code: 200))
+          response_class.new(success: true, content_type: "image/png")
+        end
+        text_result = Ai::TypeSafe::Result.new(
+          "model" => "google/gemini-decision-2",
+          "answers" => {
+            "keyword_stuffed_identity" => { "type" => "noul", "noul" => 0.95 },
+            "promotional_profile" => { "type" => "noul", "noul" => 0.1 },
+            "plausible_profile" => { "type" => "noul", "noul" => 0.1 },
+            "harmful" => { "type" => "noul", "noul" => 0.0 },
+            "inciting" => { "type" => "noul", "noul" => 0.0 }
+          },
+        )
+        allow(client).to receive(:evaluate) do |**kwargs|
+          raise Ai::GeminiDecision::Client::Error, "bad image" if kwargs.key?(:images)
+
+          text_result
+        end
+
+        expect(described_class.new(user).label).to eq("clear_and_obvious_spam")
+        expect(client).to have_received(:evaluate).with(hash_including(:images)).once
+        expect(client).to have_received(:evaluate).with(hash_excluding(:images)).once
       end
     end
 

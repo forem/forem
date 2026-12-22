@@ -71,12 +71,19 @@ module Ai
 
     def label_via_jev
       client = @selection.decision_client(wrapper: self, affected_user: @user)
-      eval_args = { state: jev_state, questions: jev_questions }
-      if client.is_a?(Ai::GeminiDecision::Client)
-        images = profile_image_parts
-        eval_args[:images] = images if images.any?
-      end
-      label_from_jev(client.evaluate(**eval_args))
+      label_from_jev(evaluate_decision(client, state: jev_state, questions: jev_questions))
+    end
+
+    def evaluate_decision(client, state:, questions:)
+      images = client.is_a?(Ai::GeminiDecision::Client) ? profile_image_parts : []
+      return client.evaluate(state: state, questions: questions) if images.empty?
+
+      client.evaluate(state: state, questions: questions, images: images)
+    rescue Ai::GeminiDecision::Client::Error => e
+      raise if e.is_a?(Ai::GeminiDecision::Client::CircuitOpenError)
+
+      Rails.logger.warn("ProfileModerationLabeler falling back to text-only after multimodal error: #{e.message}")
+      client.evaluate(state: state, questions: questions)
     end
 
     def jev_state
@@ -209,9 +216,12 @@ module Ai
       @user.identities.distinct.pluck(:provider).sort
     end
 
-    # Streams the avatar through SafeHttp with an overall wall-clock deadline and strict byte cap so
-    # slow or oversized responses abort immediately and fall back to text-only moderation.
+    # Streams the user's stored avatar through SafeHttp with an overall wall-clock deadline and strict
+    # byte cap so slow or oversized responses abort immediately and fall back to text-only moderation.
+    # Skips default/backup avatars when the user has no stored profile_image.
     def profile_image_parts
+      return [] if @user[:profile_image].blank?
+
       url = @user.profile_image_90.presence || @user.profile_image_url.presence
       return [] unless url&.start_with?("http://", "https://")
 
