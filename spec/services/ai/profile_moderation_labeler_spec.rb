@@ -112,6 +112,15 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
       expect(requests.first[:state][:recent_articles].size).to eq(1)
     end
 
+    it "includes email_domain and oauth_providers in the Jev profile state" do
+      user.update_columns(email: "builder@acme-dev.io", github_username: "builderdev")
+      requests = stub_jev
+
+      expect(described_class.new(user).label).to eq("no_moderation_label")
+      expect(requests.first[:state][:profile][:email_domain]).to eq("acme-dev.io")
+      expect(requests.first[:state][:profile][:oauth_providers]).to include("github")
+    end
+
     it "uses an injected Gemini client instead of Jev" do
       ai_client = instance_double(Ai::Base, call: "no_moderation_label")
       allow(Ai::TypeSafe::Client).to receive(:new)
