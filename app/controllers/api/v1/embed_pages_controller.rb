@@ -74,28 +74,23 @@ module Api
 
       def set_page
         raw_id = params[:id].to_s
-        @page = if raw_id.match?(/\A\d+\z/)
-                  @user.pages.embed_html.find_by(id: raw_id) || find_by_slug_suffix!(raw_id)
-                else
-                  find_by_slug_suffix!(raw_id)
-                end
+        raise ActiveRecord::RecordNotFound unless raw_id.match?(/\A[1-9]\d*\z/)
+
+        @page = @user.pages.embed_html.find(raw_id)
       end
 
-      def find_by_slug_suffix!(raw_suffix)
-        suffix = normalize_slug_suffix(raw_suffix)
-        raise ActiveRecord::RecordNotFound if suffix.blank?
-
-        @user.pages.embed_html.find_by!(slug: "#{@user.username}/embed/#{suffix}")
+      def selected_wrapper_key
+        body_params = request.request_parameters
+        if body_params.key?("embed_page")
+          :embed_page
+        elsif body_params.key?("page")
+          :page
+        end
       end
 
       def raw_embed_params
-        if params.key?(:embed_page)
-          params[:embed_page]
-        elsif params.key?(:page)
-          params[:page]
-        else
-          params
-        end
+        wrapper_key = selected_wrapper_key
+        wrapper_key ? params[wrapper_key] : params
       end
 
       def validate_payload!
@@ -104,10 +99,8 @@ module Api
       end
 
       def payload_type_error
-        %i[embed_page page].each do |wrapper_key|
-          next unless params.key?(wrapper_key)
-          next if params[wrapper_key].is_a?(ActionController::Parameters)
-
+        wrapper_key = selected_wrapper_key
+        if wrapper_key && !params[wrapper_key].is_a?(ActionController::Parameters)
           return "#{wrapper_key} must be an object"
         end
 
@@ -158,11 +151,7 @@ module Api
       end
 
       def extract_user_slug_suffix
-        raw_value = if raw_embed_params.key?(:slug_suffix)
-                      raw_embed_params[:slug_suffix]
-                    else
-                      raw_embed_params[:slug]
-                    end
+        raw_value = raw_embed_params[:slug_suffix].presence || raw_embed_params[:slug]
         return "" unless raw_value.is_a?(String) || raw_value.is_a?(Integer)
 
         raw_slug = raw_value.to_s.strip.sub(%r{\A/+}, "")

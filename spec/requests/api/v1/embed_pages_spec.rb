@@ -129,10 +129,10 @@ RSpec.describe "Api::V1::EmbedPages" do
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[user])
     end
 
-    it "lists, shows by id and slug suffix, creates, serves sandboxed, updates, and deletes embed pages",
+    it "lists, shows by numeric id, creates, serves sandboxed, updates, and deletes embed pages",
        :aggregate_failures do
       first_page = create_user_embed(user, "alpha", title: "Alpha Widget")
-      numeric_slug_page = create_user_embed(user, "2026", title: "Year Widget")
+      numeric_slug_page = create_user_embed(user, "20261221220107123456", title: "Timestamp Widget")
       create_user_embed(other_user, "other-secret")
 
       # List
@@ -153,18 +153,19 @@ RSpec.describe "Api::V1::EmbedPages" do
         "liquid_tag" => "{% embed #{URL.url("/#{user.username}/embed/alpha")} %}",
       )
 
-      # Show by ID and by slug suffix (including numeric slug suffix)
+      # Show strictly by numeric ID (rejecting slug suffixes, coerced strings, and leading zeros)
       get api_embed_page_path(first_page.id), headers: headers
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["slug"]).to eq(first_page.slug)
 
-      get api_embed_page_path("alpha"), headers: headers
+      get api_embed_page_path(numeric_slug_page.id), headers: headers
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["id"]).to eq(first_page.id)
+      expect(response.parsed_body["slug_suffix"]).to eq("20261221220107123456")
 
-      get api_embed_page_path("2026"), headers: headers
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["id"]).to eq(numeric_slug_page.id)
+      ["alpha", "20261221220107123456", "#{first_page.id}abc", "0#{first_page.id}", "0"].each do |invalid_id|
+        get api_embed_page_path(invalid_id), headers: headers
+        expect(response).to have_http_status(:not_found)
+      end
 
       # Create with extra forbidden attributes ignored
       expect do
@@ -263,6 +264,79 @@ RSpec.describe "Api::V1::EmbedPages" do
         title: "Page Wrapper Update",
         slug: "#{user.username}/embed/renamed-slug",
       )
+
+      # Explicit null or blank slug_suffix falls back to slug on create and update
+      post api_embed_pages_path,
+           params: {
+             title: "Null Suffix Fallback",
+             slug_suffix: nil,
+             slug: "#{user.username}/embed/null-suffix-fallback",
+             body_html: "<p>Null fallback</p>"
+           }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:created)
+      null_fallback = Page.find(response.parsed_body["id"])
+      expect(null_fallback.slug).to eq("#{user.username}/embed/null-suffix-fallback")
+
+      post api_embed_pages_path,
+           params: {
+             title: "Blank Suffix Fallback",
+             slug_suffix: "",
+             slug: "#{user.username}/embed/blank-suffix-fallback",
+             body_html: "<p>Blank fallback</p>"
+           }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["slug"]).to eq("#{user.username}/embed/blank-suffix-fallback")
+
+      put api_embed_page_path(null_fallback.id),
+          params: { slug_suffix: nil, slug: "#{user.username}/embed/renamed-fallback" }.to_json,
+          headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(null_fallback.reload.slug).to eq("#{user.username}/embed/renamed-fallback")
+
+      # Stray ?page= query param does not interfere with wrapped embed_page or unwrapped payloads
+      post "#{api_embed_pages_path}?page=1",
+           params: {
+             embed_page: {
+               title: "Query Safe Wrapped",
+               slug_suffix: "query-safe-wrapped",
+               body_html: "<p>Wrapped</p>"
+             }
+           }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["slug_suffix"]).to eq("query-safe-wrapped")
+
+      post "#{api_embed_pages_path}?page=1",
+           params: {
+             title: "Query Safe Unwrapped",
+             slug_suffix: "query-safe-unwrapped",
+             body_html: "<p>Unwrapped</p>"
+           }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["slug_suffix"]).to eq("query-safe-unwrapped")
+    end
+
+    it "keeps member lookup ID-only so retrying DELETE never collides with a numeric slug_suffix",
+       :aggregate_failures do
+      target_page = create_user_embed(user, "primary-target", title: "Primary Target")
+      colliding_slug_page = create_user_embed(user, target_page.id.to_s, title: "Numeric Slug Page")
+
+      delete api_embed_page_path(target_page.id), headers: headers
+      expect(response).to have_http_status(:no_content)
+      expect(Page.exists?(target_page.id)).to be(false)
+      expect(Page.exists?(colliding_slug_page.id)).to be(true)
+
+      # Retrying the same DELETE or PUT against target_page.id returns 404 and leaves colliding_slug_page untouched
+      delete api_embed_page_path(target_page.id), headers: headers
+      expect(response).to have_http_status(:not_found)
+      expect(Page.exists?(colliding_slug_page.id)).to be(true)
+
+      put api_embed_page_path(target_page.id), params: { body_html: "<p>mutated</p>" }.to_json, headers: headers
+      expect(response).to have_http_status(:not_found)
+      expect(colliding_slug_page.reload.body_html).to eq("<p>#{target_page.id}</p>")
     end
 
     it "renders sandboxed HTML from POST /api/embed_pages/preview and rejects oversized bodies", :aggregate_failures do
@@ -328,6 +402,14 @@ RSpec.describe "Api::V1::EmbedPages" do
       end
 
       post api_embed_pages_path, params: { embed_page: "not-an-object" }.to_json, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      post api_embed_pages_path, params: { page: "not-an-object" }.to_json, headers: headers
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      post api_embed_pages_path,
+           params: create_params.merge(slug_suffix: nil, slug: nil).to_json,
+           headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
 
       post api_embed_pages_path, params: create_params.merge(body_html: ["array"]).to_json, headers: headers
