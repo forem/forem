@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe EventSpeaker do
-  let(:event) { create(:event) }
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:event, refind: true) { create(:event) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   it "normalizes fields and defaults to unclaimed" do
     speaker = described_class.create!(
@@ -52,8 +55,36 @@ RSpec.describe EventSpeaker do
     expect(speaker).to be_valid
   end
 
-  it "rejects nil elements directly in Events::SyncSpeakers", :aggregate_failures do
+  it "rejects malformed speaker rosters and non-scalar fields without clobbering existing speakers",
+     :aggregate_failures do
+    described_class.create!(event: event, display_name: "Existing Speaker")
+
     expect(Events::SyncSpeakers.call(event, [nil])).to be(false)
     expect(event.errors.full_messages.join).to include("must be an object")
+
+    [
+      [{ display_name: "Missing", user_id: 999_999 }],
+      [["Ada"]],
+      [[%w[display_name Ada]]],
+      ["Ada"],
+      [nil, { display_name: "Ada" }],
+      nil,
+      [{ display_name: "Ada", user_id: { id: 42 } }],
+      [{ display_name: "Ada", position: [2] }],
+      [{ display_name: "Ada", position: false }],
+      [{ display_name: "Ada", position: 2_147_483_648 }],
+      [{ display_name: "Ada", status: false }],
+      [{ display_name: "Ada", status: ["claimed"] }],
+      [{ display_name: "Ada", match_confidence: false }],
+      [{ display_name: "Ada", match_confidence: {} }],
+      [{ display_name: "Ada", role: ["Keynote"] }],
+      [{ display_name: ["Ada"] }],
+      [{ display_name: "Ada", source_speaker_key: {} }],
+    ].each do |bad_roster|
+      event.errors.clear
+      expect(Events::SyncSpeakers.call(event, bad_roster)).to be(false)
+      expect(event.errors).not_to be_empty
+      expect(event.event_speakers.reload.pluck(:display_name)).to eq(["Existing Speaker"])
+    end
   end
 end
