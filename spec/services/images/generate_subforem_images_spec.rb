@@ -1,7 +1,8 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Images::GenerateSubforemImages do
-  let(:subforem) { create(:subforem) }
+  let_it_be(:subforem) { create(:subforem) }
   let(:image_url) { "https://example.com/logo.png" }
   let(:background_url) { "https://example.com/background.png" }
   let(:logo_bytes) { Rails.root.join("spec/fixtures/files/800x600.png").binread }
@@ -97,8 +98,16 @@ RSpec.describe Images::GenerateSubforemImages do
       end
     end
 
+    def stub_native_image_rendering
+      allow(ForemNative).to receive_messages(
+        subforem_resize_png: "png".b,
+        subforem_social_image_png: "png".b,
+      )
+    end
+
     context "when logo png generation fails" do
       before do
+        stub_native_image_rendering
         allow(Settings::General).to receive(:set_logo_png).and_raise(StandardError, "Logo png save failed")
         allow(Rails.logger).to receive(:error)
       end
@@ -115,6 +124,7 @@ RSpec.describe Images::GenerateSubforemImages do
 
     context "when resized logo generation fails" do
       before do
+        stub_native_image_rendering
         allow(Settings::General).to receive(:set_resized_logo).and_raise(StandardError, "Logo save failed")
         allow(Rails.logger).to receive(:error)
       end
@@ -131,6 +141,7 @@ RSpec.describe Images::GenerateSubforemImages do
 
     context "when favicon generation fails" do
       before do
+        stub_native_image_rendering
         allow(Settings::General).to receive(:set_favicon_url).and_raise(StandardError, "Favicon save failed")
         allow(Rails.logger).to receive(:error)
       end
@@ -147,6 +158,7 @@ RSpec.describe Images::GenerateSubforemImages do
 
     context "when main social image generation fails" do
       before do
+        stub_native_image_rendering
         allow(Settings::General).to receive(:set_main_social_image).and_raise(StandardError, "Social image save failed")
         allow(Rails.logger).to receive(:error)
       end
@@ -181,6 +193,7 @@ RSpec.describe Images::GenerateSubforemImages do
 
     context "when upload fails" do
       before do
+        stub_native_image_rendering
         allow(ArticleImageUploader).to receive(:new).and_raise(StandardError, "Upload failed")
         allow(Rails.logger).to receive(:error)
       end
