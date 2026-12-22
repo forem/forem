@@ -1,27 +1,60 @@
 <% title t("views.leaderboards.index.title") %>
+<% locale = request.path_parameters[:locale] %>
 
 <div class="blank-space"></div>
-<main class="leaderboard-page crayons-layout px-4 m:px-9 gap-0">
-  <h1 class="crayons-title"><%= t("views.leaderboards.index.heading") %></h1>
-  <p class="crayons-subtitle-2 description"><%= t("views.leaderboards.index.subtitle", count: @users.size, community_name: community_name) %></p>
+<main id="main-content" class="leaderboard-page crayons-layout px-4 m:px-9 gap-0">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h1 class="crayons-title"><%= t("views.leaderboards.index.heading") %></h1>
+      <p class="crayons-subtitle-2 description">
+        <% if @following_filter %>
+          <% if @users.any? %>
+            <%= t("views.leaderboards.index.following_subtitle", count: @users.size) %>
+          <% else %>
+            <%= t("views.leaderboards.index.following_empty_subtitle", community_name: community_name) %>
+          <% end %>
+        <% else %>
+          <%= t("views.leaderboards.index.subtitle", count: @users.size, community_name: community_name) %>
+        <% end %>
+      </p>
+    </div>
+    <%= link_to t("views.leaderboards.index.explore_badges"), badges_path(locale: locale),
+                class: "crayons-btn crayons-btn--secondary" %>
+  </div>
+
+  <% if user_signed_in? %>
+    <nav class="crayons-tabs crayons-tabs--wrapped mt-3" aria-label="<%= t("views.leaderboards.index.filters.label") %>">
+      <% tabs = [
+           [t("views.leaderboards.index.filters.everyone"), leaderboard_path(locale: locale), !@following_filter],
+           [t("views.leaderboards.index.filters.following"), leaderboard_path(locale: locale, filter: "following"), @following_filter],
+         ] %>
+      <% tabs.each do |label, path, selected| %>
+        <%= link_to label, path,
+                    class: class_names("crayons-tabs__item", "crayons-tabs__item--current bg-base-10 fw-bold" => selected),
+                    data: { text: label }, aria: { current: ("page" if selected) } %>
+      <% end %>
+    </nav>
+  <% end %>
 
   <div class="crayons-card mt-4 l:mt-7 p-3 s:p-3 m:p-6 l:p-6 xl:p-8 mb-6">
     <% if @users.any? %>
       <table class="crayons-table w-100">
         <thead>
           <tr>
-            <th class="align-center rank-column"><%= t("views.leaderboards.index.rank") %></th>
-            <th class="user-column"><%= t("views.leaderboards.index.user") %></th>
-            <th class="recent-badges-column"><%= t("views.leaderboards.index.recent_badges") %></th>
-            <th class="align-right badges-column"><%= t("views.leaderboards.index.badges") %></th>
+            <th scope="col" class="align-center rank-column"><%= t("views.leaderboards.index.rank") %></th>
+            <th scope="col" class="user-column"><%= t("views.leaderboards.index.user") %></th>
+            <th scope="col" class="recent-badges-column"><%= t("views.leaderboards.index.recent_badges") %></th>
+            <th scope="col" class="align-right badges-column"><%= t("views.leaderboards.index.badges") %></th>
           </tr>
         </thead>
         <tbody>
           <% max_badges = @users.first&.badge_achievements_count || 1 %>
           <% @badges = @users.flat_map { |u| u.badge_achievements.sort_by(&:created_at).reverse.map(&:badge).uniq.take(20) }.compact.uniq %>
           <% @users.each_with_index do |user, index| %>
-            <% cache [user, "leaderboard-row-v1", user.badge_achievements_count, user.profile_updated_at, index] do %>
-              <% percentage = max_badges > 0 ? (user.badge_achievements_count.to_f / max_badges * 100).round : 0 %>
+            <% is_current_user = @following_filter && user.id == @current_user_id %>
+            <% avatar_loading = index < 5 ? "eager" : "lazy" %>
+            <% cache_unless(@following_filter, [user, "leaderboard-row-v1", user.badge_achievements_count, max_badges, user.profile_updated_at, index]) do %>
+              <% percentage = max_badges.positive? ? (user.badge_achievements_count.to_f / max_badges * 100).round : 0 %>
               <tr class="leaderboard-row" style="--row-percentage: <%= percentage %>%;">
                 <td class="align-center fw-bold fs-l color-base-60 rank-column">
                   #<%= index + 1 %>
@@ -30,7 +63,7 @@
                   <div class="flex items-center gap-3">
                     <a href="<%= user.path %>" class="crayons-avatar crayons-avatar--l shrink-0">
                       <% if user.profile_image_90.present? %>
-                        <img src="<%= user.profile_image_90 %>" alt="<%= user.name %> profile picture" class="crayons-avatar__image" loading="lazy">
+                        <img src="<%= user.profile_image_90 %>" alt="<%= user.name %> profile picture" class="crayons-avatar__image" loading="<%= avatar_loading %>">
                       <% else %>
                         <div class="crayons-avatar__image flex items-center justify-center color-base-30" style="background-color: var(--body-bg-darker); font-weight: bold; font-size: 1.25rem;">
                           <%= user.name.to_s.first&.upcase || "U" %>
@@ -38,9 +71,14 @@
                       <% end %>
                     </a>
                     <div class="flex flex-col">
-                      <a href="<%= user.path %>" class="crayons-link fw-bold fs-base text-underline-hover">
-                        <%= user.name %>
-                      </a>
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <a href="<%= user.path %>" class="crayons-link fw-bold fs-base text-underline-hover">
+                          <%= user.name %>
+                        </a>
+                        <% if is_current_user %>
+                          <span class="c-indicator c-indicator--info fs-xs"><%= t("views.leaderboards.index.you") %></span>
+                        <% end %>
+                      </div>
                       <a href="<%= user.path %>" class="color-base-60 fs-s text-underline-hover">
                         @<%= user.username %>
                       </a>
@@ -69,14 +107,35 @@
           <% end %>
         </tbody>
       </table>
+      <% standing_prompt = if @following_filter && @current_user_badge_count.to_i.zero?
+                             [t("views.leaderboards.index.earn_first_badge"), t("views.leaderboards.index.explore_badges"), badges_path(locale: locale)]
+                           elsif @following_filter && @users.one? && @users.first.id == @current_user_id
+                             [t("views.leaderboards.index.only_you"), t("views.leaderboards.index.view_everyone"), leaderboard_path(locale: locale)]
+                           end %>
+      <% if standing_prompt %>
+        <div class="mt-4 pt-4 border-0 border-t-1 border-solid border-base-10 flex flex-wrap items-center justify-between gap-3">
+          <p class="color-base-70 fs-s m-0"><%= standing_prompt[0] %></p>
+          <%= link_to standing_prompt[1], standing_prompt[2], class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
+        </div>
+      <% end %>
     <% else %>
       <div class="align-center p-6 color-base-60 fs-base">
-        <%= t("views.leaderboards.index.no_users") %>
+        <% if @following_filter %>
+          <p class="mb-4"><%= t("views.leaderboards.index.no_following_users") %></p>
+          <div class="flex flex-wrap justify-center gap-2">
+            <%= link_to t("views.leaderboards.index.view_everyone"), leaderboard_path(locale: locale),
+                        class: "crayons-btn crayons-btn--secondary" %>
+            <%= link_to t("views.leaderboards.index.explore_badges"), badges_path(locale: locale),
+                        class: "crayons-btn crayons-btn--ghost" %>
+          </div>
+        <% else %>
+          <p class="m-0"><%= t("views.leaderboards.index.no_users") %></p>
+        <% end %>
       </div>
     <% end %>
   </div>
 
-  <% @badges.each do |badge| %>
+  <% Array(@badges).each do |badge| %>
     <template id="badge-detail-modal-<%= badge.id %>">
       <%= render partial: "badges/badge_detail", locals: { badge: badge } %>
     </template>
