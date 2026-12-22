@@ -610,4 +610,45 @@ RSpec.describe Appeals::Resolver do
       expect(Reaction.exists?(confirmed_vomit.id)).to be(true)
     end
   end
+
+  describe ".auto_approvable? once-per-account cap" do
+    before do
+      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      user.add_role(:spam)
+      AuditLog.create!(
+        category: "spam.automatic_block",
+        slug: "automatic_spam",
+        data: { action: "automatic_spam", target_user_id: user.id, reason: "profile_moderation" },
+        created_at: 2.minutes.ago,
+      )
+    end
+
+    it "returns false when the user already has a prior automatically approved appeal" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
+      expect(described_class.approve(appeal: second_appeal)).to be(false)
+      expect(second_appeal.reload.status).to eq("open")
+    end
+
+    it "still allows manual admin approval after a prior automatic approval" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.approve(appeal: second_appeal, admin: admin)).to be(true)
+      expect(second_appeal.reload.status).to eq("approved")
+      expect(user.reload.spam?).to be(false)
+    end
+
+    it "still allows automated approval when the only prior approved appeal was resolved by an admin" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: admin,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(true)
+    end
+  end
 end

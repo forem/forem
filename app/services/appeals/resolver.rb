@@ -31,6 +31,8 @@ module Appeals
       return false unless target
 
       user = appeal.user
+      return false if previously_auto_approved?(user, excluding: appeal)
+
       since = restriction_started_after(appeal)
       return false if manually_banned?(user, since)
       return false if moderator_flagged?(user) || moderator_flagged?(target)
@@ -41,6 +43,13 @@ module Appeals
       end
 
       target_auto_approvable?(appeal, target: target, user: user)
+    end
+
+    def self.previously_auto_approved?(user, excluding:)
+      FlagAppeal.approved
+        .where(user_id: user.id, resolved_by_id: nil)
+        .where.not(id: excluding.id)
+        .exists?
     end
 
     def self.manually_banned?(user, since)
