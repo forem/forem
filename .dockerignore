@@ -5,10 +5,6 @@
 logs/
 tmp/
 node_modules/
-.flox/cache/
-.flox/run/
-.flox/lib/
-.flox/log/
 
 ##################################
 #
