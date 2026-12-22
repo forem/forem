@@ -110,9 +110,14 @@ describe('<EditorActions />', () => {
       const dialog = within(getByRole('dialog'));
       expect(dialog.getByText('Drafted with help from Claude')).toBeVisible();
       expect(dialog.getByText('Suggested')).toBeVisible();
+      const suggested = dialog.getByRole('radio', {
+        name: 'Some AI (AI-assisted)',
+      });
+      expect(suggested).not.toBeChecked();
+      expect(suggested).toHaveAccessibleDescription(/^Suggested /);
       expect(
-        dialog.getByRole('radio', { name: 'Some AI (AI-assisted)' }),
-      ).not.toBeChecked();
+        dialog.getByRole('radio', { name: 'No AI' }),
+      ).not.toHaveAccessibleDescription(/Suggested/);
     });
 
     it.each([

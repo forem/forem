@@ -93,10 +93,10 @@ export const AiDisclosureModal = ({
             const isSelected =
               currentValue === opt.value &&
               (answered || opt.value !== 'not_disclosed');
-            const badge =
-              evidence?.level === opt.value
-                ? labels.disclosure_suggested || 'Suggested'
-                : opt.badge;
+            const isSuggested = evidence?.level === opt.value;
+            const badge = isSuggested
+              ? labels.disclosure_suggested || 'Suggested'
+              : opt.badge;
             const inputId = `ai_disclosure_opt_${opt.value}`;
             return (
               <label
@@ -110,7 +110,9 @@ export const AiDisclosureModal = ({
                   type="radio"
                   id={inputId}
                   aria-labelledby={`${inputId}-title`}
-                  aria-describedby={`${inputId}-description`}
+                  aria-describedby={`${
+                    isSuggested ? `${inputId}-badge ` : ''
+                  }${inputId}-description`}
                   name="aiDisclosureLevelRadio"
                   value={opt.value}
                   checked={isSelected}
@@ -130,6 +132,7 @@ export const AiDisclosureModal = ({
                     </span>
                     {badge && (
                       <span
+                        id={`${inputId}-badge`}
                         className="fs-xs px-2 py-0.5 radius-default bg-base-20 color-base-70 fw-medium shrink-0 text-center inline-flex items-center justify-center"
                         style={{ width: '100px' }}
                       >
