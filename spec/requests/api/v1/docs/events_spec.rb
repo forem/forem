@@ -1,13 +1,16 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::Events" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:event) { create(:event, published: true, type_of: :challenge) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:event, refind: true) { create(:event, published: true, type_of: :challenge) }
 
   describe "GET /api/events" do
     path "/api/events" do
@@ -150,7 +153,7 @@ RSpec.describe "Api::V1::Docs::Events" do
 
         response "403", "Missing required Event sub-permissions" do
           let(:restricted_admin) do
-            create(:user).tap do |u|
+            create(:user, :without_profile, profile_image: nil).tap do |u|
               u.add_role(:single_resource_admin, Event)
               SubPermissions.update_grant(
                 user: u,
@@ -354,7 +357,7 @@ RSpec.describe "Api::V1::Docs::Events" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { event.id }
 
-          before { create(:event_signup, event: event, user: create(:user)) }
+          before { create(:event_signup, event: event, user: create(:user, :without_profile, profile_image: nil)) }
 
           schema "$ref": "#/components/schemas/EventSignupsResponse"
           add_examples
@@ -395,10 +398,10 @@ RSpec.describe "Api::V1::Docs::Events" do
   end
 
   describe "Event Memberships" do
-    let!(:conference) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
-    let!(:livestream) { create(:event, published: true, type_of: :live_stream, title: "Opening Keynote") }
-    let!(:second_stream) { create(:event, published: true, type_of: :live_stream, title: "Closing Panel") }
-    let!(:membership) do
+    let_it_be(:conference, refind: true) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
+    let_it_be(:livestream) { create(:event, published: true, type_of: :live_stream, title: "Opening Keynote") }
+    let_it_be(:second_stream) { create(:event, published: true, type_of: :live_stream, title: "Closing Panel") }
+    let_it_be(:membership, refind: true) do
       create(:event_membership, parent_event: conference, child_event: livestream,
                                 position: 0, role: "Keynote", featured: true)
     end
@@ -572,11 +575,11 @@ RSpec.describe "Api::V1::Docs::Events" do
   end
 
   describe "Event Pages" do
-    let!(:conference) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
-    let!(:schedule_page) do
+    let_it_be(:conference, refind: true) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
+    let_it_be(:schedule_page, refind: true) do
       create(:page, event: conference, slug: conference.page_slug_for("schedule"), title: "Schedule", position: 1)
     end
-    let!(:speakers_page) do
+    let_it_be(:speakers_page, refind: true) do
       create(:page, event: conference, slug: conference.page_slug_for("speakers"), title: "Speakers", position: 2)
     end
 
