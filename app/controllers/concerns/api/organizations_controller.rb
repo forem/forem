@@ -28,7 +28,7 @@ module Api
       num = [per_page, per_page_max].min
       page = params[:page] || 1
 
-      @users = @organization.users.joins(:profile).select(USERS_FOR_SERIALIZATION).page(page).per(num)
+      @users = @organization.active_users.joins(:profile).select(USERS_FOR_SERIALIZATION).page(page).per(num)
 
       if (json_body = serialize_organization_users_natively(@users))
         render json: json_body
