@@ -94,11 +94,10 @@ module ForemSsrHelper
     subforem_id = RequestStore.store[:subforem_id]
     custom_org = request.env["forem.custom_domain_org"]
 
-    viewable = nil
-    unless internal_nav
-      viewable = resolve_layout_viewable_for_tracking
-      @viewable_for_tracking = viewable
-    end
+    # Also needed on internal navigations: InstantClick swaps in `#page-content`,
+    # and baseTracking.js reads the viewable from it.
+    viewable = resolve_layout_viewable_for_tracking
+    @viewable_for_tracking = viewable
 
     now = Time.current
     user_config_html = if !internal_nav && signed_in
