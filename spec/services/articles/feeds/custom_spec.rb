@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable Layout/TrailingWhitespace, Style/Send, Style/TrailingCommaInArguments, RSpec/NestedGroups, Rails/DurationArithmetic, RSpec/LeadingSubject, RSpec/MessageSpies, RSpec/SubjectStub, Layout/ArgumentAlignment, RSpec/AnyInstance, Style/CollectionMethods, Style/SlicingWithRange, Style/TrailingCommaInArrayLiteral
 RSpec.describe Articles::Feeds::Custom, type: :service do
+  before_all { RequestStore.clear! }
+
   # In test environment, TIME_AGO_MAX is 90.days.ago.
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let(:user) { shared_user }
   # Stub feed_config to return a string rather than a Proc.
   let(:feed_config) { build(:feed_config) }
   # Create articles that are published within the allowed time window.
@@ -46,7 +50,10 @@ RSpec.describe Articles::Feeds::Custom, type: :service do
     end
 
     context "when valid feed_config and user are provided" do
-      before { [high_score_article, medium_score_article, low_score_article, old_article] }
+      let_it_be(:high_score_article, refind: true) { create_feed_article(score: 100, days_ago: 1) }
+      let_it_be(:medium_score_article, refind: true) { create_feed_article(score: 50, days_ago: 2) }
+      let_it_be(:low_score_article, refind: true) { create_feed_article(score: 10, days_ago: 5) }
+      let_it_be(:old_article, refind: true) { create_feed_article(score: 80, days_ago: 100) }
 
       it "filters by lookback windows and applies pagination", :aggregate_failures do
         result = feed.default_home_feed.to_a
@@ -335,7 +342,7 @@ RSpec.describe Articles::Feeds::Custom, type: :service do
       end
 
       context "with page view within 1 hour" do
-        let(:user) { create(:user, :without_profile, profile_image: nil) }
+        let(:user) { shared_user }
 
         before do
           allow(user).to receive(:user_activity).and_return(user_activity)
@@ -592,7 +599,10 @@ RSpec.describe Articles::Feeds::Custom, type: :service do
   end
 
   describe "performance optimizations" do
-    before { [high_score_article, medium_score_article, low_score_article, old_article] }
+    let_it_be(:high_score_article, refind: true) { create_feed_article(score: 100, days_ago: 1) }
+    let_it_be(:medium_score_article, refind: true) { create_feed_article(score: 50, days_ago: 2) }
+    let_it_be(:low_score_article, refind: true) { create_feed_article(score: 10, days_ago: 5) }
+    let_it_be(:old_article, refind: true) { create_feed_article(score: 80, days_ago: 100) }
 
     it "defers comments, limits columns, avoids reaction N+1s, and weighted-shuffles", :aggregate_failures do
       comment_queries = []
@@ -629,10 +639,11 @@ RSpec.describe Articles::Feeds::Custom, type: :service do
     end
 
     context "when semantic_similarity_weight is active for a user with an interest_embedding" do
+      let_it_be(:user_activity, refind: true) { create(:user_activity, user: shared_user) }
+
       let(:interest_embedding) { [1.0, 0.0, 0.0] + Array.new(765, 0.0) }
       let(:aligned_embedding) { [1.0, 0.0, 0.0] + Array.new(765, 0.0) }
       let(:orthogonal_embedding) { [0.0, 1.0, 0.0] + Array.new(765, 0.0) }
-      let!(:user_activity) { create(:user_activity, user: user) }
 
       before do
         allow(feed_config).to receive(:score_sql).and_call_original
