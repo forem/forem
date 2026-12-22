@@ -3734,6 +3734,9 @@
           "401": {
             "description": "unauthorized"
           },
+          "404": {
+            "description": "feature disabled"
+          },
           "422": {
             "description": "unprocessable"
           },
@@ -3930,7 +3933,7 @@
             "description": "unauthorized"
           },
           "404": {
-            "description": "not found"
+            "description": "not found or feature disabled"
           }
         }
       },
@@ -3970,7 +3973,7 @@
             "description": "unauthorized"
           },
           "404": {
-            "description": "not found"
+            "description": "not found or feature disabled"
           },
           "422": {
             "description": "unprocessable"
@@ -3983,28 +3986,88 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "slug_suffix": {
+                        "type": "string"
+                      },
+                      "slug": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "body_html": {
+                        "type": "string"
+                      }
+                    }
                   },
-                  "slug_suffix": {
-                    "type": "string"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
                   },
-                  "slug": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string"
-                  },
-                  "body_html": {
-                    "type": "string"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
                   }
-                }
+                ]
               }
             }
           },
-          "description": "Fields to update on the embedded HTML page."
+          "description": "Fields to update on the embedded HTML page (accepted at the top level or wrapped under `embed_page` or `page`)."
         }
       },
       "delete": {
@@ -4036,7 +4099,7 @@
             "description": "unauthorized"
           },
           "404": {
-            "description": "not found"
+            "description": "not found or feature disabled"
           }
         }
       }
@@ -4074,6 +4137,9 @@
           "401": {
             "description": "unauthorized"
           },
+          "404": {
+            "description": "feature disabled"
+          },
           "422": {
             "description": "unprocessable"
           },
@@ -4085,20 +4151,64 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "body_html": {
-                    "type": "string",
-                    "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                      }
+                    },
+                    "required": [
+                      "body_html"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
                   }
-                },
-                "required": [
-                  "body_html"
                 ]
               }
             }
           },
-          "description": "Raw HTML payload to wrap for preview."
+          "description": "Raw HTML payload to wrap for preview (accepted at the top level or wrapped under `embed_page` or `page`)."
         }
       }
     },

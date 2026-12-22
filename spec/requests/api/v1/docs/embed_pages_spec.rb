@@ -155,6 +155,14 @@ RSpec.describe "api/v1/embed_pages" do
           run_test!
         end
 
+        response "404", "feature disabled" do
+          let(:"api-key") { api_secret.secret }
+          let(:embed_pages_enabled) { false }
+          add_examples
+
+          run_test!
+        end
+
         response "422", "unprocessable" do
           let(:"api-key") { api_secret.secret }
           let(:embed_page) { { title: "Missing HTML", slug_suffix: "missing-html", body_html: "" } }
@@ -223,7 +231,7 @@ RSpec.describe "api/v1/embed_pages" do
           run_test!
         end
 
-        response "404", "not found" do
+        response "404", "not found or feature disabled" do
           let(:"api-key") { api_secret.secret }
           let(:id) { 999_999_999 }
           add_examples
@@ -247,17 +255,33 @@ RSpec.describe "api/v1/embed_pages" do
                   description: "The numeric ID of the user's embedded HTML page.",
                   schema: { type: :integer, format: :int64, minimum: 1 },
                   example: 1
+        update_embed_page_fields = {
+          type: :object,
+          properties: {
+            title: { type: :string },
+            slug_suffix: { type: :string },
+            slug: { type: :string },
+            description: { type: :string },
+            body_html: { type: :string }
+          }
+        }
+
         parameter name: :embed_page, in: :body,
-                  description: "Fields to update on the embedded HTML page.",
+                  description: "Fields to update on the embedded HTML page (accepted at the top level or wrapped under `embed_page` or `page`).",
                   schema: {
-                    type: :object,
-                    properties: {
-                      title: { type: :string },
-                      slug_suffix: { type: :string },
-                      slug: { type: :string },
-                      description: { type: :string },
-                      body_html: { type: :string }
-                    }
+                    anyOf: [
+                      update_embed_page_fields,
+                      {
+                        type: :object,
+                        properties: { embed_page: update_embed_page_fields },
+                        required: %w[embed_page]
+                      },
+                      {
+                        type: :object,
+                        properties: { page: update_embed_page_fields },
+                        required: %w[page]
+                      },
+                    ]
                   }
 
         let(:embed_page) { { title: "Updated Widget", body_html: "<div>Updated</div>" } }
@@ -277,7 +301,7 @@ RSpec.describe "api/v1/embed_pages" do
           run_test!
         end
 
-        response "404", "not found" do
+        response "404", "not found or feature disabled" do
           let(:"api-key") { api_secret.secret }
           let(:id) { 999_999_999 }
           add_examples
@@ -335,7 +359,7 @@ RSpec.describe "api/v1/embed_pages" do
           run_test!
         end
 
-        response "404", "not found" do
+        response "404", "not found or feature disabled" do
           let(:"api-key") { api_secret.secret }
           let(:id) { 999_999_999 }
           add_examples
@@ -363,14 +387,30 @@ RSpec.describe "api/v1/embed_pages" do
         produces "application/json"
         consumes "application/json"
 
+        preview_embed_page_fields = {
+          type: :object,
+          properties: {
+            body_html: { type: :string, description: "Raw HTML document to sanitize and wrap (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
+          },
+          required: %w[body_html]
+        }
+
         parameter name: :preview_params, in: :body,
-                  description: "Raw HTML payload to wrap for preview.",
+                  description: "Raw HTML payload to wrap for preview (accepted at the top level or wrapped under `embed_page` or `page`).",
                   schema: {
-                    type: :object,
-                    properties: {
-                      body_html: { type: :string, description: "Raw HTML document to sanitize and wrap (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
-                    },
-                    required: %w[body_html]
+                    anyOf: [
+                      preview_embed_page_fields,
+                      {
+                        type: :object,
+                        properties: { embed_page: preview_embed_page_fields },
+                        required: %w[embed_page]
+                      },
+                      {
+                        type: :object,
+                        properties: { page: preview_embed_page_fields },
+                        required: %w[page]
+                      },
+                    ]
                   }
 
         let(:preview_params) { { body_html: "<p>Hello preview</p>" } }
@@ -389,6 +429,14 @@ RSpec.describe "api/v1/embed_pages" do
 
         response "401", "unauthorized" do
           let(:"api-key") { "invalid" }
+          add_examples
+
+          run_test!
+        end
+
+        response "404", "feature disabled" do
+          let(:"api-key") { api_secret.secret }
+          let(:embed_pages_enabled) { false }
           add_examples
 
           run_test!

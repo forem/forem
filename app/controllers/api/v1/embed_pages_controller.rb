@@ -9,8 +9,12 @@ module Api
 
       rescue_from ActiveModel::RangeError, with: :error_not_found
 
+      INDEX_COLUMNS = %i[
+        id title slug description template body_html user_id created_at updated_at
+      ].freeze
+
       def index
-        pages = @user.ordered_embed_pages.to_a
+        pages = @user.ordered_embed_pages.select(*INDEX_COLUMNS).to_a
         render json: pages.map { |page| serialize_embed_page(page) }, status: :ok
       end
 
@@ -51,6 +55,8 @@ module Api
 
       def preview
         @user.rate_limiter.consume!(:embed_page_preview)
+        return error_unprocessable_entity("body_html is required") if raw_embed_params[:body_html].nil?
+
         result = Pages::EmbedHtmlWrapper.preview_result(raw_embed_params[:body_html])
         if result[:status] == :ok
           render json: result[:json], status: :ok

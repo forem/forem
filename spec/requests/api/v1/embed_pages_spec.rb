@@ -409,6 +409,12 @@ RSpec.describe "Api::V1::EmbedPages" do
            headers: headers
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error"]).to be_present
+
+      [{}, { body_html: nil }].each do |missing_body|
+        post preview_api_embed_pages_path, params: missing_body.to_json, headers: headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"]).to eq("body_html is required")
+      end
     end
 
     it "prevents accessing or mutating another user's embeds or org/site pages", :aggregate_failures do
