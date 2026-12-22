@@ -31,9 +31,15 @@ module Events
         end
       end
 
-      if @event.errors.empty? && @event.published? &&
-          (previous_user_ids != current_user_ids || @event.previously_new_record?)
-        (previous_user_ids | current_user_ids).each { |uid| Users::BustCacheWorker.perform_async(uid) }
+      was_published = @event.saved_change_to_published? ? @event.published_before_last_save : @event.published?
+      if @event.errors.empty? && (@event.published? || was_published) &&
+          previous_user_ids.sort != current_user_ids.sort
+        bust_ids = []
+        bust_ids |= previous_user_ids if was_published
+        bust_ids |= current_user_ids if @event.published?
+        ActiveRecord.after_all_transactions_commit do
+          bust_ids.each { |uid| Users::BustCacheWorker.perform_async(uid) }
+        end
       end
 
       @event.errors.empty?

@@ -152,17 +152,26 @@ RSpec.describe "Event speaker attribution" do
   it "busts linked speaker profile caches on talk, speaker sync, and parent conference changes", :aggregate_failures do
     create(:event_membership, parent_event: conference, child_event: talk)
     create(:event_speaker, event: talk, user: speaker)
+    draft_talk = create(:event, :unpublished)
+    create(:event_speaker, event: draft_talk, user: speaker)
     other = create(:user)
     allow(Users::BustCacheWorker).to receive(:perform_async)
+
+    draft_talk.update!(title: "Draft Rename")
+    draft_talk.destroy!
+    expect(Users::BustCacheWorker).not_to have_received(:perform_async)
 
     conference.update!(title: "Renamed Summit")
     expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).once
 
-    Events::SyncSpeakers.call(talk, [{ display_name: other.name, user_id: other.id }])
+    conference.update!(type_of: :meetup)
     expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).twice
-    expect(Users::BustCacheWorker).to have_received(:perform_async).with(other.id).once
 
-    talk.update!(published: false)
-    expect(Users::BustCacheWorker).to have_received(:perform_async).with(other.id).twice
+    ActiveRecord::Base.transaction do
+      talk.update!(published: false)
+      Events::SyncSpeakers.call(talk, [{ display_name: other.name, user_id: other.id }])
+      expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).twice
+    end
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).exactly(3).times
   end
 end
