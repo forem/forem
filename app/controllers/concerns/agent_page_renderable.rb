@@ -132,7 +132,7 @@ module AgentPageRenderable
     return unless response.status == 200
     return vary_negotiated_response unless response.media_type == "text/html"
 
-    add_vary_header("Accept") if @public_markdown_layout
+    vary_on_accept if @public_markdown_layout
     return link_markdown_alternate if @public_markdown_layout && !agent_page_request?
     return decline_markdown_fragment if agent_page_context.mode == :reader && !@public_markdown_layout
 
@@ -163,6 +163,12 @@ module AgentPageRenderable
     return unless request.get? || request.head?
     return if api_action? || request.format.html?
     return if request.path_parameters[:format].present? || request.query_parameters["format"].present?
+
+    vary_on_accept
+  end
+
+  # Rails adds `Vary: Accept` itself when it negotiates from a non-browser Accept header.
+  def vary_on_accept
     return if response.headers["Vary"].to_s.match?(/(?:\A|,)\s*Accept\s*(?:,|\z)/i)
 
     add_vary_header("Accept")
@@ -228,7 +234,7 @@ module AgentPageRenderable
       response.headers["Link"] = %(<#{document.canonical_url}>; rel="canonical")
     end
 
-    add_vary_header("Accept") if @public_agent_url && !@public_markdown_layout
+    vary_on_accept if @public_agent_url && !@public_markdown_layout
     add_vary_header("X-Forem-Agent-Variant")
 
     ad_unit&.headers&.each do |header_name, header_value|

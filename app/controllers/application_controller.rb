@@ -186,7 +186,7 @@ class ApplicationController < ActionController::Base
     unset_cache_control_headers
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Surrogate-Control"] = "no-store"
-    add_vary_header("Accept")
+    vary_on_accept
     head :not_acceptable
   end
 

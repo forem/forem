@@ -273,6 +273,22 @@ RSpec.describe "Public Markdown renditions" do
     expect(response.media_type).to eq("text/markdown")
   end
 
+  it "names Accept once in Vary when Rails has already added it", :aggregate_failures do
+    article = create(:article, with_main_image: false)
+    plain = { "Accept" => "text/html" }
+    accept_count = -> { response.headers["Vary"].to_s.split(/,\s*/).count("Accept") }
+
+    ["/", "/terms", article.path].each do |path|
+      get path, headers: plain
+      expect(response.media_type).to eq("text/html")
+      expect(accept_count.call).to eq(1)
+
+      get path, headers: { "Accept" => "text/markdown" }
+      expect(response.media_type).to eq("text/markdown")
+      expect(accept_count.call).to eq(1)
+    end
+  end
+
   it "keeps named index content separate from the homepage" do
     page = create(:page, slug: "index", is_top_level_path: true)
     get "/index"
