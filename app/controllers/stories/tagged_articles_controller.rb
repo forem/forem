@@ -31,6 +31,7 @@ module Stories
             page: @page,
             timeframe: params[:timeframe],
             canonical_url: canonical_agent_url,
+            markdown_links: agent_page_context.mode == :reader,
           ),
         )
       end

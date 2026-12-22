@@ -22,6 +22,9 @@
       </span>
     </div>
     <h3 class="event-card-title"><%= event.title %></h3>
+    <% if event.description.present? %>
+      <p class="fs-s color-base-60 m-0"><%= truncate(event.description, length: 160) %></p>
+    <% end %>
     <div class="event-card__meta">
       <% if event_location_label(event).present? %>
         <span>

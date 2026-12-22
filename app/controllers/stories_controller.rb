@@ -315,6 +315,7 @@ class StoriesController < ApplicationController
                               stale_while_revalidate: 60,
                               stale_if_error: 86_400)
 
+    self.formats = [:html] if params[:format].blank? && !request.format.json?
     render template: "articles/index"
   end
 
@@ -1145,7 +1146,10 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{query_string}",
+    if request.path_parameters[:format] == "md"
+      markdown_path = params[:page_suffix].present? ? "p/#{params[:page_suffix]}.md" : "index.md"
+    end
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{markdown_path}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end
@@ -1158,7 +1162,8 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{query_string}",
+    suffix = ".md" if request.path_parameters[:format] == "md"
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{suffix}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end

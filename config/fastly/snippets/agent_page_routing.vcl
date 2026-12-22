@@ -32,6 +32,7 @@ sub vcl_recv {
     unset req.http.X-Forem-Agent-Variant;
     unset req.http.X-Forem-Agent-Client-IP;
     unset req.http.X-Forem-Agent-Country;
+    unset req.http.X-Forem-Browser-HTML;
 
     if ((req.method == "GET" || req.method == "HEAD")
         && req.url.path !~ "^/(api|admin|assets|packs|rails|sidekiq|users|bb|bb_tabulations|ahoy|search|stories|sidebars|async_info|notifications|reactions|comments|follows|internal|sitemaps|sitemap-|up|health|favicon\.ico|robots\.txt|llms\.txt|manifest\.json|serviceworker\.js)(/|$)"
@@ -118,6 +119,16 @@ sub vcl_recv {
         if (client.geo.country_code != "**") {
           set req.http.X-Forem-Agent-Country = client.geo.country_code;
         }
+      } else if ((req.url.path ~ "(?i)\.md/*$" || req.http.Accept ~ "(?i)(^|[,\s])text/markdown([;\s,]|$)")
+                 && table.lookup(forem_agent_routing, "__public_markdown__", "") == "1") {
+        set req.http.X-Forem-Agent-Variant = "public:reader";
+      } else if (!req.http.X-Requested-With && !req.http.Content-Type
+                 && (!req.http.Accept || req.http.Accept ~ "(?i)^\s*(text/html|\*/\*)\s*$"
+                     || (req.http.Accept ~ "(?i)^\s*text/html\s*,"
+                         && req.http.Accept ~ ",\s*\*/\*"))) {
+        # Ordinary navigation, including Rails' browser-like wildcard lists.
+        # Other negotiations keep their full Accept; do not rewrite it at origin.
+        set req.http.X-Forem-Browser-HTML = "1";
       }
     }
   }
@@ -149,5 +160,21 @@ sub vcl_fetch {
     set beresp.stale_while_revalidate = 0s;
     set beresp.cacheable = false;
     set beresp.http.Surrogate-Control = "no-store";
+  } else if (req.http.X-Forem-Browser-HTML == "1" && beresp.http.X-Forem-Public-Markdown == "1" && beresp.http.Vary) {
+    # Rails marks only cacheable public HTML with a Markdown alternate.
+    set beresp.http.Vary = regsuball(beresp.http.Vary,
+      "(?i)(^|,)(\s*)Accept(?=\s*(,|$))", "\1\2X-Forem-Browser-HTML");
+  }
+}
+
+sub vcl_deliver {
+  # Keep the internal Vary and origin marker intact between shield and edge.
+  if (fastly.ff.visits_this_service == 0) {
+    if (resp.http.X-Forem-Public-Markdown == "1" && resp.http.Vary) {
+      set resp.http.Vary = regsuball(resp.http.Vary,
+        "(?i)(^|,)(\s*)X-Forem-Browser-HTML(?=\s*(,|$))", "\1\2Accept");
+    }
+    unset resp.http.X-Forem-Public-Markdown;
+    unset resp.http.X-Forem-Browser-HTML;
   }
 }

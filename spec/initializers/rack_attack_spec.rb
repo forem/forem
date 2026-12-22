@@ -866,6 +866,29 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
   describe "agent_view_preview_throttle_per_minute" do
     let!(:article) { create(:article, published: true) }
 
+    it "counts public Markdown URLs and Accept requests against the same budget as previews" do
+      [Rack::MockRequest.env_for("/index.md", method: "GET"),
+       Rack::MockRequest.env_for("/terms", method: "HEAD").merge("HTTP_ACCEPT" => "text/markdown")].each do |env|
+        expect(Rack::Attack::Request.new(env)).to be_agent_view_request
+      end
+      expect(Rack::Attack::Request.new(Rack::MockRequest.env_for("/terms"))).not_to be_agent_view_request
+      html_first = Rack::MockRequest.env_for("/terms").merge("HTTP_ACCEPT" => "text/html, text/markdown;q=0")
+      expect(Rack::Attack::Request.new(html_first)).not_to be_agent_view_request
+    end
+
+    it "keeps authorized fetchers and enabled live agents out of the anonymous Markdown budget" do
+      allow(AgentPages::Config).to receive(:fetcher_key).and_return("fetcher-secret")
+      Settings::General.agent_pages_enabled = true
+      Settings::General.agent_pages_enabled_user_agents = ["chatgpt-user"]
+      markdown = ->(headers) { Rack::Attack::Request.new(Rack::MockRequest.env_for("/index.md").merge(headers)) }
+
+      expect(markdown.call("HTTP_X_FOREM_AGENT_FETCHER_KEY" => "fetcher-secret")).not_to be_agent_view_request
+      expect(markdown.call("HTTP_USER_AGENT" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)"))
+        .not_to be_agent_view_request
+      expect(markdown.call("HTTP_X_FOREM_AGENT_FETCHER_KEY" => "wrong")).to be_agent_view_request
+      expect(markdown.call("HTTP_USER_AGENT" => "Mozilla/5.0 (compatible; ClaudeBot/1.0)")).to be_agent_view_request
+    end
+
     it "throttles unauthenticated ?agent_view=1 previews even with spoofed api-key or remember cookie" do
       Timecop.freeze do
         headers = {

@@ -38,6 +38,14 @@ class CalendarController < ApplicationController
 
   private
 
+  def public_markdown_filters
+    super.except("start", "end", "month").merge(
+      "start" => parse_date(params[:start])&.iso8601,
+      "end" => parse_date(params[:end])&.iso8601,
+      "month" => parse_month(params[:month])&.strftime("%Y-%m"),
+    ).compact
+  end
+
   def published_events(range_start, range_end)
     events = Event.published.where("end_time >= ? AND start_time <= ?",
                                    range_start.beginning_of_day, range_end.end_of_day)
