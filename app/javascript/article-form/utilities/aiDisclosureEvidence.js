@@ -24,22 +24,38 @@ const FULLY_AI = new RegExp(
 const LEFTOVER =
   /utm_source=(?:chatgpt|openai|copilot|perplexity|claude|gemini)[\w.]*|oaicite|oai_citation|\bturn\d+(?:search|view|news|fetch)\d+|\[cite_start\]|\bas an ai (?:language )?model,/i;
 
-// A code fence, which may sit in a quote or a list item
-const FENCE = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
+// A code fence, which may sit in a quote or open on a list item's first line
+const FENCE = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
 const INDENTED_CODE = /^(?:(?: {4}|\t).*(?:\n|$))+/;
 
+const quoteDepth = (line) => line.match(/^[ \t>]*/)[0].split('>').length - 1;
+
+// A closing fence is at least as long as the opening one, stands alone, and sits
+// in the same quote without being indented far enough to be code itself
+function closesFence(line, open) {
+  const [, listMarker, fence, rest] = line.match(FENCE) || [];
+  return (
+    !listMarker &&
+    fence?.startsWith(open.fence) &&
+    rest.trim() === '' &&
+    quoteDepth(line) === open.depth &&
+    line.indexOf(fence) < open.column + 4
+  );
+}
+
 function withoutFencedCode(markdown) {
-  let openFence = null;
+  let open = null;
   const lines = markdown.split(/\r?\n/).map((line) => {
-    const [, fence, rest] = line.match(FENCE) || [];
-    if (openFence) {
-      const closes = fence?.startsWith(openFence) && rest.trim() === '';
-      if (closes) openFence = null;
+    // Leaving a quote also ends a fence inside it
+    if (open && quoteDepth(line) < open.depth) open = null;
+    if (open) {
+      if (closesFence(line, open)) open = null;
       return '';
     }
+    const [, , fence, rest] = line.match(FENCE) || [];
     // Backticks later on the line make it inline code
     if (fence && !(fence[0] === '`' && rest.includes('`'))) {
-      openFence = fence;
+      open = { fence, depth: quoteDepth(line), column: line.indexOf(fence) };
       return '';
     }
     return line;

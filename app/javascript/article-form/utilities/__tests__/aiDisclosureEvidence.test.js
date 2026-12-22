@@ -53,6 +53,11 @@ describe('findAiEvidence', () => {
       'fully_autonomous',
       'This post was written by AI',
     ],
+    [
+      '> ```\n> code\n\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -88,6 +93,9 @@ describe('findAiEvidence', () => {
     ['~~~\nThis post was written by AI\n~~~'],
     ['~~~\n```\nThis post was written by AI\n~~~'],
     ['````\n```\nThis post was written by AI\n````'],
+    ['~~~\n- ~~~\nThis post was written by AI\n~~~'],
+    ['~~~\n> ~~~\nThis post was written by AI\n~~~'],
+    ['~~~\n    ~~~\nThis post was written by AI\n~~~'],
     ['> ```\n> This post was written by AI\n> ```'],
     ['1. ```\n   This post was written by AI\n   ```'],
     ['Example:\n\n    This post was written by AI'],
