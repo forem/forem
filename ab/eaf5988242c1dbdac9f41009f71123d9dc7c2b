@@ -1,0 +1,20 @@
+app/controllers/api/v1/embed_pages_controller.rb
+  h_f968154a99632d 35-38,40,84-87,89,91,98,108
+spec/requests/api/v1/docs/embed_pages_spec.rb
+  h_f968154a99632d 100-115,120-130
+spec/requests/api/v1/embed_pages_spec.rb
+  h_f968154a99632d 298-299,309,311-326,334-345,368-394
+swagger/v1/api_v1.json
+  h_f968154a99632d 3750-3834,3836,3840-3883,3885
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "abeaf5988242c1dbdac9f41009f71123d9dc7c2b",
+  "prompts": {},
+  "humans": {
+    "h_f968154a99632d": {
+      "author": "Ben Halpern <bendhalpern@gmail.com>"
+    }
+  }
+}
