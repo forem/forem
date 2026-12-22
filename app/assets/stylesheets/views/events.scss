@@ -1562,11 +1562,15 @@ body.default-header:has(#page-content .event-top-nav) {
 
     &__aside {
       #event-speaker-roster .profile-preview-card__content.crayons-dropdown {
-        left: auto;
-        right: 0;
+        max-width: calc(100vw - 2 * var(--su-4));
       }
 
       @media screen and (min-width: 960px) {
+        #event-speaker-roster .profile-preview-card__content.crayons-dropdown {
+          left: auto;
+          right: 0;
+        }
+
         > :last-child {
           position: sticky;
           top: var(--event-sidebar-sticky-top, calc(var(--header-height, 56px) + var(--su-4)));
