@@ -1,13 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "NotificationSubscriptions" do
-  let(:user) { create(:user) }
-  let(:other_user) { create(:user) }
-  let(:article) { create(:article, :with_notification_subscription, user: user) }
-  let(:other_article) { create(:article, :with_notification_subscription, user: other_user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, :with_notification_subscription, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:other_article, refind: true) do
+    create(:article, :with_notification_subscription, user: other_user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
   let(:headers) { { Accept: "application/json" } }
-  let(:comment) { create(:comment, commentable: article, user: user) }
-  let(:parent_comment_by_og)                    { create(:comment, commentable: article, user: user) }
+  let(:parent_comment_by_og) { create(:comment, commentable: article, user: user) }
   let(:child_of_parent_by_other) do
     create(:comment, commentable: article, user: other_user, ancestry: parent_comment_by_og.id.to_s)
   end
@@ -34,6 +42,11 @@ RSpec.describe "NotificationSubscriptions" do
     create(:comment, commentable: article, user: user, ancestry: ancestry)
   end
   let(:parent_comment_by_other) { create(:comment, commentable: article, user: other_user) }
+
+  def create(name, *traits, **options)
+    options = { with_tags: false, with_main_image: false }.merge(options) if name == :article
+    super
+  end
 
   describe "#show or GET /notification_subscriptions/:notifiable_type/:notifiable_id" do
     context "when signed in" do
