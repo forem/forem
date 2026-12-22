@@ -1,13 +1,19 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Comments" do
-  let(:article) { create(:article) }
-  let!(:comments) { create(:comment, commentable_type: "Article", commentable_id: article.id) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comments, refind: true) { create(:comment, commentable: article, user: user) }
+  let_it_be(:reply_comment, refind: true) { create(:comment, commentable: article, parent: comments, user: user) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   describe "GET /comments" do
@@ -40,8 +46,7 @@ RSpec.describe "Api::V1::Docs::Comments" do
                   example: "321"
 
         response "200", "A List of Comments" do
-          let!(:reply_comment) { create(:comment, commentable: article, parent: comments) }
-          let!(:second_root_comment) { create(:comment, commentable: article) }
+          let!(:second_root_comment) { create(:comment, commentable: article, user: user) }
           let(:a_id) { article.id }
           let(:page) { 1 }
           let(:per_page) { 1 }
@@ -85,7 +90,6 @@ RSpec.describe "Api::V1::Docs::Comments" do
                   example: "321"
 
         response "200", "A List of the Comments" do
-          let!(:reply_comment) { create(:comment, commentable: article, parent: comments) }
           let(:id) { comments.id_code }
           add_examples
 
@@ -109,8 +113,6 @@ RSpec.describe "Api::V1::Docs::Comments" do
   end
 
   describe "POST /comments/preview" do
-    let(:api_secret) { create(:api_secret) }
-
     path "/api/comments/preview" do
       post "Preview a comment" do
         tags "comments"
