@@ -97,21 +97,37 @@ RSpec.describe "api/v1/embed_pages" do
         produces "application/json"
         consumes "application/json"
 
+        create_embed_page_fields = {
+          type: :object,
+          properties: {
+            title: { type: :string, description: "Display title of the embedded page" },
+            slug_suffix: { type: :string, description: "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)" },
+            slug: { type: :string, description: "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted" },
+            description: { type: :string, description: "Optional short description (defaults to user profile summary or name)" },
+            body_html: { type: :string, description: "Raw HTML document for the sandboxed embed (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
+          },
+          required: %w[title body_html],
+          anyOf: [
+            { required: %w[slug_suffix] },
+            { required: %w[slug] },
+          ]
+        }
+
         parameter name: :embed_page, in: :body,
                   description: "Embedded HTML page parameters (accepted at the top level or wrapped under `embed_page` or `page`).",
                   schema: {
-                    type: :object,
-                    properties: {
-                      title: { type: :string, description: "Display title of the embedded page" },
-                      slug_suffix: { type: :string, description: "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)" },
-                      slug: { type: :string, description: "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted" },
-                      description: { type: :string, description: "Optional short description (defaults to user profile summary or name)" },
-                      body_html: { type: :string, description: "Raw HTML document for the sandboxed embed (max #{Page::MAX_EMBED_HTML_BYTES / 1.kilobyte} KB)" }
-                    },
-                    required: %w[title body_html],
                     anyOf: [
-                      { required: %w[slug_suffix] },
-                      { required: %w[slug] },
+                      create_embed_page_fields,
+                      {
+                        type: :object,
+                        properties: { embed_page: create_embed_page_fields },
+                        required: %w[embed_page]
+                      },
+                      {
+                        type: :object,
+                        properties: { page: create_embed_page_fields },
+                        required: %w[page]
+                      },
                     ]
                   }
 

@@ -295,8 +295,8 @@ RSpec.describe "Api::V1::EmbedPages" do
       expect(response).to have_http_status(:ok)
       expect(null_fallback.reload.slug).to eq("#{user.username}/embed/renamed-fallback")
 
-      # Stray ?page= query param does not interfere with wrapped embed_page or unwrapped payloads
-      post "#{api_embed_pages_path}?page=1",
+      # Stray query params (?page=, ?title=, ?body_html=) never override JSON body wrappers or flat fields
+      post "#{api_embed_pages_path}?page=1&title=QueryOverride",
            params: {
              embed_page: {
                title: "Query Safe Wrapped",
@@ -306,9 +306,24 @@ RSpec.describe "Api::V1::EmbedPages" do
            }.to_json,
            headers: headers
       expect(response).to have_http_status(:created)
-      expect(response.parsed_body["slug_suffix"]).to eq("query-safe-wrapped")
+      expect(response.parsed_body).to include("title" => "Query Safe Wrapped", "slug_suffix" => "query-safe-wrapped")
 
-      post "#{api_embed_pages_path}?page=1",
+      post "#{api_embed_pages_path}?page=1&title=QueryOverride",
+           params: {
+             page: {
+               title: "Query Safe Page Wrapper",
+               slug_suffix: "query-safe-page-wrapper",
+               body_html: "<p>Page Wrapped</p>"
+             }
+           }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to include(
+        "title" => "Query Safe Page Wrapper",
+        "slug_suffix" => "query-safe-page-wrapper",
+      )
+
+      post "#{api_embed_pages_path}?page=1&title=QueryOverride&body_html=Injected",
            params: {
              title: "Query Safe Unwrapped",
              slug_suffix: "query-safe-unwrapped",
@@ -316,7 +331,18 @@ RSpec.describe "Api::V1::EmbedPages" do
            }.to_json,
            headers: headers
       expect(response).to have_http_status(:created)
-      expect(response.parsed_body["slug_suffix"]).to eq("query-safe-unwrapped")
+      expect(response.parsed_body).to include(
+        "title" => "Query Safe Unwrapped",
+        "slug_suffix" => "query-safe-unwrapped",
+        "body_html" => "<p>Unwrapped</p>",
+      )
+
+      post "#{preview_api_embed_pages_path}?body_html=QueryInjected",
+           params: { body_html: "<p>Body Preview Only</p>" }.to_json,
+           headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["wrapped_html"]).to include("<p>Body Preview Only</p>")
+      expect(response.parsed_body["wrapped_html"]).not_to include("QueryInjected")
     end
 
     it "keeps member lookup ID-only so retrying DELETE never collides with a numeric slug_suffix",
@@ -337,6 +363,33 @@ RSpec.describe "Api::V1::EmbedPages" do
       put api_embed_page_path(target_page.id), params: { body_html: "<p>mutated</p>" }.to_json, headers: headers
       expect(response).to have_http_status(:not_found)
       expect(colliding_slug_page.reload.body_html).to eq("<p>#{target_page.id}</p>")
+    end
+
+    it "reloads under a row lock on update so serialized slug reflects an intervening rename", :aggregate_failures do
+      page = create_user_embed(user, "before-rename", title: "Original")
+      renamed_slug = "#{user.username}/embed/after-rename"
+      limiter = instance_double(RateLimitChecker)
+      allow(user).to receive(:rate_limiter).and_return(limiter)
+      allow(limiter).to receive(:consume!).with(:embed_page_update) do
+        Page.find(page.id).update!(slug: renamed_slug)
+      end
+
+      api_secret = create(:api_secret, user: user)
+      allow(ApiSecret).to receive(:includes).with(:user).and_return(ApiSecret)
+      allow(ApiSecret).to receive(:find_by).with(secret: api_secret.secret).and_return(api_secret)
+
+      patch api_embed_page_path(page.id),
+            params: { body_html: "<p>concurrent-update</p>" }.to_json,
+            headers: v1_headers.merge("api-key" => api_secret.secret)
+
+      expect(response).to have_http_status(:ok)
+      expect(page.reload).to have_attributes(slug: renamed_slug, body_html: "<p>concurrent-update</p>")
+      expect(response.parsed_body).to include(
+        "slug" => renamed_slug,
+        "slug_suffix" => "after-rename",
+        "embed_url" => URL.url("/#{renamed_slug}"),
+        "liquid_tag" => "{% embed #{URL.url("/#{renamed_slug}")} %}",
+      )
     end
 
     it "renders sandboxed HTML from POST /api/embed_pages/preview and rejects oversized bodies", :aggregate_failures do

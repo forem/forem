@@ -32,10 +32,12 @@ module Api
 
       def update
         @user.rate_limiter.consume!(:embed_page_update)
-        assign_embed_page_updates
-        return render_validation_errors if @page.errors.any?
+        saved = @page.with_lock do
+          assign_embed_page_updates
+          @page.errors.empty? && @page.save
+        end
 
-        if @page.save
+        if saved
           render json: serialize_embed_page(@page), status: :ok
         else
           render_validation_errors
@@ -79,18 +81,21 @@ module Api
         @page = @user.pages.embed_html.find(raw_id)
       end
 
+      def request_body_params
+        @request_body_params ||= ActionController::Parameters.new(request.request_parameters)
+      end
+
       def selected_wrapper_key
-        body_params = request.request_parameters
-        if body_params.key?("embed_page")
+        if request_body_params.key?(:embed_page)
           :embed_page
-        elsif body_params.key?("page")
+        elsif request_body_params.key?(:page)
           :page
         end
       end
 
       def raw_embed_params
         wrapper_key = selected_wrapper_key
-        wrapper_key ? params[wrapper_key] : params
+        wrapper_key ? request_body_params[wrapper_key] : request_body_params
       end
 
       def validate_payload!
@@ -100,7 +105,7 @@ module Api
 
       def payload_type_error
         wrapper_key = selected_wrapper_key
-        if wrapper_key && !params[wrapper_key].is_a?(ActionController::Parameters)
+        if wrapper_key && !request_body_params[wrapper_key].is_a?(ActionController::Parameters)
           return "#{wrapper_key} must be an object"
         end
 

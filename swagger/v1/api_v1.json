@@ -3745,42 +3745,144 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "description": "Display title of the embedded page"
-                  },
-                  "slug_suffix": {
-                    "type": "string",
-                    "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
-                  },
-                  "slug": {
-                    "type": "string",
-                    "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
-                  },
-                  "description": {
-                    "type": "string",
-                    "description": "Optional short description (defaults to user profile summary or name)"
-                  },
-                  "body_html": {
-                    "type": "string",
-                    "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
-                  }
-                },
-                "required": [
-                  "title",
-                  "body_html"
-                ],
                 "anyOf": [
                   {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "Display title of the embedded page"
+                      },
+                      "slug_suffix": {
+                        "type": "string",
+                        "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "Optional short description (defaults to user profile summary or name)"
+                      },
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                      }
+                    },
                     "required": [
-                      "slug_suffix"
+                      "title",
+                      "body_html"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "slug_suffix"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "slug"
+                        ]
+                      }
                     ]
                   },
                   {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
                     "required": [
-                      "slug"
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
                     ]
                   }
                 ]
