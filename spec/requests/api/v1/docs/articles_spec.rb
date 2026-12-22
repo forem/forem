@@ -38,7 +38,7 @@ RSpec.describe "Api::V1::Docs::Articles" do
 - **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.
 - **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.
 - **description**: A short summary of the article used for previews and SEO meta description.
-- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Required on create when the Forem has AI disclosure turned on: omitting it, or sending an unrecognized value, returns `422`. Ignored when AI disclosure is turned off."
+- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed` and adds a `warnings` array to the response; an unrecognized value returns `422`. Ignored when AI disclosure is turned off."
         operationId "createArticle"
         produces "application/json"
         consumes "application/json"
