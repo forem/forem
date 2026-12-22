@@ -468,15 +468,26 @@ class Event < ApplicationRecord
 
   def capture_owned_page_fallback_paths
     @destroyed_owned_page_fallback_paths = owned_page_fallback_paths_for(path)
+    @destroyed_speaker_user_ids = event_speakers.reorder(nil).where.not(user_id: nil).distinct.pluck(:user_id)
   end
 
   def purge_event_edge_cache
     return unless destroyed? || previous_changes.except("updated_at").any?
 
     EdgeCache::PurgeByKeyWorker.perform_async(record_key, event_edge_cache_fallback_paths)
+    purge_speaker_profile_caches if destroyed? || saved_change_to_published?
     return if destroyed?
 
     parent_events.find_each(&:purge_hierarchy_edge_cache!)
+  end
+
+  def purge_speaker_profile_caches
+    user_ids = if destroyed?
+                 Array(@destroyed_speaker_user_ids)
+               else
+                 event_speakers.reorder(nil).where.not(user_id: nil).distinct.pluck(:user_id)
+               end
+    user_ids.each { |user_id| Users::BustCacheWorker.perform_async(user_id) }
   end
 
   def event_edge_cache_fallback_paths

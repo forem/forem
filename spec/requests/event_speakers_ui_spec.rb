@@ -97,4 +97,55 @@ RSpec.describe "Event speaker attribution" do
     expect(response).to have_http_status(:ok)
     expect(response.body).not_to include("Conference Talks")
   end
+
+  it "hides spam and suspended speakers from linked profiles and omits empty rosters", :aggregate_failures do
+    spam_user = create(:user)
+    spam_user.add_role(:spam)
+    suspended_user = create(:user)
+    suspended_user.add_role(:suspended)
+
+    create(:event_membership, parent_event: conference, child_event: talk)
+    create(:event_speaker, event: talk, user: spam_user, display_name: "Spam Speaker", role: "Keynote", position: 0)
+    create(:event_speaker, event: talk, user: suspended_user, display_name: "Suspended Speaker", position: 1)
+
+    get talk.path
+    expect(response).to have_http_status(:ok)
+    page = Nokogiri::HTML(response.body)
+    expect(page.css("#event-speakers a")).to be_empty
+    expect(page.css("#event-speakers .profile-preview-card__content")).to be_empty
+    expect(page.at_css("#event-speakers").text).to include("Spam Speaker", "Keynote", "Suspended Speaker")
+    expect(response.body).not_to include("@#{spam_user.username}")
+    expect(response.body).not_to include("@#{suspended_user.username}")
+
+    get conference.path
+    expect(response).to have_http_status(:ok)
+    expect(Nokogiri::HTML(response.body).at_css("#event-speaker-roster")).to be_nil
+  end
+
+  it "renders safely when a linked speaker lacks a profile or setting and caps roster size", :aggregate_failures do
+    create(:event_membership, parent_event: conference, child_event: talk)
+    no_profile_user = create(:user)
+    no_profile_user.profile&.delete
+    create(:event_speaker, event: talk, user: no_profile_user, display_name: "Minimal User")
+    create(:event_speaker, event: talk, user: speaker, display_name: "Full Speaker")
+
+    get talk.path
+    expect(response).to have_http_status(:ok)
+    page = Nokogiri::HTML(response.body)
+    expect(page.at_css("#event-speakers-preview-#{no_profile_user.id}")).to be_nil
+    expect(page.at_css("#event-speakers-preview-#{speaker.id}")).to be_present
+
+    get conference.path
+    expect(response).to have_http_status(:ok)
+    expect(EventSpeaker.roster_for(conference, limit: 1).size).to eq(1)
+  end
+
+  it "busts linked speaker profile caches when an event publication state changes" do
+    create(:event_speaker, event: talk, user: speaker)
+    allow(Users::BustCacheWorker).to receive(:perform_async)
+
+    talk.update!(published: false)
+
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id)
+  end
 end

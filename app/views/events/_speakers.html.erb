@@ -5,7 +5,7 @@
     </h3>
     <ul class="list-none grid gap-3 m-0 p-0">
       <% speakers.each do |speaker| %>
-        <% next unless (user = speaker.user) %>
+        <% next unless (user = speaker.public_user) %>
         <li class="flex items-center justify-between gap-2">
           <div class="profile-preview-card relative min-w-0">
             <a href="<%= user.path %>" class="profile-preview-card__trigger crayons-link flex items-center gap-2 min-w-0">
@@ -17,7 +17,9 @@
                 <span class="block fs-xs color-base-60 truncate">@<%= user.username %></span>
               </span>
             </a>
-            <%= render "shared/profile_preview_card", actor: user, id: "event-speaker-roster-preview-#{user.id}" %>
+            <% if user.profile.present? && user.setting.present? %>
+              <%= render "shared/profile_preview_card", actor: user, id: "event-speaker-roster-preview-#{user.id}" %>
+            <% end %>
           </div>
           <span class="events-count fs-xs color-base-60 shrink-0"><%= t("views.events.speakers.talks", count: speaker.talk_count) %></span>
         </li>
@@ -29,7 +31,7 @@
     <ul class="list-none flex flex-wrap items-center gap-4 m-0 p-0">
       <% speakers.each do |speaker| %>
         <li>
-          <% if (user = speaker.user) %>
+          <% if (user = speaker.public_user) %>
             <div class="profile-preview-card relative">
               <a href="<%= user.path %>" class="profile-preview-card__trigger crayons-link flex items-center gap-2">
                 <span class="crayons-avatar crayons-avatar--l shrink-0">
@@ -40,7 +42,9 @@
                   <span class="block fs-xs color-base-60">@<%= user.username %><% if speaker.role.present? %> · <%= speaker.role %><% end %></span>
                 </span>
               </a>
-              <%= render "shared/profile_preview_card", actor: user, id: "event-speakers-preview-#{user.id}" %>
+              <% if user.profile.present? && user.setting.present? %>
+                <%= render "shared/profile_preview_card", actor: user, id: "event-speakers-preview-#{user.id}" %>
+              <% end %>
             </div>
           <% else %>
             <div class="flex items-center gap-2">

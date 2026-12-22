@@ -1538,20 +1538,19 @@ body.default-header:has(#page-content .event-top-nav) {
 
       .substories {
         .crayons-story {
-          overflow: hidden;
-
           &__body,
-          &__title {
+          &__title,
+          &__meta {
             min-width: 0;
             overflow-wrap: anywhere;
           }
 
           &__meta .profile-preview-card__trigger {
             display: inline-flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 4px;
             text-align: left;
-            white-space: nowrap;
           }
 
           &:last-child {
@@ -1562,6 +1561,11 @@ body.default-header:has(#page-content .event-top-nav) {
     }
 
     &__aside {
+      #event-speaker-roster .profile-preview-card__content.crayons-dropdown {
+        left: auto;
+        right: 0;
+      }
+
       @media screen and (min-width: 960px) {
         > :last-child {
           position: sticky;
@@ -1569,6 +1573,14 @@ body.default-header:has(#page-content .event-top-nav) {
           margin-bottom: 0;
         }
       }
+    }
+  }
+
+  #event-speakers,
+  #event-speaker-roster {
+    .profile-preview-card:focus-within > .profile-preview-card__content.crayons-dropdown {
+      display: block;
+      animation: none;
     }
   }
 
