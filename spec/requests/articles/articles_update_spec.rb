@@ -1,29 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesUpdate" do
-  let(:organization) { create(:organization) }
-  let(:organization2) { create(:organization) }
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:organization2, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:third_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:other_article, refind: true) { create(:article, user: user2, with_tags: false, with_main_image: false) }
+
   let(:user_org) do
     create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
     organization
   end
-  let(:user2) { create(:user) }
-  let(:article) { create(:article, user_id: user.id) }
-  let(:other_article) { create(:article, user: user2) }
   let(:collection) { create(:collection, user: user) }
-
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    if name == :article
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
-    elsif name == :unpublished_article
-      options[:tag_list] = "" unless options.key?(:tag_list)
-    end
-    super
-  end
 
   before do
     sign_in user
@@ -94,9 +87,9 @@ RSpec.describe "ArticlesUpdate" do
      :aggregate_failures do
     admin_org_id = user_org.id
     article.update_columns(organization_id: admin_org_id)
-    other_user = create(:user)
+    other_user = user2
     create(:organization_membership, user: other_user, organization: user_org)
-    outsider = create(:user)
+    outsider = third_user
 
     put "/articles/#{article.id}", params: { article: { co_author_ids_list: outsider.id.to_s }, format: :json }
     expect(response).to have_http_status(:unprocessable_entity)
@@ -157,7 +150,7 @@ RSpec.describe "ArticlesUpdate" do
   end
 
   describe "co-author invitations" do
-    let(:follower) { create(:user) }
+    let(:follower) { third_user }
 
     def put_invitees(invitee_ids, on: article)
       put "/articles/#{on.id}", params: { article: { co_author_invitee_ids: invitee_ids } }, as: :json
@@ -397,9 +390,13 @@ RSpec.describe "ArticlesUpdate" do
       user.organization_memberships.create(organization: organization, type_of_user: "admin")
     end
 
-    let(:draft) { create(:article, user: user2, published: false, organization: organization) }
+    let(:draft) do
+      create(:article, user: user2, published: false, organization: organization,
+                       with_tags: false, with_main_image: false)
+    end
     let(:scheduled_article) do
-      create(:article, user: user2, published_at: 2.days.from_now, published: false, organization: organization)
+      create(:article, user: user2, published_at: 2.days.from_now, published: false, organization: organization,
+                       with_tags: false, with_main_image: false)
     end
 
     it "changes the author and preserves published_at for scheduled draft and scheduled published articles",
