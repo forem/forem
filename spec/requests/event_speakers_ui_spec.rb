@@ -122,30 +122,47 @@ RSpec.describe "Event speaker attribution" do
     expect(Nokogiri::HTML(response.body).at_css("#event-speaker-roster")).to be_nil
   end
 
-  it "renders safely when a linked speaker lacks a profile or setting and caps roster size", :aggregate_failures do
+  it "renders safely when a linked speaker lacks a profile or setting and caps roster after moderation",
+     :aggregate_failures do
     create(:event_membership, parent_event: conference, child_event: talk)
     no_profile_user = create(:user)
     no_profile_user.profile&.delete
-    create(:event_speaker, event: talk, user: no_profile_user, display_name: "Minimal User")
-    create(:event_speaker, event: talk, user: speaker, display_name: "Full Speaker")
+    no_setting_user = create(:user)
+    no_setting_user.setting&.delete
+    suspended_user = create(:user)
+    suspended_user.add_role(:suspended)
+    create(:event_speaker, event: talk, user: no_profile_user, display_name: "No Profile", position: 0)
+    create(:event_speaker, event: talk, user: no_setting_user, display_name: "No Setting", position: 1)
+    create(:event_speaker, event: talk, user: suspended_user, display_name: "Suspended", position: 2)
+    create(:event_speaker, event: talk, user: speaker, display_name: "Full Speaker", position: 3)
 
     get talk.path
     expect(response).to have_http_status(:ok)
     page = Nokogiri::HTML(response.body)
     expect(page.at_css("#event-speakers-preview-#{no_profile_user.id}")).to be_nil
+    expect(page.at_css("#event-speakers-preview-#{no_setting_user.id}")).to be_nil
     expect(page.at_css("#event-speakers-preview-#{speaker.id}")).to be_present
 
     get conference.path
     expect(response).to have_http_status(:ok)
-    expect(EventSpeaker.roster_for(conference, limit: 1).size).to eq(1)
+    roster_ids = EventSpeaker.roster_for(conference, limit: 3).map(&:user_id)
+    expect(roster_ids).to contain_exactly(no_profile_user.id, no_setting_user.id, speaker.id)
   end
 
-  it "busts linked speaker profile caches when an event publication state changes" do
+  it "busts linked speaker profile caches on talk, speaker sync, and parent conference changes", :aggregate_failures do
+    create(:event_membership, parent_event: conference, child_event: talk)
     create(:event_speaker, event: talk, user: speaker)
+    other = create(:user)
     allow(Users::BustCacheWorker).to receive(:perform_async)
 
-    talk.update!(published: false)
+    conference.update!(title: "Renamed Summit")
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).once
 
-    expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id)
+    Events::SyncSpeakers.call(talk, [{ display_name: other.name, user_id: other.id }])
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(speaker.id).twice
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(other.id).once
+
+    talk.update!(published: false)
+    expect(Users::BustCacheWorker).to have_received(:perform_async).with(other.id).twice
   end
 end

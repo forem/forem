@@ -17,6 +17,9 @@ module Events
       return false if @event.errors.any?
       return false unless validate_referenced_users_exist(entries)
 
+      previous_user_ids = @event.event_speakers.reorder(nil).where.not(user_id: nil).distinct.pluck(:user_id)
+      current_user_ids = entries.filter_map { |attrs| attrs[:user_id] }.uniq
+
       ActiveRecord::Base.transaction(requires_new: true) do
         @event.event_speakers.destroy_all
         entries.each do |attrs|
@@ -26,6 +29,11 @@ module Events
           speaker.errors.full_messages.each { |msg| @event.errors.add(:base, msg) }
           raise ActiveRecord::Rollback
         end
+      end
+
+      if @event.errors.empty? && @event.published? &&
+          (previous_user_ids != current_user_ids || @event.previously_new_record?)
+        (previous_user_ids | current_user_ids).each { |uid| Users::BustCacheWorker.perform_async(uid) }
       end
 
       @event.errors.empty?

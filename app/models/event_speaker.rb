@@ -34,6 +34,13 @@ class EventSpeaker < ApplicationRecord
   def self.roster_for(event, limit: ROSTER_LIMIT)
     where(event_id: event.sub_events.published.select(:id))
       .joins(:user).where(users: { registered: true })
+      .where(
+        "NOT EXISTS (SELECT 1 FROM users_roles " \
+        "INNER JOIN roles ON roles.id = users_roles.role_id " \
+        "WHERE users_roles.user_id = event_speakers.user_id " \
+        "AND roles.name IN ('spam', 'suspended') " \
+        "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+      )
       .select(:user_id, "COUNT(*) AS talk_count")
       .group(:user_id).order(talk_count: :desc, user_id: :asc)
       .limit(limit)
