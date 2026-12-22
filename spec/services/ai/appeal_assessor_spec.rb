@@ -207,7 +207,9 @@ RSpec.describe Ai::AppealAssessor do
         expect(prompt).to include("Email domain: burner-domain.example")
         expect(prompt).to include("Profile summary: Buy bulk backlinks")
         expect(prompt).to include("Website URL: https://promo.example")
-        expect(prompt).to include("Prior automated spam blocks (90d): 1")
+        expect(prompt).to include(
+          "Automated spam block log entries (90d; one restriction can write multiple entries): 1",
+        )
       end
     end
 

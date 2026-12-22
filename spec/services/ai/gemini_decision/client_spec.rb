@@ -291,11 +291,11 @@ RSpec.describe Ai::GeminiDecision::Client do
         .to raise_error(Ai::Base::ProhibitedContentError)
     end
 
-    it "sends multimodal input parts when images are provided and omits base64 data from AiAudit",
+    it "normalizes Google image parts even if type is omitted and omits base64 data from AiAudit",
        :aggregate_failures do
       stub_request(:post, google_endpoint)
         .to_return(status: 200, body: success_body, headers: { "Content-Type" => "application/json" })
-      image_part = { type: "image", data: "ZmFrZWJ5dGVz", mime_type: "image/jpeg", resolution: "low" }
+      image_part = { data: "ZmFrZWJ5dGVz", mime_type: "image/jpeg", resolution: "low" }
 
       client.evaluate(state: state, questions: questions, images: [image_part])
 
@@ -307,6 +307,7 @@ RSpec.describe Ai::GeminiDecision::Client do
           body["input"][1]["data"] == "ZmFrZWJ5dGVz"
       end
       expect(request).to have_been_made.once
+      expect(AiAudit.last.request_body["input"][1]["type"]).to eq("image")
       expect(AiAudit.last.request_body["input"][1]["data"]).to eq("[omitted]")
     end
   end

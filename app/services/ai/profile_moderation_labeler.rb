@@ -12,15 +12,8 @@ module Ai
     VERSION = "1.2".freeze
     IMAGE_FETCH_TIMEOUT = 3
     MAX_IMAGE_BYTES = 1_000_000
+    MAX_NON_2XX_IMAGE_BYTES = 64 * 1024
     ALLOWED_IMAGE_MIME_TYPES = %w[image/jpeg image/png image/webp].freeze
-    OAUTH_PROVIDER_COLUMNS = {
-      github: :github_username,
-      google: :google_oauth2_username,
-      apple: :apple_username,
-      twitter: :twitter_username,
-      forem: :forem_username,
-      facebook: :facebook_username
-    }.freeze
     LABELS = %w[
       no_moderation_label
       clear_and_obvious_spam
@@ -213,27 +206,69 @@ module Ai
     end
 
     def user_oauth_providers
-      OAUTH_PROVIDER_COLUMNS.filter_map do |provider, column|
-        provider.to_s if @user.respond_to?(column) && @user.public_send(column).present?
-      end
+      @user.identities.distinct.pluck(:provider).sort
     end
 
+    # Streams the avatar through SafeHttp with an overall wall-clock deadline and strict byte cap so
+    # slow or oversized responses abort immediately and fall back to text-only moderation.
     def profile_image_parts
       url = @user.profile_image_90.presence || @user.profile_image_url.presence
       return [] unless url&.start_with?("http://", "https://")
 
-      response = HTTParty.get(url, timeout: IMAGE_FETCH_TIMEOUT)
-      return [] unless response.success?
-
-      mime = response.headers["content-type"].to_s.split(";").first.to_s.strip.downcase
-      body = response.body.to_s
-      return [] unless ALLOWED_IMAGE_MIME_TYPES.include?(mime)
-      return [] unless body.bytesize.positive? && body.bytesize <= MAX_IMAGE_BYTES
+      body, mime = fetch_bounded_image(url)
+      return [] unless body && ALLOWED_IMAGE_MIME_TYPES.include?(mime)
 
       [{ type: "image", data: Base64.strict_encode64(body), mime_type: mime, resolution: "low" }]
     rescue StandardError => e
       Rails.logger.debug { "ProfileModerationLabeler skipped profile image for user #{@user.id}: #{e.message}" }
       []
+    end
+
+    def fetch_bounded_image(url)
+      deadline = monotonic_now + IMAGE_FETCH_TIMEOUT
+      state = { buffer: +"".b, non_2xx_bytes: 0, deadline: deadline }
+      response = nil
+      aborted = true
+
+      catch(:abort_fetch) do
+        response = SafeHttp.get(
+          url,
+          timeout: IMAGE_FETCH_TIMEOUT,
+          stream_body: true,
+          validate_url: ->(_hop_url) { check_image_deadline!(deadline) },
+        ) { |fragment| consume_image_fragment(fragment, state) }
+        aborted = false
+      end
+
+      return if aborted || !response&.success? || state[:buffer].empty?
+
+      mime = response.headers["content-type"].to_s.split(";").first.to_s.strip.downcase
+      [state[:buffer], mime]
+    end
+
+    def consume_image_fragment(fragment, state)
+      check_image_deadline!(state[:deadline])
+      if fragment.code.between?(200, 299)
+        throw :abort_fetch if state[:buffer].bytesize + fragment.bytesize > MAX_IMAGE_BYTES
+
+        state[:buffer] << fragment.b
+        return
+      end
+
+      throw :abort_fetch unless fragment.code.between?(300, 399)
+
+      state[:non_2xx_bytes] += fragment.bytesize
+      throw :abort_fetch if state[:non_2xx_bytes] > MAX_NON_2XX_IMAGE_BYTES
+    end
+
+    def check_image_deadline!(deadline)
+      throw :abort_fetch if monotonic_now >= deadline
+
+      true
+    end
+
+    def monotonic_now
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def custom_profile_fields

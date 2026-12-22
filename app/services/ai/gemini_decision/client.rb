@@ -98,8 +98,10 @@ module Ai
       # @param state [String, Hash, Array] Application state; a Hash or Array is serialized as JSON.
       # @param questions [Hash{String,Symbol => Hash}] Question id => question built with
       #   Ai::TypeSafe::Questions.
-      # @param images [Array<Hash>, nil] Optional multimodal image parts (`{ data:, mime_type:, resolution: }`).
-      #   Formatted as `image_url` data URLs on OpenRouter and inline `image` parts on Google's API.
+      # @param images [Array<Hash>, nil] Optional multimodal image parts
+      #   (`{ type: "image", data:, mime_type:, resolution: }`). Formatted as `image_url` data URLs on OpenRouter
+      #   and normalized inline `type: "image"` parts on Google's API (all image payloads are replaced with
+      #   `"[omitted]"` before persisting to `AiAudit.request_body`).
       # @return [Ai::TypeSafe::Result]
       def evaluate(state:, questions:, images: nil)
         raise ArgumentError, "At least one question is required" if questions.blank?
@@ -163,7 +165,7 @@ module Ai
         if Ai::Base::OPENROUTER
           [text, *images.map { |img| format_openrouter_image(img) }]
         else
-          [{ type: "text", text: text }, *images]
+          [{ type: "text", text: text }, *images.map { |img| format_google_image(img) }]
         end
       end
 
@@ -171,6 +173,10 @@ module Ai
         mime = img[:mime_type] || img["mime_type"] || "image/jpeg"
         data = img[:data] || img["data"]
         { type: "image_url", image_url: { url: "data:#{mime};base64,#{data}" } }
+      end
+
+      def format_google_image(img)
+        img.stringify_keys.merge("type" => "image")
       end
 
       def format_state(state)
