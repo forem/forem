@@ -71,6 +71,7 @@ describe('Markdown image upload ownership', () => {
     await flush();
     first.resolve({ json: async () => ({ links: ['first.png'] }) });
     await flush();
+    expect(textarea.value).toContain('first.png');
     expect(textarea.value.indexOf('first.png')).toBeLessThan(
       textarea.value.indexOf('Second section'),
     );
@@ -91,6 +92,7 @@ describe('Markdown image upload ownership', () => {
     await flush();
     first.resolve({ json: async () => ({ links: ['first.png'] }) });
     await flush();
+    expect(textarea.value).toContain('first.png');
     expect(textarea.value.indexOf('first.png')).toBeLessThan(
       textarea.value.indexOf('Second section'),
     );
@@ -153,6 +155,7 @@ describe('Markdown image upload ownership', () => {
       first.resolve({ json: async () => ({ links: ['pasted.png'] }) });
       await flush();
     });
+    expect(textarea.value).toContain('pasted.png');
     expect(textarea.value.indexOf('pasted.png')).toBeLessThan(
       textarea.value.indexOf('Second section'),
     );
@@ -180,6 +183,85 @@ describe('Markdown image upload ownership', () => {
     );
     expect(textarea.value.indexOf('new.png')).toBeGreaterThan(
       textarea.value.indexOf('New section'),
+    );
+  });
+  it('restores the caret before notifying input listeners after an upload', async () => {
+    const pending = deferred();
+    global.fetch.mockReturnValueOnce(pending.promise);
+    textarea.value = 'First section\nSecond section @alice';
+    upload('first.png', 0);
+    const positionInText = textarea.value.indexOf('Second section') + 3;
+    textarea.setSelectionRange(positionInText, positionInText);
+    const inputSelection = jest.fn(() => textarea.selectionStart);
+    textarea.addEventListener('input', inputSelection);
+
+    pending.resolve({ json: async () => ({ links: ['first.png'] }) });
+    await flush();
+    const cursor = textarea.value.indexOf('Second section') + 3;
+    expect(textarea.selectionStart).toBe(cursor);
+    expect(inputSelection).toHaveReturnedWith(cursor);
+  });
+  it.each(['failed', 'cancelled'])(
+    'removes the whole placeholder for a %s toolbar upload',
+    async (outcome) => {
+      const pending = deferred();
+      global.fetch.mockImplementationOnce((_url, options) => {
+        if (outcome === 'cancelled') {
+          return new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () =>
+              reject(new Error('Aborted')),
+            );
+          });
+        }
+        return pending.promise;
+      });
+      textarea.value = '';
+      const { container, getByRole } = render(
+        <MarkdownToolbar textAreaId={textarea.id} />,
+      );
+      fireEvent.change(container.querySelector('#image-upload-field'), {
+        target: { files: [file('first.png')] },
+      });
+      expect(textarea.value).toMatch(
+        /^\n!\[Uploading image\]\(\.\.\.\)<!--forem-image-upload:\d+-->$/,
+      );
+
+      await act(async () => {
+        if (outcome === 'cancelled') {
+          fireEvent.click(getByRole('button', { name: 'Cancel image upload' }));
+        } else {
+          pending.resolve({ json: async () => ({ error: 'Upload failed' }) });
+        }
+        await flush();
+      });
+      expect(textarea.value).toBe('');
+    },
+  );
+
+  it('keeps the writing position after the complete toolbar placeholder', async () => {
+    const pending = deferred();
+    global.fetch.mockReturnValueOnce(pending.promise);
+    textarea.value = 'one two';
+    textarea.setSelectionRange(4, 4);
+    const { container } = render(<MarkdownToolbar textAreaId={textarea.id} />);
+    fireEvent.change(container.querySelector('#image-upload-field'), {
+      target: { files: [file('first.png')] },
+    });
+    const cursor = textarea.selectionStart;
+    textarea.value =
+      textarea.value.slice(0, cursor) +
+      ' more text ' +
+      textarea.value.slice(cursor);
+    expect(textarea.value).toMatch(
+      /^one \n!\[Uploading image\]\(\.\.\.\)<!--forem-image-upload:\d+--> more text two$/,
+    );
+
+    await act(async () => {
+      pending.resolve({ json: async () => ({ links: ['first.png'] }) });
+      await flush();
+    });
+    expect(textarea.value).toBe(
+      'one \n![Image description](first.png) more text two',
     );
   });
 });

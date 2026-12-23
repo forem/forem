@@ -44,10 +44,10 @@ export function finishMarkdownImageUpload(upload, markdown = '') {
   };
 
   textarea.value = value.slice(0, index) + markdown + value.slice(end);
-  textarea.dispatchEvent(new Event('input'));
   textarea.setSelectionRange(
     adjustPosition(selectionStart),
     adjustPosition(selectionEnd),
     selectionDirection,
   );
+  textarea.dispatchEvent(new Event('input'));
 }
