@@ -33,9 +33,9 @@ getCsrfToken().then(async () => {
     let subscriptionType = 'not_subscribed';
 
     if (isLoggedIn && user !== null) {
-      ({ config: subscriptionType } = await getCommentSubscriptionStatus(
-        articleId,
-      ));
+      const subscriptionStatus = await getCommentSubscriptionStatus(articleId);
+      if (subscriptionStatus instanceof Error) throw subscriptionStatus;
+      subscriptionType = subscriptionStatus.config;
     }
 
     const subscriptionRequestHandler = async (type) => {
