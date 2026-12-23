@@ -1,16 +1,20 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Users" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:banned_user, refind: true) { create(:user, profile_image: nil) }
 
-  let(:banned_user) { create(:user) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
   let(:token) do
     JWT.encode(
       { "iss" => "https://issuer.example.test", "aud" => "https://community.example.test", "sub" => "core-1",
@@ -18,12 +22,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         "jti" => SecureRandom.uuid, "https://issuer.example.test/claims/user_id" => user.id.to_s },
       DelegatedAccessTestKeys.primary_key, "RS256", { kid: "k1", typ: "at+jwt" }
     )
-  end
-  let(:article) { create(:article, user: banned_user, published: true) }
-  let(:comment) { create(:comment, user: banned_user, article: article) }
-
-  before do
-    user.add_role(:admin)
   end
 
   describe "GET /users/me" do
@@ -135,10 +133,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PUT /users/{id}/unpublish" do
-    before do
-      user.add_role(:admin)
-    end
-
     path "/api/users/{id}/unpublish" do
       put "Unpublish a User's Articles and Comments" do
         tags "users"
@@ -171,10 +165,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "POST /api/admin/users" do
-    before do
-      user.add_role(:super_admin)
-    end
-
     path "/api/admin/users" do
       post "Invite a User" do
         tags "users", "admin"
@@ -203,8 +193,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "GET /api/admin/users" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users" do
       get "List all users (Admin)" do
         tags "users", "admin"
@@ -238,8 +226,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "GET /api/admin/users/{id}" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{id}" do
       get "Get user detail (Admin)" do
         tags "users", "admin"
@@ -264,8 +250,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PATCH /api/admin/users/{id}" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{id}" do
       patch "Update user profile (Admin)" do
         tags "users", "admin"
@@ -300,8 +284,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PUT /api/admin/users/{id}/email" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{id}/email" do
       put "Update user email (Admin)" do
         tags "users", "admin"
@@ -333,8 +315,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PUT /api/admin/users/{id}/status" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{id}/status" do
       put "Update user moderation status (Admin)" do
         tags "users", "admin"
@@ -372,8 +352,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PUT /api/admin/users/{id}/notification_settings" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{id}/notification_settings" do
       put "Update user notification settings (Admin)" do
         tags "users", "admin"
@@ -427,7 +405,6 @@ RSpec.describe "Api::V1::Docs::Users" do
 
   describe "POST /api/admin/users/{id}/merge" do
     before do
-      user.add_role(:super_admin)
       allow(Moderator::MergeUser).to receive(:call)
     end
 
@@ -459,8 +436,7 @@ RSpec.describe "Api::V1::Docs::Users" do
         response "200", "successful" do
           let(:"api-key") { api_secret.secret }
           let(:id) { user.id }
-          let(:another_user) { create(:user) }
-          let(:merge_params) { { merge_user_id: another_user.id } }
+          let(:merge_params) { { merge_user_id: banned_user.id } }
 
           add_examples
           run_test!
@@ -470,8 +446,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "GET /api/admin/users/{user_id}/notes" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{user_id}/notes" do
       get "List notes for a user (Admin)" do
         tags "users", "admin"
@@ -492,8 +466,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "POST /api/admin/users/{user_id}/notes" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{user_id}/notes" do
       post "Add a note to a user (Admin)" do
         tags "users", "admin"
@@ -531,8 +503,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "GET /api/admin/users/{user_id}/identities" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{user_id}/identities" do
       get "List identities for a user (Admin)" do
         tags "users", "admin"
@@ -554,7 +524,6 @@ RSpec.describe "Api::V1::Docs::Users" do
 
   describe "POST /api/admin/users/{user_id}/identities" do
     before do
-      user.add_role(:super_admin)
       allow(Authentication::Providers).to receive(:enabled?).and_return(true)
     end
 
@@ -596,8 +565,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "DELETE /api/admin/users/{user_id}/identities/{id}" do
-    before { user.add_role(:super_admin) }
-
     path "/api/admin/users/{user_id}/identities/{id}" do
       delete "Unlink an identity from a user (Admin)" do
         tags "users", "admin"
@@ -624,7 +591,6 @@ RSpec.describe "Api::V1::Docs::Users" do
 
   describe "POST /api/admin/users/identities/bulk" do
     before do
-      user.add_role(:super_admin)
       allow(Authentication::Providers).to receive(:enabled?).and_return(true)
     end
 

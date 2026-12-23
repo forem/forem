@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Articles" do
-  let(:user) { create(:user) }
-  let(:tag)  { build_stubbed(:tag) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+
+  let(:tag) { build_stubbed(:tag) }
 
   def create(name, *traits, **options)
     if name == :user
@@ -51,10 +57,8 @@ RSpec.describe "Articles" do
 
     it "filters user and organization feeds with their respective URLs and composite profile image tags",
        :aggregate_failures do
-      other_user = create(:user)
-      organization = create(:organization)
       user_article = create_test_article(user: user)
-      organization_article = create_test_article(user: other_user, organization: organization)
+      organization_article = create_test_article(user: second_user, organization: organization)
 
       get user_feed_path(user.username)
       expect(response.body).to include(
@@ -134,7 +138,7 @@ RSpec.describe "Articles" do
       end
 
       it "preloads article authors instead of loading each one separately" do
-        authors = create_list(:user, 2, :without_profile)
+        authors = [user, second_user]
         authors.each { |author| create_test_article(user: author, tags: tag.name) }
 
         user_lookups = []
@@ -190,14 +194,15 @@ RSpec.describe "Articles" do
     end
 
     context "with the template param" do
+      let_it_be(:template_tag) { create(:tag, name: "templatetag") }
+
       it "prefills the editor from the matching tag without hydrating full tag columns", :aggregate_failures do
-        tag = create(:tag, name: "templatetag")
         tag_queries = []
         callback = lambda do |*, payload|
           tag_queries << payload[:sql] if payload[:sql].match?(/FROM "tags" WHERE "tags"."name"/)
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get "/new", params: { template: tag.name }
+          get "/new", params: { template: template_tag.name }
         end
 
         expect(response).to have_http_status(:ok)
@@ -209,13 +214,12 @@ RSpec.describe "Articles" do
 
       it "skips querying tags when visitor is signed out", :aggregate_failures do
         sign_out user
-        tag = create(:tag, name: "templatetag")
         tag_queries = []
         callback = lambda do |*, payload|
           tag_queries << payload[:sql] if payload[:sql].match?(/FROM "tags" WHERE "tags"."name"/)
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get "/new/#{tag.name}"
+          get "/new/#{template_tag.name}"
         end
 
         expect(response).to have_http_status(:ok)
@@ -240,10 +244,11 @@ RSpec.describe "Articles" do
   end
 
   describe "GET /:path/manage" do
+    let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+
     before { sign_in user }
 
     it "works successfully, masks page views at or below 25, and shows exact views above 25", :aggregate_failures do
-      article = create_test_article
       article.update_column(:page_views_count, 25)
       get "#{article.path}/manage"
       expect(response).to have_http_status(:ok)
@@ -257,7 +262,7 @@ RSpec.describe "Articles" do
     end
 
     it "returns unauthorized for a draft or scheduled article", :aggregate_failures do
-      article = create_test_article(published: false)
+      article.update_columns(published: false, published_at: nil)
       expect { get "#{article.path}/manage" }.to raise_error(Pundit::NotAuthorizedError)
 
       article.update_columns(published: true, published_at: 1.day.from_now)
@@ -265,19 +270,19 @@ RSpec.describe "Articles" do
     end
 
     it "returns unauthorized if the user is not the author" do
-      second_user = create(:user, :without_profile)
-      article = create_test_article(user: second_user)
+      sign_in second_user
       expect { get "#{article.path}/manage" }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 
   describe "GET /:path/stats" do
+    let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+
     before { sign_in user }
 
     it "renders stats and ordered reaction/gem history for the author and rejects non-authors", :aggregate_failures do
-      article = create_test_article
-      gem_giver = create(:user, name: "Gem Giver")
-      article.update_columns(favorited_by_user_id: gem_giver.id, favorited_at: 2.days.ago)
+      second_user.update_column(:name, "Gem Giver")
+      article.update_columns(favorited_by_user_id: second_user.id, favorited_at: 2.days.ago)
 
       get "#{article.path}/stats"
       expect(response).to have_http_status(:ok)
@@ -300,7 +305,6 @@ RSpec.describe "Articles" do
     context "when the article is unpublished or scheduled" do
       it "renders appropriate badges and empty states for unpublished, draft, and scheduled posts",
          :aggregate_failures do
-        article = create_test_article
         article.update_columns(published: false, published_at: 2.days.ago)
         get "#{article.path}/stats"
         expect(response).to have_http_status(:ok)
@@ -321,10 +325,10 @@ RSpec.describe "Articles" do
 
       it "renders a Draft badge and empty state for a canceled scheduled post before and after its scheduled date",
          :aggregate_failures do
-        scheduled = create(:article, user: user, published: true, published_at: 1.day.from_now, with_tags: false)
-        Articles::Unpublish.call(user, scheduled)
+        article.update_columns(published: true, published_at: 1.day.from_now)
+        Articles::Unpublish.call(user, article)
 
-        get "#{scheduled.path}/stats"
+        get "#{article.path}/stats"
 
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Draft")
@@ -335,7 +339,7 @@ RSpec.describe "Articles" do
         expect(response.body).not_to include("summary-stats")
 
         Timecop.travel(2.days.from_now) do
-          get "#{scheduled.path}/stats"
+          get "#{article.path}/stats"
 
           expect(response).to have_http_status(:ok)
           expect(response.body).to include("Draft")
@@ -348,17 +352,16 @@ RSpec.describe "Articles" do
 
       it "only sets data-organization-id when the viewer is an active member of the organization",
          :aggregate_failures do
-        org = create(:organization)
-        org_article = create(:article, user: user, organization: org, with_tags: false)
+        article.update!(organization: organization)
 
-        get "#{org_article.path}/stats"
+        get "#{article.path}/stats"
         doc = Nokogiri::HTML(response.body)
         expect(doc.at_css("#article")["data-organization-id"]).to be_nil
 
-        create(:organization_membership, user: user, organization: org, type_of_user: "member")
-        get "#{org_article.path}/stats"
+        create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+        get "#{article.path}/stats"
         doc = Nokogiri::HTML(response.body)
-        expect(doc.at_css("#article")["data-organization-id"]).to eq(org.id.to_s)
+        expect(doc.at_css("#article")["data-organization-id"]).to eq(organization.id.to_s)
       end
     end
   end

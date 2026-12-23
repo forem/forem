@@ -1,71 +1,81 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organization do
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_organization, refind: true) { create(:organization, name: "Shared Test Org") }
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  let(:organization) { shared_organization }
 
   describe "validations" do
     describe "builtin validations" do
-      it { is_expected.to have_many(:articles).dependent(:nullify) }
-      it { is_expected.to have_many(:collections).dependent(:nullify) }
-      it { is_expected.to have_many(:credits).dependent(:restrict_with_error) }
-      it { is_expected.to have_many(:billboards).dependent(:destroy) }
-      it { is_expected.to have_many(:events).dependent(:nullify) }
-      it { is_expected.to have_many(:listings).dependent(:destroy) }
-      it { is_expected.to have_many(:notifications).dependent(:delete_all) }
-      it { is_expected.to have_many(:organization_memberships).dependent(:delete_all) }
-      it { is_expected.to have_many(:profile_pins).dependent(:destroy) }
-      it { is_expected.to have_many(:unspent_credits).class_name("Credit") }
-      it { is_expected.to have_many(:users).through(:organization_memberships) }
+      it "declares expected associations", :aggregate_failures do
+        org = described_class.new
+        expect(org).to have_many(:articles).dependent(:nullify)
+        expect(org).to have_many(:collections).dependent(:nullify)
+        expect(org).to have_many(:credits).dependent(:restrict_with_error)
+        expect(org).to have_many(:billboards).dependent(:destroy)
+        expect(org).to have_many(:events).dependent(:nullify)
+        expect(org).to have_many(:listings).dependent(:destroy)
+        expect(org).to have_many(:notifications).dependent(:delete_all)
+        expect(org).to have_many(:organization_memberships).dependent(:delete_all)
+        expect(org).to have_many(:profile_pins).dependent(:destroy)
+        expect(org).to have_many(:unspent_credits).class_name("Credit")
+        expect(org).to have_many(:users).through(:organization_memberships)
+      end
 
-      it { is_expected.to validate_length_of(:company_size).is_at_most(7) }
-      it { is_expected.to validate_length_of(:cta_body_markdown).is_at_most(256) }
-      it { is_expected.to validate_length_of(:cta_button_text).is_at_most(20) }
-      it { is_expected.to validate_length_of(:cta_button_url).is_at_most(255) }
-      it { is_expected.to validate_length_of(:email).is_at_most(64) }
-      it { is_expected.to validate_length_of(:github_username).is_at_most(50) }
-      it { is_expected.to validate_length_of(:location).is_at_most(64) }
-      it { is_expected.to validate_length_of(:name).is_at_most(50) }
-      it { is_expected.to validate_length_of(:proof).is_at_most(1500) }
-      it { is_expected.to validate_length_of(:secret).is_equal_to(100) }
-      it { is_expected.to validate_length_of(:slug).is_at_least(2).is_at_most(30) }
-      it { is_expected.to validate_length_of(:story).is_at_most(640) }
-      it { is_expected.to validate_length_of(:summary).is_at_most(250) }
-      it { is_expected.to validate_length_of(:tag_line).is_at_most(60) }
-      it { is_expected.to validate_length_of(:tech_stack).is_at_most(640) }
-      it { is_expected.to validate_length_of(:twitter_username).is_at_most(15) }
-      it { is_expected.to validate_length_of(:url).is_at_most(200) }
-      it { is_expected.to validate_presence_of(:articles_count) }
-      it { is_expected.to validate_presence_of(:credits_count) }
-      it { is_expected.to validate_presence_of(:name) }
-      it { is_expected.to validate_presence_of(:profile_image) }
-      it { is_expected.to validate_presence_of(:slug) }
-      it { is_expected.to validate_presence_of(:spent_credits_count) }
-      it { is_expected.to validate_presence_of(:unspent_credits_count) }
+      it "validates length and presence constraints", :aggregate_failures do
+        expect(described_class.new).to validate_length_of(:company_size).is_at_most(7)
+        expect(described_class.new).to validate_length_of(:cta_body_markdown).is_at_most(256)
+        expect(described_class.new).to validate_length_of(:cta_button_text).is_at_most(20)
+        expect(described_class.new).to validate_length_of(:cta_button_url).is_at_most(255)
+        expect(described_class.new).to validate_length_of(:email).is_at_most(64)
+        expect(described_class.new).to validate_length_of(:github_username).is_at_most(50)
+        expect(described_class.new).to validate_length_of(:location).is_at_most(64)
+        expect(described_class.new).to validate_length_of(:name).is_at_most(50)
+        expect(described_class.new).to validate_length_of(:proof).is_at_most(1500)
+        expect(described_class.new).to validate_length_of(:secret).is_equal_to(100)
+        expect(described_class.new).to validate_length_of(:slug).is_at_least(2).is_at_most(30)
+        expect(described_class.new).to validate_length_of(:story).is_at_most(640)
+        expect(described_class.new).to validate_length_of(:summary).is_at_most(250)
+        expect(described_class.new).to validate_length_of(:tag_line).is_at_most(60)
+        expect(described_class.new).to validate_length_of(:tech_stack).is_at_most(640)
+        expect(described_class.new).to validate_length_of(:twitter_username).is_at_most(15)
+        expect(described_class.new).to validate_length_of(:url).is_at_most(200)
+        expect(described_class.new).to validate_presence_of(:articles_count)
+        expect(described_class.new).to validate_presence_of(:credits_count)
+        expect(described_class.new).to validate_presence_of(:name)
+        expect(described_class.new).to validate_presence_of(:profile_image)
+        expect(described_class.new).to validate_presence_of(:slug)
+        expect(described_class.new).to validate_presence_of(:spent_credits_count)
+        expect(described_class.new).to validate_presence_of(:unspent_credits_count)
+      end
 
       it "validates uniqueness of secret and slug", :aggregate_failures do
         expect(organization).to validate_uniqueness_of(:secret).allow_nil
         expect(organization).to validate_uniqueness_of(:slug).case_insensitive
       end
 
-      it { is_expected.not_to allow_value("#xyz").for(:bg_color_hex) }
-      it { is_expected.not_to allow_value("#xyz").for(:text_color_hex) }
-      it { is_expected.to allow_value("#aabbcc").for(:bg_color_hex) }
-      it { is_expected.to allow_value("#aabbcc").for(:text_color_hex) }
-      it { is_expected.to allow_value("#abc").for(:bg_color_hex) }
-      it { is_expected.to allow_value("#abc").for(:text_color_hex) }
-      it { is_expected.not_to allow_value("3.0").for(:company_size) }
-      it { is_expected.to allow_value("3").for(:company_size) }
-
-      it { is_expected.to allow_value("1345abc").for(:slug) }
-      it { is_expected.to allow_value("just_non_digit_characters").for(:slug) }
-      it { is_expected.to allow_value("123_4").for(:slug) }
-      it { is_expected.not_to allow_value("1234").for(:slug) }
+      it "validates color hex, company size, and slug formats", :aggregate_failures do
+        expect(described_class.new).not_to allow_value("#xyz").for(:bg_color_hex)
+        expect(described_class.new).not_to allow_value("#xyz").for(:text_color_hex)
+        expect(described_class.new).to allow_value("#aabbcc").for(:bg_color_hex)
+        expect(described_class.new).to allow_value("#aabbcc").for(:text_color_hex)
+        expect(described_class.new).to allow_value("#abc").for(:bg_color_hex)
+        expect(described_class.new).to allow_value("#abc").for(:text_color_hex)
+        expect(described_class.new).not_to allow_value("3.0").for(:company_size)
+        expect(described_class.new).to allow_value("3").for(:company_size)
+        expect(described_class.new).to allow_value("1345abc").for(:slug)
+        expect(described_class.new).to allow_value("just_non_digit_characters").for(:slug)
+        expect(described_class.new).to allow_value("123_4").for(:slug)
+        expect(described_class.new).not_to allow_value("1234").for(:slug)
+      end
     end
 
     # rubocop:disable RSpec/NestedGroups
     describe "custom validations" do
-      let(:organization) { build_stubbed(:organization) }
-
       describe "#validate_header_cta" do
         it "allows valid HTTP and HTTPS urls" do
           organization.header_cta = { "text" => "Click Here", "url" => "https://example.com" }
@@ -128,8 +138,6 @@ RSpec.describe Organization do
   end
 
   describe "#name" do
-    let(:organization) { build_stubbed(:organization) }
-
     it "rejects names with over 50 characters" do
       organization.name = "x" * 51
       expect(organization).not_to be_valid
@@ -142,8 +150,6 @@ RSpec.describe Organization do
   end
 
   describe "#summary" do
-    let(:organization) { build_stubbed(:organization) }
-
     it "rejects summaries with over 250 characters" do
       organization.summary = "x" * 251
       expect(organization).not_to be_valid
@@ -156,8 +162,6 @@ RSpec.describe Organization do
   end
 
   describe "#text_color_hex" do
-    let(:organization) { build_stubbed(:organization) }
-
     it "accepts hex color codes" do
       organization.text_color_hex = Faker::Color.hex_color
       expect(organization).to be_valid
@@ -180,8 +184,6 @@ RSpec.describe Organization do
   end
 
   describe "#slug" do
-    let(:organization) { build(:organization) }
-
     it "accepts properly formatted slug" do
       organization.slug = "heyho"
       expect(organization).to be_valid
@@ -209,34 +211,33 @@ RSpec.describe Organization do
     end
 
     it "rejects reserved slug" do
-      organization = build(:organization, slug: "settings")
+      organization.slug = "settings"
       expect(organization).not_to be_valid
       expect(organization.errors[:slug].to_s.include?("reserved")).to be true
     end
 
     it "takes organization slug into account" do
-      create(:user, :without_profile, username: "lightalloy", profile_image: nil)
-      organization = build(:organization, slug: "lightalloy")
+      organization.slug = shared_user.username
       expect(organization).not_to be_valid
       expect(organization.errors[:slug].to_s.include?("taken")).to be true
     end
 
     it "takes podcast slug into account" do
       create(:podcast, slug: "devpodcast")
-      organization = build(:organization, slug: "devpodcast")
+      organization.slug = "devpodcast"
       expect(organization).not_to be_valid
       expect(organization.errors[:slug].to_s.include?("taken")).to be true
     end
 
     it "takes page slug into account" do
       create(:page, slug: "needed_info_for_site")
-      organization = build(:organization, slug: "needed_info_for_site")
+      organization.slug = "needed_info_for_site"
       expect(organization).not_to be_valid
       expect(organization.errors[:slug].to_s.include?("taken")).to be true
     end
 
     it "takes sitemap into account" do
-      organization = build(:organization, slug: "sitemap-yo")
+      organization.slug = "sitemap-yo"
       expect(organization).not_to be_valid
       expect(organization.errors[:slug].to_s.include?("taken")).to be true
     end
@@ -256,8 +257,6 @@ RSpec.describe Organization do
   end
 
   describe "#url" do
-    let(:organization) { build_stubbed(:organization) }
-
     it "accepts valid http url" do
       organization.url = "http://ben.com"
       expect(organization).to be_valid
@@ -275,7 +274,7 @@ RSpec.describe Organization do
   end
 
   describe "#check_for_slug_change" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
+    let(:user) { shared_user }
 
     it "updates slug, old_slug, and old_old_slug across successive changes", :aggregate_failures do
       original_slug = organization.slug
@@ -291,11 +290,12 @@ RSpec.describe Organization do
     end
 
     context "when dealing with organization articles" do
-      before do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
-        article = create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
-        organization.articles << article
-        organization.save
+      let_it_be(:org_membership) do
+        create(:organization_membership, user: shared_user, organization: shared_organization, type_of_user: "admin")
+      end
+      let_it_be(:org_article, refind: true) do
+        create(:article, organization: shared_organization, user: shared_user,
+                         with_tags: false, with_main_image: false)
       end
 
       it "updates the paths and cached_organizations of the organization's articles", :aggregate_failures do
@@ -305,28 +305,29 @@ RSpec.describe Organization do
           organization.update(slug: new_slug)
         end
 
-        article = Article.find_by(organization_id: organization.id)
-        expect(article.path).to include(new_slug)
-        expect(article.cached_organization.slug).to eq(new_slug)
+        org_article.reload
+        expect(org_article.path).to include(new_slug)
+        expect(org_article.cached_organization.slug).to eq(new_slug)
       end
 
       it "updates article's cached_organization profile image", :aggregate_failures do
         # tl;dr - verifying fix for https://github.com/forem/forem/issues/17041
-        article = Article.find_by(organization_id: organization.id)
-        expect(article.cached_organization.profile_image_url).to eq(organization.profile_image_url)
-
-        create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
+        # Use a dedicated org so CarrierWave's post-update cleanup never removes shared_organization's stored file.
+        upload_org = create(:organization)
+        articles = create_list(:article, 2, organization: upload_org, user: user,
+                                            with_tags: false, with_main_image: false)
+        expect(articles.first.cached_organization.profile_image_url).to eq(upload_org.profile_image_url)
 
         # A foible of CarrierWave is that I can't re-upload for the same model in memory.  I need to
         # refind the record.  #reload does not work either.
-        reloaded_org = described_class.find(organization.id)
+        reloaded_org = described_class.find(upload_org.id)
 
         expect do
           reloaded_org.profile_image = File.open(Rails.root.join("app/assets/images/2.png"))
           reloaded_org.save!
         end.to change { reloaded_org.reload.profile_image_url }
 
-        sidekiq_perform_enqueued_jobs
+        sidekiq_perform_enqueued_jobs(only: Organizations::SaveArticleWorker)
 
         articles_profile_image_urls = reloaded_org.articles
           .map { |art| art.reload.cached_organization.profile_image_url }.uniq
@@ -339,15 +340,14 @@ RSpec.describe Organization do
       # rubocop:disable RSpec/NestedGroups
       context "when callbacks eventually invoke the trigger on Article.reading_list_document" do
         it "updates reading_list_document when updating name but not company_size", :aggregate_failures do
-          article = Article.find_by(organization_id: organization.id)
-          old_reading_list_document = article.reading_list_document
+          old_reading_list_document = org_article.reading_list_document
 
           organization.update(company_size: "200")
-          expect(article.reload.reading_list_document).to eq(old_reading_list_document)
+          expect(org_article.reload.reading_list_document).to eq(old_reading_list_document)
 
           organization.update(name: "ACME Org")
-          sidekiq_perform_enqueued_jobs
-          expect(article.reload.reading_list_document).not_to eq(old_reading_list_document)
+          sidekiq_perform_enqueued_jobs(only: Organizations::SaveArticleWorker)
+          expect(org_article.reload.reading_list_document).not_to eq(old_reading_list_document)
         end
       end
       # rubocop:enable RSpec/NestedGroups
@@ -392,12 +392,11 @@ RSpec.describe Organization do
 
   describe "#public_articles_count" do
     it "returns 0 when no articles are published and counts only published articles", :aggregate_failures do
-      user = create(:user, :without_profile, profile_image: nil)
-      create(:article, organization: organization, user: user, published: false,
+      create(:article, organization: organization, user: shared_user, published: false,
                        with_tags: false, with_main_image: false)
       expect(organization.public_articles_count).to eq(0)
 
-      published_articles = create_list(:article, 2, organization: organization, user: user, published: true,
+      published_articles = create_list(:article, 2, organization: organization, user: shared_user, published: true,
                                                     with_tags: false, with_main_image: false)
       expect(organization.public_articles_count).to eq(published_articles.count)
     end
@@ -405,7 +404,7 @@ RSpec.describe Organization do
 
   describe ".simple_name_match" do
     before do
-      create(:organization, name: "Not Matching")
+      organization.update!(name: "Not Matching")
       create(:organization, name: "For Fans of Books")
       create(:organization, name: "Boo! A Ghost")
     end
@@ -457,7 +456,7 @@ RSpec.describe Organization do
 
   describe "#bust_cache" do
     context "when a new user is added to the organization" do
-      let(:user) { create(:user, :without_profile, profile_image: nil) }
+      let(:user) { shared_user }
 
       it "enqueues EdgeCache::PurgeByKeyWorker with the organization record_key and path" do
         allow(EdgeCache::PurgeByKeyWorker).to receive(:perform_async)
@@ -502,7 +501,7 @@ RSpec.describe Organization do
   end
 
   describe "#flipper_id" do
-    let(:organization) { build_stubbed(:organization) }
+    let(:organization) { build_stubbed(:organization, profile_image: nil) }
 
     it "returns a string with Organization prefix and id" do
       expect(organization.flipper_id).to eq("Organization;#{organization.id}")
@@ -510,7 +509,7 @@ RSpec.describe Organization do
   end
 
   describe "#fully_trusted?" do
-    let(:organization) { build_stubbed(:organization) }
+    let(:organization) { build_stubbed(:organization, profile_image: nil) }
 
     it "returns true when fully_trusted is true" do
       organization.fully_trusted = true
@@ -524,7 +523,7 @@ RSpec.describe Organization do
   end
 
   describe "#active_users" do
-    let(:user1) { create(:user, :without_profile, profile_image: nil) }
+    let(:user1) { shared_user }
     let(:user2) { create(:user, :without_profile, profile_image: nil) }
     let(:user3) { create(:user, :without_profile, profile_image: nil) }
 
@@ -543,8 +542,6 @@ RSpec.describe Organization do
   end
 
   describe "recompiling organization pages on update" do
-    let(:organization) { create(:organization) }
-
     before do
       allow(Organizations::RecompilePagesWorker).to receive(:perform_async)
       allow(FeatureFlag).to receive(:enabled?).and_call_original
@@ -568,8 +565,6 @@ RSpec.describe Organization do
   end
 
   describe "#set_baseline_score_on_verification_change" do
-    let(:organization) { create(:organization, verified: false, baseline_score: 0) }
-
     before do
       allow(Settings::UserExperience).to receive(:index_minimum_score).and_return(15)
     end
@@ -601,26 +596,29 @@ RSpec.describe Organization do
       org.update!(url: "https://www.example.org/docs")
       expect(org.verified?).to be(true)
 
-      blank_org = create(:organization, verified: true, verified_at: Time.current, url: nil)
-      blank_org.update!(url: "")
-      expect(blank_org.verified?).to be(true)
+      organization.update_columns(verified: true, verified_at: Time.current, url: nil)
+      organization.reload.update!(url: "")
+      expect(organization.verified?).to be(true)
     end
 
     it "clears verification and baseline_score when host changes or transitions through blank", :aggregate_failures do
-      org = create(:organization, verified: true, verified_at: Time.current,
-                                  verification_status: Organization::VERIFICATION_STATUS_SUCCESS,
-                                  verification_url: "https://example.org/about", url: "https://example.org")
-      org.update!(url: "https://other.example")
-      expect(org).to have_attributes(verified: false, verified_at: nil, verification_status: nil,
-                                     verification_url: nil, baseline_score: 0)
+      organization.update_columns(
+        verified: true, verified_at: Time.current,
+        verification_status: Organization::VERIFICATION_STATUS_SUCCESS,
+        verification_url: "https://example.org/about", url: "https://example.org", baseline_score: 15
+      )
+      organization.reload.update!(url: "https://other.example")
+      expect(organization).to have_attributes(verified: false, verified_at: nil, verification_status: nil,
+                                              verification_url: nil, baseline_score: 0)
 
-      cleared_org = create(:organization, verified: true, verified_at: Time.current, url: "https://example.org")
-      cleared_org.update!(url: nil)
-      expect(cleared_org).to have_attributes(verified: false, baseline_score: 0)
+      organization.update_columns(verified: true, verified_at: Time.current, url: "https://example.org",
+                                  baseline_score: 15)
+      organization.reload.update!(url: nil)
+      expect(organization).to have_attributes(verified: false, baseline_score: 0)
 
-      blank_org = create(:organization, verified: true, verified_at: Time.current, url: nil)
-      blank_org.update!(url: "https://other.example")
-      expect(blank_org).to have_attributes(verified: false, baseline_score: 0)
+      organization.update_columns(verified: true, verified_at: Time.current, url: nil, baseline_score: 15)
+      organization.reload.update!(url: "https://other.example")
+      expect(organization).to have_attributes(verified: false, baseline_score: 0)
     end
   end
 end

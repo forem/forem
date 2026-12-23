@@ -338,8 +338,10 @@ function paginate(tag, params, requiresApproval) {
     searchHash.sort_by = 'published_at';
   } else {
     searchHash.class_name = 'Article';
-    searchHash['published_at[gte]'] = homeEl.dataset.articlesSince;
-    searchHash.sort_by = 'public_reactions_count';
+    if (homeEl.dataset.feed !== 'infinity' && homeEl.dataset.articlesSince) {
+      searchHash['published_at[gte]'] = homeEl.dataset.articlesSince;
+    }
+    searchHash.sort_by = 'score';
   }
 
   // Brute force copying code from a utility for quick fix

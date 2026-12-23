@@ -18,6 +18,9 @@ Disallow: /reactions?*
 Disallow: /async_info/base_data
 Disallow: /ahoy/*
 Disallow: /auth_pass/*
+<% if @content_signal.present? %>
+Content-Signal: <%= @content_signal %>
+<% end %>
 
 <% if (custom_org = request.env["forem.custom_domain_org"]) %>
 Sitemap: <%= URL.url("sitemap-index.xml", custom_org.custom_domain) %>

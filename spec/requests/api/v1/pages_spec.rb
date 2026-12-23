@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Pages" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:page, refind: true) { create(:page) }
+  let_it_be(:admin_user, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret, refind: true) { create(:api_secret, user: admin_user) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_api_secret, refind: true) { create(:api_secret, user: regular_user) }
+
   let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:page) { create(:page) }
 
   def create(name, *traits, **options)
     if name == :user
@@ -15,10 +23,9 @@ RSpec.describe "Api::V1::Pages" do
   end
 
   shared_context "when user is authorized" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:api_secret) { admin_api_secret }
+    let(:user) { admin_user }
     let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-    before { user.add_role(:admin) }
   end
 
   context "when unauthenticated" do
@@ -38,7 +45,7 @@ RSpec.describe "Api::V1::Pages" do
   end
 
   context "when authenticated but not authorized to edit pages" do
-    let(:non_auth_header) { v1_headers.merge("api-key" => create(:api_secret).secret) }
+    let(:non_auth_header) { v1_headers.merge("api-key" => regular_api_secret.secret) }
 
     it "returns unauthorized from create, update, and destroy", :aggregate_failures do
       post api_pages_path, params: { title: "Also Doesn't Matter" }.to_json, headers: non_auth_header
@@ -137,7 +144,7 @@ RSpec.describe "Api::V1::Pages" do
       get api_page_path(draft_page), headers: v1_headers
       expect(response).to have_http_status(:not_found)
 
-      regular_headers = v1_headers.merge("api-key" => create(:api_secret).secret)
+      regular_headers = v1_headers.merge("api-key" => regular_api_secret.secret)
       get api_pages_path, params: { event_id: draft_event.id }, headers: regular_headers
       expect(response.parsed_body).to eq([])
 
@@ -313,10 +320,10 @@ RSpec.describe "Api::V1::Pages" do
   end
 
   context "when authenticated as an organization admin" do
-    let(:org_admin) { create(:user, :org_admin) }
-    let(:organization) { org_admin.organizations.first }
-    let(:api_secret) { create(:api_secret, user: org_admin) }
-    let(:org_auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
+    let_it_be(:org_admin, refind: true) { create(:user, :org_admin, :without_profile, profile_image: nil) }
+    let_it_be(:organization, refind: true) { org_admin.organizations.first }
+    let_it_be(:org_api_secret, refind: true) { create(:api_secret, user: org_admin) }
+    let(:org_auth_header) { v1_headers.merge({ "api-key" => org_api_secret.secret }) }
 
     before do
       FeatureFlag.add(:org_readme)
@@ -379,7 +386,7 @@ RSpec.describe "Api::V1::Pages" do
     end
 
     context "when the organization already has a readme page" do
-      let!(:readme_page) do
+      let_it_be(:readme_page, refind: true) do
         create(:page, organization: organization, slug: "#{organization.slug}/readme",
                       template: "full_within_layout", position: 0)
       end

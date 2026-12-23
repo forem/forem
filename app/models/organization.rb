@@ -49,11 +49,13 @@ class Organization < ApplicationRecord
 
   after_save :bust_cache
   after_save :generate_social_images
+  after_save :schedule_active_related_tag_names_cache_bust
 
   after_update_commit :conditionally_update_articles
   after_update_commit :recompile_pages, if: -> { saved_change_to_name? || saved_change_to_slug? || saved_change_to_summary? }
   after_save_commit :manage_fastly_tls_subscription
   after_destroy_commit :bust_cache
+  after_destroy_commit -> { self.class.bust_active_related_tag_names_cache }
 
   pg_search_scope :search_organizations, against: :name
 
@@ -81,6 +83,7 @@ class Organization < ApplicationRecord
   RELATED_TAG_INPUT_MAX_BYTES = 2.kilobytes
   PREFERRED_TAG_MAX_HOPS = 5
   RELATED_TAG_NAME_REGEXP = /\A[[:alnum:]]{1,30}\z/
+  ACTIVE_RELATED_TAG_NAMES_GEN_KEY = "organization_active_related_tag_names/generation".freeze
 
   DIRECTORY_CATEGORIES = %w[ai_agents cloud_infrastructure data_databases web_frontend devops_platform backend_languages apis_integration security testing_quality mobile open_source education_community developer_tools publication].freeze
 
@@ -144,6 +147,39 @@ class Organization < ApplicationRecord
     end
     names
   end
+
+  def self.active_related_tag_names
+    return fetch_active_related_tag_names.to_set if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    RequestStore.fetch(:organization_active_related_tag_names) do
+      key = "organization_active_related_tag_names/#{active_related_tag_names_generation}"
+      Array(Rails.cache.fetch(key, expires_in: 2.minutes) { fetch_active_related_tag_names }).to_set.freeze
+    end
+  end
+
+  def self.bust_active_related_tag_names_cache
+    RequestStore.store.delete(:organization_active_related_tag_names)
+    return if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    3.times { return if Rails.cache.write(ACTIVE_RELATED_TAG_NAMES_GEN_KEY, SecureRandom.hex(8)) }
+    Rails.cache.delete(ACTIVE_RELATED_TAG_NAMES_GEN_KEY)
+  end
+
+  def self.active_related_tag_names_generation
+    key = ACTIVE_RELATED_TAG_NAMES_GEN_KEY
+    Rails.cache.read(key) || begin
+      gen = SecureRandom.hex(8)
+      Rails.cache.write(key, gen, unless_exist: true) ? gen : (Rails.cache.read(key) || gen)
+    end
+  end
+
+  def self.fetch_active_related_tag_names
+    uncached do
+      unscoped.where(related_cards_hidden: false).where("related_tag_names <> '{}'::varchar[]")
+        .distinct.pluck(Arel.sql("unnest(related_tag_names)"))
+    end
+  end
+  private_class_method :active_related_tag_names_generation, :fetch_active_related_tag_names
 
   # Rewrites a tag that just became an alias to its preferred name in every organization's related
   # tags, the way Tags::AliasRetagWorker retags posts. Each row is locked and reread, so a
@@ -263,6 +299,21 @@ class Organization < ApplicationRecord
 
   def ordered_embed_pages
     pages.embed_html.order(:created_at, :id)
+  end
+
+  def can_serve_embed_pages?
+    return false unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[self])
+
+    if active_memberships.exists?
+      blocked_user_ids = UserRole.joins(:role).where(roles: { name: %w[spam suspended] }).select(:user_id)
+      return false unless active_users.where.not(id: blocked_user_ids).exists?
+
+      if !verified? && !fully_trusted? && baseline_score.zero? && active_users.sum(:score).negative?
+        return false
+      end
+    end
+
+    true
   end
 
   def main_page
@@ -517,5 +568,12 @@ class Organization < ApplicationRecord
     return unless FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[self])
 
     Organizations::RecompilePagesWorker.perform_async(id)
+  end
+
+  def schedule_active_related_tag_names_cache_bust
+    return if previously_new_record? && (related_cards_hidden? || related_tag_names.blank?)
+    return unless previously_new_record? || saved_change_to_related_tag_names? || saved_change_to_related_cards_hidden?
+
+    ActiveRecord.after_all_transactions_commit { self.class.bust_active_related_tag_names_cache }
   end
 end

@@ -527,21 +527,22 @@ class ArticlesController < ApplicationController
   def native_rss_channel_fields
     community = community_name
     custom_domain = request.env["forem.custom_domain_org"].present?
+    self_href = utf8_request_url(request.original_url)
 
     if @user
       title = "#{community}: #{@user.name}"
       user_handle = @user.instance_of?(User) ? "@#{@user.username}" : @user.slug
       description = "The latest articles on #{community} by #{@user.name} (#{user_handle})."
-      channel_link = custom_domain ? request.base_url : app_url(@user.path)
+      channel_link = custom_domain ? utf8_request_url(request.base_url) : app_url(@user.path)
       image_url = app_url(@user.profile_image_90)
-      [title, description, channel_link, true, image_url, title, channel_link, request.original_url, "en"]
+      [title, description, channel_link, true, image_url, title, channel_link, self_href, "en"]
     elsif @tag
       [
         "#{community}: #{@tag.name}",
         "The latest articles tagged '#{@tag.name}' on #{community}.",
         tag_url(@tag),
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     elsif @latest
@@ -550,7 +551,7 @@ class ArticlesController < ApplicationController
         "The most recent articles on #{community}.",
         "#{app_url}/latest",
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     else
@@ -559,7 +560,7 @@ class ArticlesController < ApplicationController
         "The most recent home feed on #{community}.",
         app_url,
         false, nil, nil, nil,
-        request.original_url,
+        self_href,
         "en"
       ]
     end
@@ -567,7 +568,7 @@ class ArticlesController < ApplicationController
 
   def native_rss_items_flat(descriptions)
     custom_domain = request.env["forem.custom_domain_org"].present?
-    base_url = request.base_url if custom_domain
+    base_url = utf8_request_url(request.base_url) if custom_domain
     is_user = @user.instance_of?(User)
     user_name = @user.name if is_user
 
@@ -592,6 +593,15 @@ class ArticlesController < ApplicationController
       idx += 8
     end
     items_flat
+  end
+
+  # Puma provides Rack URL strings as ASCII-8BIT; ForemNative requires UTF-8-compatible
+  # encodings and otherwise returns nil, causing production feeds to fall back to Builder.
+  def utf8_request_url(url)
+    return url unless url.is_a?(String) && url.encoding == Encoding::ASCII_8BIT
+
+    utf8 = url.dup.force_encoding(Encoding::UTF_8)
+    utf8.valid_encoding? ? utf8 : url
   end
 
   def record_spam_moderation(reason:, content:)
