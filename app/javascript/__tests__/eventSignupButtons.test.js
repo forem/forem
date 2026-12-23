@@ -485,4 +485,147 @@ describe('eventSignupButtons', () => {
       window.alert = originalAlert;
     }
   });
+
+  it.each([
+    [true, true],
+    [false, true],
+    [true, false],
+  ])(
+    'refreshes controls restored after a signup settles (hydrated: %s, successful: %s)',
+    async (hydrated, successful) => {
+      const page = document.createElement('div');
+      page.id = 'page-content';
+      page.appendChild(document.querySelector('[data-event-signup-button]'));
+      page.insertAdjacentHTML('beforeend', mockEventButton());
+      document.body.appendChild(page);
+      const [first, second] = page.querySelectorAll(
+        '[data-event-signup-button]',
+      );
+
+      let finishInitialStatus;
+      if (!hydrated) {
+        global.fetch.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishInitialStatus = resolve;
+            }),
+        );
+      }
+      require('../packs/eventSignupButtons');
+      await flushPromises();
+      expect(first.hasAttribute('data-fetched')).toBe(hydrated);
+
+      const originalAlert = window.alert;
+      const errorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      window.alert = jest.fn();
+      try {
+        let finishSignup;
+        global.fetch.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishSignup = resolve;
+            }),
+        );
+        first.click();
+        expect(first.disabled).toBe(true);
+        expect(second.disabled).toBe(true);
+
+        const nextPage = document.createElement('div');
+        nextPage.id = 'page-content';
+        page.replaceWith(nextPage);
+        await flushPromises();
+        finishSignup({
+          ok: successful,
+          json: async () => ({ signed_up: true }),
+        });
+        await flushPromises();
+
+        global.fetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ signed_up: successful }),
+        });
+        nextPage.replaceWith(page);
+        await flushPromises();
+        expect(global.fetch).toHaveBeenCalledTimes(3);
+        expect(global.fetch).toHaveBeenLastCalledWith(
+          '/events/test-event/test-var/signup_status',
+          expect.any(Object),
+        );
+        expect(first.disabled).toBe(false);
+        expect(second.disabled).toBe(false);
+        expect(first.dataset.signedUp).toBe(String(successful));
+        expect(second.dataset.signedUp).toBe(String(successful));
+
+        if (!hydrated) {
+          finishInitialStatus({
+            ok: true,
+            json: async () => ({ signed_up: false }),
+          });
+          await flushPromises();
+          expect(first.dataset.signedUp).toBe('true');
+        }
+      } finally {
+        errorSpy.mockRestore();
+        window.alert = originalAlert;
+      }
+    },
+  );
+
+  it('locks already fetched matching controls restored while a signup is pending', async () => {
+    const page = document.createElement('div');
+    page.id = 'page-content';
+    page.appendChild(document.querySelector('[data-event-signup-button]'));
+    page.insertAdjacentHTML('beforeend', mockEventButton());
+    const [restored, intentionallyDisabled] = page.querySelectorAll('button');
+    intentionallyDisabled.disabled = true;
+    document.body.appendChild(page);
+    require('../packs/eventSignupButtons');
+    await flushPromises();
+    expect(restored.dataset.fetched).toBe('true');
+
+    const nextPage = document.createElement('div');
+    nextPage.id = 'page-content';
+    nextPage.innerHTML = mockEventButton();
+    page.replaceWith(nextPage);
+    await flushPromises();
+    let finishSignup;
+    global.fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSignup = resolve;
+        }),
+    );
+    nextPage.querySelector('button').click();
+    nextPage.replaceWith(page);
+    await flushPromises();
+    expect(restored.disabled).toBe(true);
+    restored.click();
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+
+    finishSignup({ ok: true, json: async () => ({ signed_up: true }) });
+    await flushPromises();
+    expect(restored.disabled).toBe(false);
+    expect(restored.dataset.signedUp).toBe('true');
+    expect(intentionallyDisabled.disabled).toBe(true);
+  });
+
+  it('ignores signup controls with invalid slugs without preventing later valid requests', async () => {
+    const button = document.querySelector('[data-event-signup-button]');
+    button.dataset.eventNameSlug = 'bad"slug';
+    require('../packs/eventSignupButtons');
+    await flushPromises();
+    button.click();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+
+    document.body.insertAdjacentHTML('beforeend', mockEventButton());
+    await flushPromises();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/events/test-event/test-var/signup_status',
+      expect.any(Object),
+    );
+  });
 });
