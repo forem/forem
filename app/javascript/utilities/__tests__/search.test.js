@@ -257,8 +257,36 @@ describe('Search utilities', () => {
       displaySearchResults({ searchTerm, location });
 
       expect(InstantClick.display).toBeCalledWith(
-        `${location.origin}/search?q=${sanitizedSearchTerm}&filters=${filterParameters}`,
+        `${location.origin}/search?q=${sanitizedSearchTerm}&filters=${encodeURIComponent(filterParameters)}`,
       );
+    });
+
+    it('preserves encoded filter and sort values as individual query parameters in both destinations', () => {
+      const filters = 'class_name:Article&tag_names:ruby#rails';
+      const sortBy = 'published_at&secondary';
+      const sortDirection = 'desc#literal';
+      const origin = 'http://localhost';
+      const location = {
+        origin,
+        href: `${origin}/search?filters=${encodeURIComponent(filters)}&sort_by=${encodeURIComponent(sortBy)}&sort_direction=${encodeURIComponent(sortDirection)}`,
+      };
+      global.InstantClick.preload = jest.fn();
+
+      preloadSearchResults({ searchTerm: 'ruby', location });
+      displaySearchResults({ searchTerm: 'ruby', location });
+      const destination = InstantClick.display.mock.calls[0][0];
+      expect(InstantClick.preload).toHaveBeenCalledWith(destination);
+      const url = new URL(destination);
+      expect(Array.from(url.searchParams.keys())).toEqual([
+        'q',
+        'filters',
+        'sort_by',
+        'sort_direction',
+      ]);
+      expect(url.searchParams.get('filters')).toBe(filters);
+      expect(url.searchParams.get('sort_by')).toBe(sortBy);
+      expect(url.searchParams.get('sort_direction')).toBe(sortDirection);
+      expect(url.hash).toBe('');
     });
 
     it('should not call InstantClick.display with filters, if filter querystring key is present, but has no value', () => {

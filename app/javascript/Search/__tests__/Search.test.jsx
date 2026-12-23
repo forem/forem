@@ -67,7 +67,7 @@ describe('<Search />', () => {
     expect(searchInput.value).toEqual('hello');
   });
 
-  it('should set the search term', async () => {
+  it('keeps the typed value in the input until navigation', async () => {
     const props = {
       searchTerm: '',
       setSearchTerm: jest.fn(),
@@ -79,11 +79,11 @@ describe('<Search />', () => {
 
     expect(searchInput.value).toEqual('');
 
-    userEvent.type(searchInput, 'hello');
+    await userEvent.type(searchInput, 'hello');
 
-    waitFor(() => {
+    await waitFor(() => {
       expect(searchInput.value).toEqual('hello');
-      expect(props.setSearchTerm).toHaveBeenCalledWith('hello');
+      expect(props.setSearchTerm).not.toHaveBeenCalledWith('hello');
     });
   });
 
@@ -97,7 +97,9 @@ describe('<Search />', () => {
       target: { value: 'ruby' },
     });
 
-    expect(fireEvent.submit(getByRole('search'))).toBe(true);
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('ruby');
     expect(global.InstantClick.preload).not.toHaveBeenCalled();
     expect(global.InstantClick.display).not.toHaveBeenCalled();
     expect(setSearchTerm).not.toHaveBeenCalledWith('ruby');
@@ -113,17 +115,28 @@ describe('<Search />', () => {
       target: { value: 'ruby' },
     });
 
-    expect(fireEvent.submit(getByRole('search'))).toBe(true);
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('ruby');
     expect(setSearchTerm).not.toHaveBeenCalledWith('ruby');
   });
 
-  it('preloads and displays the same filtered, sorted destination on submission', () => {
-    const originalLocation = window.location.href;
+  it('uses browser navigation for a changed-term submission with filters and sorting', () => {
+    const originalLocation = window.location;
+    const originalHref = originalLocation.href;
     window.history.replaceState(
       {},
       '',
-      '/search?q=fish&filters=class_name:Article&sort_by=published_at&sort_direction=desc',
+      '/search?q=fish&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc',
     );
+    const assign = jest.fn();
+    delete window.location;
+    window.location = {
+      href: originalLocation.href,
+      origin: originalLocation.origin,
+      search: originalLocation.search,
+      assign,
+    };
     try {
       const setSearchTerm = jest.fn();
       const { getByRole } = render(
@@ -134,12 +147,15 @@ describe('<Search />', () => {
       });
 
       expect(fireEvent.submit(getByRole('search'))).toBe(false);
-      const expected = `${window.location.origin}/search?q=%20ruby%20&filters=class_name:Article&sort_by=published_at&sort_direction=desc`;
-      expect(global.InstantClick.preload).toHaveBeenCalledWith(expected);
-      expect(global.InstantClick.display).toHaveBeenCalledWith(expected);
-      expect(setSearchTerm).toHaveBeenCalledWith(' ruby ');
+      const expected = `${window.location.origin}/search?q=%20ruby%20&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc`;
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(expected);
+      expect(global.InstantClick.preload).not.toHaveBeenCalled();
+      expect(global.InstantClick.display).not.toHaveBeenCalled();
+      expect(setSearchTerm).not.toHaveBeenCalledWith(' ruby ');
     } finally {
-      window.history.replaceState({}, '', originalLocation);
+      window.location = originalLocation;
+      window.history.replaceState({}, '', originalHref);
     }
   });
 
@@ -149,7 +165,9 @@ describe('<Search />', () => {
       <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
     );
 
-    expect(fireEvent.submit(getByRole('search'))).toBe(true);
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('fish');
     expect(global.InstantClick.preload).not.toHaveBeenCalled();
     expect(global.InstantClick.display).not.toHaveBeenCalled();
   });

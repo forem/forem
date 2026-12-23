@@ -1,10 +1,9 @@
 import { h, Component, Fragment, createRef } from 'preact';
 import PropTypes from 'prop-types';
 import {
-  displaySearchResults,
+  getSearchResultsUrl,
   getSearchTermFromUrl,
   hasInstantClick,
-  preloadSearchResults,
   subscribeToSearchNavigation,
 } from '../utilities/search';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
@@ -82,12 +81,10 @@ export class Search extends Component {
     this.enableSearchPageChecker = false;
 
     if (hasInstantClick() && searchTerm !== currentSearchTerm) {
+      // InstantClick has no failure recovery for an uncached search request.
+      const destination = getSearchResultsUrl({ searchTerm });
       event.preventDefault();
-      const { setSearchTerm } = this.props;
-      setSearchTerm(searchTerm);
-
-      preloadSearchResults({ searchTerm });
-      displaySearchResults({ searchTerm });
+      window.location.assign(destination);
     }
   };
 

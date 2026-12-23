@@ -23,7 +23,7 @@ function getParameters(name, url) {
   const params = getParameterByName(name, url);
 
   if (params) {
-    return `&${name}=${params}`;
+    return `&${name}=${fixedEncodeURIComponent(params)}`;
   }
 
   return '';
@@ -97,7 +97,10 @@ function createSearchUrl(dataHash) {
   return searchParams.toString();
 }
 
-function getSearchResultsUrl({ searchTerm, location = window.location }) {
+export function getSearchResultsUrl({
+  searchTerm,
+  location = window.location,
+}) {
   const baseUrl = location.origin;
   const sanitizedQuery = fixedEncodeURIComponent(searchTerm);
   const filterParameters = getFilterParameters(location.href);
