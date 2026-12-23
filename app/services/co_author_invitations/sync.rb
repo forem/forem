@@ -74,9 +74,7 @@ module CoAuthorInvitations
       credited_ids &= locked_article.co_author_ids
 
       invitations.each(&:destroy!)
-      return if credited_ids.empty?
-
-      locked_article.update!(co_author_ids: locked_article.co_author_ids - credited_ids)
+      locked_article.update!(co_author_ids: locked_article.co_author_ids - credited_ids) if credited_ids.any?
       article.co_author_ids = locked_article.co_author_ids
     end
 

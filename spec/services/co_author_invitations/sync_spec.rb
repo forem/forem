@@ -154,6 +154,28 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
       expect(invitation.reload).to be_declined
     end
 
+    it "refreshes the saved article's credits when a kept invitee declines", :aggregate_failures do
+      invitation.update!(status: :accepted, responded_at: Time.current)
+      article.update!(co_author_ids: [follower.id])
+      article.body_markdown = "Updated article body"
+
+      result = described_class.new(article, [follower.id])
+      expect(result.prepare).to be(true)
+      article.save!
+      saved_changes = article.saved_changes.dup
+      expect(saved_changes).to include("body_markdown")
+
+      expect(CoAuthorInvitations::Decline.call(CoAuthorInvitation.find(invitation.id))).to be(true)
+      expect(article.co_author_ids).to eq([follower.id])
+      expect(Article.find(article.id).co_author_ids).to eq([])
+
+      result.apply
+
+      expect(article.co_author_ids).to eq([])
+      expect(article.saved_changes).to eq(saved_changes)
+      expect(invitation.reload).to be_declined
+    end
+
     it "preserves the credit of a kept invitee who accepted while another co-author was being withdrawn",
        :aggregate_failures do
       kept_invitation = create(:co_author_invitation, article: article, user: other_follower)
