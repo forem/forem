@@ -228,11 +228,20 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
         selectionStart,
       );
 
+      dispatch({
+        type: 'setEmptyStateMessage',
+        payload: searchInstructionsMessage,
+      });
+
       if (searchTerm.length >= MINIMUM_SEARCH_CHARS) {
         fetchSuggestions(searchTerm)
           .then((results) => {
             if (version !== requestVersion.current) return;
             const suggestions = Array.isArray(results) ? results : [];
+            dispatch({
+              type: 'setEmptyStateMessage',
+              payload: EMPTY_STATE_MESSAGE,
+            });
             dispatch({
               type: 'setSuggestions',
               payload: maxSuggestions
@@ -242,19 +251,13 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
           })
           .catch(() => {
             if (version === requestVersion.current) {
+              dispatch({
+                type: 'setEmptyStateMessage',
+                payload: EMPTY_STATE_MESSAGE,
+              });
               dispatch({ type: 'setSuggestions', payload: [] });
             }
           });
-
-        dispatch({
-          type: 'setEmptyStateMessage',
-          payload: EMPTY_STATE_MESSAGE,
-        });
-      } else {
-        dispatch({
-          type: 'setEmptyStateMessage',
-          payload: searchInstructionsMessage,
-        });
       }
 
       // Ensure dropdown is properly positioned

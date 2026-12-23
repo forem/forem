@@ -117,4 +117,22 @@ describe('mention autocomplete request state', () => {
     input(textarea, '@');
     expect(queryByRole('option')).not.toBeInTheDocument();
   });
+  it('shows neutral search instructions while a replacement query is pending', async () => {
+    const pending = deferred();
+    const fetchSuggestions = jest
+      .fn()
+      .mockResolvedValueOnce([option('alice')])
+      .mockReturnValueOnce(pending.promise);
+    const { getByLabelText, findByRole, queryByRole, queryByText, findByText } =
+      renderEditor(fetchSuggestions);
+    const textarea = getByLabelText('Message');
+    input(textarea, '@a');
+    await findByRole('option');
+
+    input(textarea, '@ab');
+    expect(queryByRole('option')).not.toBeInTheDocument();
+    expect(queryByText('No results found')).not.toBeInTheDocument();
+    await act(async () => pending.resolve([]));
+    await findByText('No results found');
+  });
 });
