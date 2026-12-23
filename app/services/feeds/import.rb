@@ -276,6 +276,7 @@ module Feeds
         feed_source_url: feed_source_url,
         user_id: author.id,
         published_from_feed: true,
+        created_via: :feed,
         show_comments: true,
         body_markdown: Feeds::AssembleArticleMarkdown.call(item, author, feed, feed_source_url,
                                                            feed_source: feed_source),

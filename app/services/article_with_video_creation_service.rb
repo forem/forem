@@ -12,6 +12,7 @@ class ArticleWithVideoCreationService
       article.processed_html = ""
       article.user_id = @current_user.id
       article.show_comments = true
+      article.created_via = :web
 
       if @article_params[:video].present?
         article.video = @article_params[:video]

@@ -1043,6 +1043,29 @@ RSpec.describe "Api::V1::Articles" do
         expect(Article.find(response.parsed_body["id"]).user).to eq(user)
       end
 
+      it "records that the article was created with an API key, whatever the client sends" do
+        post_article(title: Faker::Book.title, created_via: "web")
+        expect(response).to have_http_status(:created)
+        expect(Article.find(response.parsed_body["id"])).to be_created_via_api
+      end
+
+      it "records that the article was created with a delegated token" do
+        identity = Identity.create!(user: user, provider: Authentication::Providers.available.first.to_s, uid: "sub-1")
+        verifier = instance_double(DelegatedAccess::Verifier)
+        allow(verifier).to receive(:verify).with("token")
+          .and_return(DelegatedAccess::Verifier::Claims.new(subject: identity.uid, owner_id: user.id))
+        config = ActiveSupport::OrderedOptions.new.merge!(
+          enabled: true, identity_provider: identity.provider, verifier: verifier,
+        )
+        allow(Rails.application.config.x).to receive(:delegated_access).and_return(config)
+
+        post api_articles_path, params: { article: default_params.merge(title: "Hi") }.to_json,
+                                headers: post_headers.except("api-key").merge("Authorization" => "Bearer token")
+
+        expect(response).to have_http_status(:created)
+        expect(Article.find(response.parsed_body["id"])).to be_created_via_delegated_access
+      end
+
       it "creates an unpublished article by default" do
         post_article(title: Faker::Book.title)
         expect(response).to have_http_status(:created)

@@ -150,7 +150,8 @@ module Api
     def create
       authorize(Article)
 
-      @article = Articles::Creator.call(@user, article_params).decorate
+      created_via = @delegated_access ? :delegated_access : :api
+      @article = Articles::Creator.call(@user, article_params.merge(created_via: created_via)).decorate
 
       if @article.persisted?
         assign_ai_disclosure_warning

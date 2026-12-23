@@ -109,6 +109,7 @@ module Feeds
           user: user,
           feed_source_url: normalized_url,
           published_from_feed: true,
+          created_via: :feed,
           show_comments: true,
           body_markdown: markdown,
         )

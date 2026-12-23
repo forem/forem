@@ -171,6 +171,15 @@ class Article < ApplicationRecord
     fullscreen_embed: 2
   }
 
+  # How the article was first created; later edits don't change it. Nil when unknown: articles that
+  # predate the column, or created by the system (e.g. scheduled automations).
+  enum :created_via, {
+    web: 0,
+    api: 1, # personal API key
+    delegated_access: 2, # app acting for the user with a delegated bearer token
+    feed: 3
+  }, prefix: true
+
   # Feed cards only render processed_html for status (quickie) posts; avoid detoasting
   # full_post/fullscreen_embed HTML payloads on every feed query while preserving the attribute.
   STATUS_PROCESSED_HTML_SELECT = Arel.sql(
