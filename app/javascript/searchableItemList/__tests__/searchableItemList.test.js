@@ -219,4 +219,30 @@ describe('reading list search requests', () => {
     expect(list.state.page).toBe(1);
     expect(list.state.items).toEqual([item(1), item(2)]);
   });
+  it.each(['initial', 'filtered'])(
+    'commits the results and loading state together for a successful %s request',
+    async (kind) => {
+      const list = readingList();
+      const setState = jest.spyOn(list, 'setState');
+      fetchSearch.mockResolvedValueOnce({
+        result: [item(1, ['ruby'])],
+        total: 1,
+      });
+
+      if (kind === 'initial') {
+        await list.performInitialSearch({});
+      } else {
+        await list.search('ruby', { page: 0 });
+      }
+
+      expect(setState).toHaveBeenCalledTimes(2);
+      expect(setState).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          items: [item(1, ['ruby'])],
+          itemsLoaded: true,
+          loading: false,
+        }),
+      );
+    },
+  );
 });

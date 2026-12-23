@@ -83,8 +83,10 @@ export async function performInitialSearch({ searchOptions = {} }) {
         component.setState({ availableTags });
         return;
       }
+      activeSearches.delete(component);
       component.setState({
         page: 0,
+        loading: false,
         items: reactions,
         itemsLoaded: true,
         itemsTotal: response.total,
@@ -135,8 +137,10 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
       const reactions = response.result;
       const items = appendItems ? [...existingItems, ...reactions] : reactions;
 
+      activeSearches.delete(component);
       component.setState({
         page: newPage,
+        loading: false,
         items,
         itemsLoaded: true,
         itemsTotal: response.total,
