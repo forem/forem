@@ -28,7 +28,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
     t.integer "counts_for", default: 1, null: false
     t.datetime "created_at", null: false
     t.string "page_type", null: false
-    t.string "path", null: false
+    t.string "path"
     t.string "user_agent"
     t.index ["article_id", "created_at"], name: "index_agent_page_reads_on_article_id_and_created_at"
     t.index ["created_at"], name: "index_agent_page_reads_on_created_at"

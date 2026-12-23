@@ -2,7 +2,7 @@ class CreateAgentPageReads < ActiveRecord::Migration[8.0]
   def change
     create_table :agent_page_reads do |t|
       t.references :article, null: true, foreign_key: { on_delete: :cascade }, index: false
-      t.string :path, null: false
+      t.string :path
       t.string :page_type, null: false
       t.string :content_format, null: false
       t.string :agent
