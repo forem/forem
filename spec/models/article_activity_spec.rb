@@ -1,11 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticleActivity do
-  let(:article) { create(:article) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
   let(:activity) { described_class.create!(article: article) }
 
-  let(:day) { 2.days.ago.utc.to_date }
-  let(:iso) { day.iso8601 }
+  let_it_be(:day) { 2.days.ago.utc.to_date }
+  let_it_be(:iso) { day.iso8601 }
 
   describe ".daily_counters_between" do
     it "loads only the requested days and leaves out reactor ids and referrers", :aggregate_failures do
@@ -48,11 +55,11 @@ RSpec.describe ArticleActivity do
     it "atomically increments per-day counters and the rolling total" do
       activity.apply_page_view_delta!(
         "iso" => iso, "total" => 5, "sum_read_seconds" => 60, "logged_in_count" => 2,
-        "domain" => "google.com",
+        "domain" => "google.com"
       )
       activity.apply_page_view_delta!(
         "iso" => iso, "total" => 3, "sum_read_seconds" => 30, "logged_in_count" => 1,
-        "domain" => "google.com",
+        "domain" => "google.com"
       )
 
       raw = activity.daily_page_views[iso]
@@ -68,7 +75,7 @@ RSpec.describe ArticleActivity do
     it "derives a response-shape day with weighted average read time" do
       activity.apply_page_view_delta!(
         "iso" => iso, "total" => 4, "sum_read_seconds" => 120, "logged_in_count" => 2,
-        "domain" => nil,
+        "domain" => nil
       )
       day_response = activity.page_views_by_day[iso]
       expect(day_response["total"]).to eq(4)
@@ -123,7 +130,7 @@ RSpec.describe ArticleActivity do
   describe "#recompute_all!" do
     it "rebuilds every column from raw rows" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
-      user = create(:user)
+      user = author
       pv = create(:page_view, article: article, user: user, created_at: ts,
                               counts_for_number_of_views: 4, time_tracked_in_seconds: 30)
       pv.update_column(:domain, "google.com")
@@ -145,7 +152,7 @@ RSpec.describe ArticleActivity do
 
     it "rolls multiple referrer domains into one day from a single page_views scan" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
-      user = create(:user)
+      user = author
       create(:page_view, article: article, user: user, created_at: ts,
                          counts_for_number_of_views: 3, time_tracked_in_seconds: 20)
         .update_column(:domain, "a.com")
@@ -171,7 +178,7 @@ RSpec.describe ArticleActivity do
     end
 
     it "does not load the article row when saving" do
-      create(:page_view, article: article, created_at: Time.utc(day.year, day.month, day.day, 12, 0, 0))
+      create(:page_view, article: article, user: author, created_at: Time.utc(day.year, day.month, day.day, 12, 0, 0))
       fresh_activity = described_class.find(activity.id)
 
       article_queries = []
@@ -186,21 +193,22 @@ RSpec.describe ArticleActivity do
     end
 
     context "with the ForemNative single-UPDATE fast path" do
-      let(:ts) { Time.utc(day.year, day.month, day.day, 12, 0, 0) }
+      let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:ts) { Time.utc(day.year, day.month, day.day, 12, 0, 0) }
       let(:columns) do
         %w[daily_page_views daily_reactions daily_comments daily_referrers
            total_page_views total_reactions total_comments]
       end
 
-      before do
-        user = create(:user)
+      before_all do
+        user = author
         create(:page_view, article: article, user: user, created_at: ts,
                            counts_for_number_of_views: 3, time_tracked_in_seconds: 20)
           .update_column(:domain, "o'neil.example")
         create(:page_view, article: article, user: nil, created_at: ts, counts_for_number_of_views: 2)
           .update_column(:domain, nil)
         create(:reaction, reactable: article, user: user, category: "like", created_at: ts)
-        create(:reaction, reactable: article, user: create(:user), category: "fire", created_at: ts)
+        create(:reaction, reactable: article, user: second_user, category: "fire", created_at: ts)
         create(:comment, commentable: article, user: user, score: 5, created_at: ts)
       end
 
@@ -280,8 +288,8 @@ RSpec.describe ArticleActivity do
 
   describe ".bulk_backfill!" do
     it "rebuilds multiple article rows from batch aggregates" do
-      other_article = create(:article)
-      user = create(:user)
+      other_article = create(:article, user: author, with_tags: false, with_main_image: false)
+      user = author
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
       page_view = create(
         :page_view,
@@ -292,7 +300,7 @@ RSpec.describe ArticleActivity do
         time_tracked_in_seconds: 30,
       )
       page_view.update_column(:domain, "example.com")
-      create(:page_view, article: other_article, created_at: ts,
+      create(:page_view, article: other_article, user: user, created_at: ts,
                          counts_for_number_of_views: 2, domain: "forem.com")
       create(:reaction, reactable: article, user: user, category: "fire", created_at: ts)
       create(:comment, commentable: other_article, user: user, score: 5, created_at: ts)
