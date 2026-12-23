@@ -4,20 +4,14 @@ class CollectionsController < ApplicationController
     "oldest" => "COALESCE(crossposted_at, published_at) ASC, articles.id ASC",
     "newest" => "COALESCE(crossposted_at, published_at) DESC, articles.id DESC"
   }.freeze
+  INDEX_SORTS = %w[newest updated parts].freeze
 
   def index
     @user = User.find_by!(username: params[:username])
-    @collections = @user.collections.non_empty.order(created_at: :desc).to_a
-    # Precompute published article counts in one grouped query instead of running
-    # a COUNT(*) per collection inside collection_link.
-    @collection_article_counts = if @collections.any?
-                                   Article.published.from_subforem
-                                     .where(collection_id: @collections.map(&:id))
-                                     .group(:collection_id)
-                                     .count
-                                 else
-                                   {}
-                                 end
+    @sort = params[:sort].presence_in(INDEX_SORTS) || "newest"
+    collections = @user.collections.non_empty.order(created_at: :desc).to_a
+    @series_stats = series_stats(collections)
+    @collections = sort_series(collections)
   end
 
   def show
@@ -41,6 +35,29 @@ class CollectionsController < ApplicationController
   end
 
   private
+
+  # One grouped query for every series' published part count and latest part date,
+  # instead of a COUNT(*) per collection inside collection_link.
+  def series_stats(collections)
+    return {} if collections.empty?
+
+    Article.published.from_subforem
+      .where(collection_id: collections.map(&:id))
+      .group(:collection_id)
+      .pluck(:collection_id, Arel.sql("COUNT(*)"), Arel.sql("MAX(COALESCE(crossposted_at, published_at))"))
+      .to_h { |collection_id, count, latest_at| [collection_id, [count, latest_at&.in_time_zone]] }
+  end
+
+  # Newest-created series break ties. Series without published parts have no stats row
+  # and sort last, even behind pre-1970 dates, whose to_f is negative.
+  def sort_series(collections)
+    return collections if @sort == "newest"
+
+    collections.each_with_index.sort_by do |collection, index|
+      count, latest_at = @series_stats[collection.id]
+      [count ? 0 : 1, -(@sort == "parts" ? count.to_i : latest_at.to_f), index]
+    end.map(&:first)
+  end
 
   def load_series_overview(base_scope, loaded_articles)
     if loaded_articles.size < ARTICLES_PER_PAGE && @articles.first_page?

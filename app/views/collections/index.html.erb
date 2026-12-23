@@ -1,5 +1,6 @@
 <% title_string = t("views.series.heading", user: @user.name) %>
 <% description_string = t("views.series.meta.description", title: title_string, site: community_name) %>
+<% locale = request.path_parameters[:locale] %>
 
 <%= content_for :page_meta do %>
   <%= render "collections/meta", title_string: title_string, description_string: description_string, path: "#{@user.username}/series/" %>
@@ -8,20 +9,43 @@
 <main id="main-content" class="crayons-layout">
   <header class="px-2 m:px-0">
     <h1><%= title_string %></h1>
+    <% if @collections.size > 1 %>
+      <nav class="crayons-tabs crayons-tabs--wrapped mt-3" aria-label="<%= t("views.series.sort.aria_label") %>" data-testid="series-index-sort">
+        <ul class="crayons-tabs__list">
+          <% CollectionsController::INDEX_SORTS.each do |sort| %>
+            <% label = t("views.series.sort.#{sort}") %>
+            <li>
+              <%= link_to label, user_series_path(@user.username, locale: locale, sort: (sort unless sort == "newest")),
+                          class: class_names("crayons-tabs__item", "crayons-tabs__item--current" => @sort == sort),
+                          data: { text: label }, aria: { current: ("page" if @sort == sort) } %>
+            </li>
+          <% end %>
+        </ul>
+      </nav>
+    <% end %>
   </header>
 
   <div class="grid gap-2 m:gap-4 l:gap-6 m:grid-cols-2 l:grid-cols-3 px-2 m:px-0">
     <% if @collections.present? %>
       <% @collections.each do |collection| %>
-        <div class="crayons-card branded-4 p-4 m:p-6 m:pt-4 flex flex-col relative">
+        <% parts_count, latest_at = @series_stats[collection.id] %>
+        <div class="crayons-card branded-4 p-4 m:p-6 m:pt-4 flex flex-col relative" data-testid="series-index-card">
           <h3 class="mb-2">
-            <%= collection_link(collection, size: @collection_article_counts.fetch(collection.id, 0),
-                                            class: "crayons-link") %>
+            <%= collection_link(collection, size: parts_count.to_i, class: "crayons-link") %>
           </h3>
+          <% if latest_at %>
+            <p class="fs-s color-base-70">
+              <% date = l(latest_at, format: latest_at.year == Time.current.year ? :short : :short_with_yy) %>
+              <%= t("views.series.latest_part_html", date: tag.time(date, datetime: latest_at.utc.iso8601)) %>
+            </p>
+          <% end %>
         </div>
       <% end %>
     <% else %>
-      <p><%= t("views.series.empty") %></p>
+      <p>
+        <%= t("views.series.empty") %>
+        <%= link_to t("views.series.empty_cta", user: @user.name), user_profile_path(@user.username, locale: locale), class: "crayons-link" %>
+      </p>
     <% end %>
   </div>
 </main>

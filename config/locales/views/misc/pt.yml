@@ -100,7 +100,14 @@ pt:
       meta:
         description: View %{title} on %{site}
       heading: "%{user}'s Series"
-      empty: This user doesn't have any series
+      empty: Este usuário não tem nenhuma série.
+      empty_cta: Ver as publicações de %{user}
+      latest_part_html: Última parte em %{date}
+      sort:
+        aria_label: Ordenar séries
+        newest: Mais recentes
+        updated: Atualizadas recentemente
+        parts: Mais partes
       list:
         heading: "%{series} Series' Articles"
         back: Back to %{user}'s Series

@@ -32,6 +32,93 @@ RSpec.describe "Collections" do
       expect(response.body).to include("#{second_collection.slug} (3 Part Series)")
       expect(response.body).to include("#{draft_only_collection.slug} (0 Part Series)")
     end
+
+    def series_index_doc(path = "/#{user.username}/series", **params)
+      get path, params: params.compact
+      Nokogiri::HTML(response.body)
+    end
+
+    def create_dated_series(slug, created_days_ago, part_days_ago, published: true)
+      series = create(:collection, user: user, slug: slug)
+      series.update_column(:created_at, created_days_ago.days.ago)
+      parts = part_days_ago.map do |days_ago|
+        article = create(:article, user: user, with_collection: series, published: published)
+        article.update_columns(published_at: days_ago.days.ago, crossposted_at: nil) if published
+        article.reload
+      end
+      [series, parts]
+    end
+
+    it "sorts series by newest, latest part, or part count and shows each latest part", :aggregate_failures do
+      dormant, dormant_parts = create_dated_series("dormant-series", 3, [30, 20, 10])
+      active, active_parts = create_dated_series("active-series", 2, [1])
+      drafts, = create_dated_series("draft-series", 1, [1], published: false)
+
+      [[nil, "Newest", [drafts, active, dormant]],
+       ["updated", "Recently updated", [active, dormant, drafts]],
+       ["parts", "Most parts", [dormant, active, drafts]],
+       ["invalid", "Newest", [drafts, active, dormant]]].each do |sort, label, ordered|
+        doc = series_index_doc(sort: sort)
+        expect(response).to have_http_status(:ok)
+        expect(doc.at_css("[data-testid='series-index-sort'] a[aria-current='page']").text.strip).to eq(label)
+        expect(doc.css("[data-testid='series-index-card'] h3 a").pluck("href")).to eq(ordered.map(&:path))
+      end
+
+      doc = series_index_doc
+      base = "/#{user.username}/series"
+      expect(doc.css("[data-testid='series-index-sort'] a").pluck("href"))
+        .to eq([base, "#{base}?sort=updated", "#{base}?sort=parts"])
+      cards = doc.css("[data-testid='series-index-card']").index_by { |card| card.at_css("h3 a")["href"] }
+      [[active, active_parts.last], [dormant, dormant_parts.last]].each do |series, latest|
+        time = cards[series.path].at_css("time")
+        expect(time["datetime"]).to eq(latest.published_at.utc.iso8601)
+        expect(cards[series.path].text.squish).to include("Latest part #{latest.readable_publish_date}")
+      end
+      expect(cards[drafts.path].at_css("time")).to be_nil
+      expect(cards[drafts.path].text).to include("draft-series (0 Part Series)")
+    end
+
+    it "breaks part-count ties by newest series and sorts undated series after pre-1970 ones", :aggregate_failures do
+      older, = create_dated_series("older-series", 4, [5, 4])
+      newer, = create_dated_series("newer-series", 3, [7, 6])
+      vintage, = create_dated_series("vintage-series", 2, [25_000])
+      drafts, = create_dated_series("draft-series", 1, [1], published: false)
+
+      { "parts" => [newer, older, vintage, drafts],
+        "updated" => [older, newer, vintage, drafts] }.each do |sort, ordered|
+        doc = series_index_doc(sort: sort)
+        expect(doc.css("[data-testid='series-index-card'] h3 a").pluck("href")).to eq(ordered.map(&:path))
+      end
+    end
+
+    it "keeps the locale prefix on sort tabs and localizes the series copy", :aggregate_failures do
+      sign_in user
+      create_dated_series("first-series", 2, [2])
+      create_dated_series("second-series", 1, [1, 3])
+
+      { "fr" => ["Mises à jour récemment", "Dernière partie le"],
+        "pt" => ["Atualizadas recentemente", "Última parte em"] }.each do |locale, (label, latest_copy)|
+        doc = series_index_doc("/locale/#{locale}/#{user.username}/series", sort: "updated")
+        expect(response).to have_http_status(:ok)
+        expect(doc.css("[data-testid='series-index-sort'] a").pluck("href"))
+          .to all(start_with("/locale/#{locale}/#{user.username}/series"))
+        expect(doc.at_css("[data-testid='series-index-sort'] a[aria-current='page']").text.strip).to eq(label)
+        expect(doc.at_css("[data-testid='series-index-card']").text).to include(latest_copy)
+      end
+    end
+
+    it "hides sorting for a lone series and links to the profile when there are none", :aggregate_failures do
+      doc = series_index_doc
+      expect(doc.at_css("[data-testid='series-index-sort']")).to be_nil
+      expect(doc.at_css("main a[href='/#{user.username}']").text).to eq("Browse #{user.name}'s posts")
+      expect(doc.at_css("main a[href='/#{user.username}']").parent.text.squish)
+        .to eq("This user doesn't have any series. Browse #{user.name}'s posts")
+
+      create_dated_series("solo-series", 1, [1])
+      doc = series_index_doc
+      expect(doc.at_css("[data-testid='series-index-sort']")).to be_nil
+      expect(doc.css("[data-testid='series-index-card']").size).to eq(1)
+    end
   end
 
   describe "GET user collection show" do
