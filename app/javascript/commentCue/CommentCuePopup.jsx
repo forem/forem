@@ -40,7 +40,13 @@ export function CommentCuePopup({ message, closeLabel, onDismiss }) {
       popup.removeEventListener('animationend', finish);
       popup.removeEventListener('animationcancel', finish);
     };
-    const finish = () => {
+    const finish = (event) => {
+      if (
+        event.target !== popup ||
+        event.animationName !== 'comment-cue-popup-out'
+      ) {
+        return;
+      }
       cleanup();
       onDismiss();
     };
