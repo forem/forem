@@ -1,5 +1,5 @@
 import { h, Fragment } from 'preact';
-import { useState, useMemo, useContext } from 'preact/hooks';
+import { useState, useMemo, useContext, useEffect } from 'preact/hooks';
 import PropTypes from 'prop-types';
 import { addSnackbarItem } from '../../Snackbar';
 import { generateMainImage, generateAiImage } from '../actions';
@@ -513,8 +513,11 @@ export const ArticleCoverImage = ({ onMainImageUrlChange, mainImage, coverImageH
       }
     : {};
 
-  // Native Bridge messages come through ForemMobile events
-  document.addEventListener('ForemMobile', handleNativeMessage);
+  useEffect(() => {
+    document.addEventListener('ForemMobile', handleNativeMessage);
+    return () =>
+      document.removeEventListener('ForemMobile', handleNativeMessage);
+  });
 
   return (
     <Fragment>
