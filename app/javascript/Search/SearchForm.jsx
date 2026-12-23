@@ -78,6 +78,24 @@ export const SearchForm = forwardRef(
       setShowSuggestions(false);
     }, [clearSuggestions]);
 
+    useEffect(() => {
+      if (typeof InstantClick === 'undefined' || !InstantClick.on) return;
+      InstantClick.on('change', closeSuggestions);
+      return () => InstantClick.off?.('change', closeSuggestions);
+    }, [closeSuggestions]);
+
+    const handleFocusOut = useCallback(
+      (event) => {
+        if (
+          !ref.current?.contains(event.relatedTarget) &&
+          !suggestionsRef.current?.contains(event.relatedTarget)
+        ) {
+          dropdownOpen.current = false;
+        }
+      },
+      [ref],
+    );
+
     // Debounce requests, and ignore responses after newer input or dismissal.
     const debouncedSearch = useMemo(
       () => debounceAction((value, version) => {
@@ -234,14 +252,14 @@ export const SearchForm = forwardRef(
     const handleClickOutside = useCallback(
       (event) => {
         if (
-          dropdownOpen.current &&
+          (dropdownOpen.current || showSuggestions) &&
           !suggestionsRef.current?.contains(event.target) &&
           !ref.current?.contains(event.target)
         ) {
           closeSuggestions();
         }
       },
-      [ref, closeSuggestions],
+      [ref, closeSuggestions, showSuggestions],
     );
 
     useEffect(() => {
@@ -267,6 +285,7 @@ export const SearchForm = forwardRef(
         acceptCharset="UTF-8"
         method="get"
         onSubmit={handleSubmit}
+        onFocusOut={handleFocusOut}
         role="search"
       >
         <input name="utf8" type="hidden" value="✓" />

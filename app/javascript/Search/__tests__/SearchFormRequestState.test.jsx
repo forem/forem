@@ -143,4 +143,91 @@ describe('header typeahead requests', () => {
       expect.objectContaining({ type: 'submit' }),
     );
   });
+  it('refreshes suggestions for the current article after InstantClick navigation', async () => {
+    const originalInstantClick = global.InstantClick;
+    global.InstantClick = { on: jest.fn(), off: jest.fn() };
+    const article = document.createElement('div');
+    article.id = 'article-show-container';
+    article.dataset.articleId = '1';
+    const nextArticle = article.cloneNode();
+    nextArticle.dataset.articleId = '2';
+    document.body.appendChild(article);
+
+    mockRecommend
+      .mockResolvedValueOnce({
+        results: [{ hits: result('first-article').hits }],
+      })
+      .mockResolvedValueOnce({
+        results: [{ hits: result('second-article').hits }],
+      });
+    try {
+      const { getByRole, findByText, queryByText, unmount } = render(
+        <SearchForm
+          ref={createRef()}
+          searchTerm=""
+          onSubmitSearch={jest.fn()}
+          algoliaId="test"
+          algoliaSearchKey="test"
+          branding="default"
+        />,
+      );
+      const textbox = getByRole('textbox', { name: /search term/i });
+      act(() => textbox.focus());
+      await findByText('first-article');
+      textbox.blur();
+      document.getElementById('search-typeahead').classList.add('hidden');
+      article.replaceWith(nextArticle);
+      const changeListener = global.InstantClick.on.mock.calls.find(
+        ([event]) => event === 'change',
+      )?.[1];
+      act(() => changeListener?.());
+
+      fireEvent.focusIn(textbox);
+      await findByText('second-article');
+      expect(document.getElementById('search-typeahead')).not.toHaveClass(
+        'hidden',
+      );
+      expect(queryByText('first-article')).not.toBeInTheDocument();
+      expect(
+        mockRecommend.mock.calls.map(([requests]) => requests[0].objectID),
+      ).toEqual(['1', '2']);
+      unmount();
+      expect(global.InstantClick.off).toHaveBeenCalledWith(
+        'change',
+        changeListener,
+      );
+    } finally {
+      article.remove();
+      nextArticle.remove();
+      global.InstantClick = originalInstantClick;
+    }
+  });
+
+  it('retries a failed search when keyboard focus leaves and returns', async () => {
+    mockSearch
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce(result('retry-result'));
+    const { getByRole, findByText } = render(
+      <div>
+        <SearchForm
+          ref={createRef()}
+          searchTerm=""
+          onSubmitSearch={jest.fn()}
+          algoliaId="test"
+          algoliaSearchKey="test"
+          branding="default"
+        />
+        <button>Outside</button>
+      </div>,
+    );
+    const textbox = getByRole('textbox', { name: /search term/i });
+    act(() => textbox.focus());
+    fireEvent.change(textbox, { target: { value: 'ruby' } });
+    await waitFor(() => expect(mockSearch).toHaveBeenCalledTimes(1));
+
+    act(() => getByRole('button', { name: 'Outside' }).focus());
+    act(() => textbox.focus());
+    await findByText('retry-result');
+    expect(mockSearch).toHaveBeenCalledTimes(2);
+  });
 });
