@@ -83,6 +83,9 @@ class EventsController < ApplicationController
       return
     end
 
+    @speakers = @event.event_speakers.ordered.with_previews
+    @speaker_roster = EventSpeaker.roster_for(@event) if @sub_event_schedule.any?
+
     load_event_articles
     render "gathering" if @event.meetup? || @event.conference?
   end

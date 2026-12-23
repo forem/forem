@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Feeds::VariantQuery, type: :service do
-  let(:author) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:signed_in_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -35,7 +39,6 @@ RSpec.describe Articles::Feeds::VariantQuery, type: :service do
 
       it "executes valid SQL for nil and signed-in users without querying reactions or comment collections",
          :aggregate_failures do
-        signed_in_user = create(:user)
         article = create(:article)
         create(:comment, commentable: article, user: author, score: 20)
         create(:reaction, reactable: article, user: signed_in_user, category: "like")
@@ -109,7 +112,7 @@ RSpec.describe Articles::Feeds::VariantQuery, type: :service do
       end
 
       describe "#call with a non-nil user" do
-        let(:user) { create(:user) }
+        let(:user) { signed_in_user }
 
         it "excludes negative scored articles while returning non-negative ones", :aggregate_failures do
           positive_article = create(:article, score: 1)

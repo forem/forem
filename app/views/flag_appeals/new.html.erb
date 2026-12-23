@@ -1,9 +1,10 @@
+<% copy_scope = !current_user.actively_suspended? && current_user.spam? ? "views.flag_appeals.spam_appeal" : "views.flag_appeals" %>
 <main id="main-content" class="crayons-layout crayons-layout--limited-l">
   <div class="crayons-card text-styles text-padding">
-    <h1 class="fs-3xl s:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight mb-4 mt-0"><%= t("views.flag_appeals.heading") %></h1>
+    <h1 class="fs-3xl s:fs-4xl l:fs-5xl fw-bold s:fw-heavy lh-tight mb-4 mt-0"><%= t("#{copy_scope}.heading") %></h1>
 
     <p class="mb-6">
-      <%= t("views.flag_appeals.intro") %>
+      <%= t("#{copy_scope}.intro") %>
     </p>
 
     <div class="crayons-card crayons-card--secondary p-4 m:p-6">
@@ -20,18 +21,18 @@
         <% end %>
 
         <div class="crayons-field mb-4">
-          <%= f.label :reason, t("views.flag_appeals.reason_label"), class: "crayons-field__label fw-bold mb-2 block" %>
+          <%= f.label :reason, t("#{copy_scope}.reason_label"), class: "crayons-field__label fw-bold mb-2 block" %>
           <%= f.text_area :reason,
                           rows: 6,
                           required: true,
                           maxlength: 3000,
-                          placeholder: t("views.flag_appeals.reason_placeholder"),
+                          placeholder: t("#{copy_scope}.reason_placeholder"),
                           class: "crayons-textfield" %>
-          <span class="fs-xs color-base-60 mt-1 block"><%= t("views.flag_appeals.reason_help") %></span>
+          <span class="fs-xs color-base-60 mt-1 block"><%= t("#{copy_scope}.reason_help") %></span>
         </div>
 
         <div class="flex items-center gap-3">
-          <%= f.submit t("views.flag_appeals.submit"), class: "crayons-btn crayons-btn--primary" %>
+          <%= f.submit t("#{copy_scope}.submit"), class: "crayons-btn crayons-btn--primary" %>
           <%= link_to t("views.flag_appeals.cancel"), root_path, class: "crayons-btn crayons-btn--outlined" %>
         </div>
       <% end %>

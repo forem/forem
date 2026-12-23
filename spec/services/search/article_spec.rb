@@ -1,8 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable Rails/PluckId
 # This spec uses `pluck` on an array of hashes, but Rubocop can't tell the difference.
 RSpec.describe Search::Article, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:user] = author unless options.key?(:user) || options.key?(:user_id)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:with_tags] = false unless options.key?(:tags) || options.key?(:tag_list) || options.key?(:with_tags)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :article
+
+    super
+  end
   describe "::search_documents" do
     it "returns an empty result if there are no articles" do
       expect(described_class.search_documents).to be_empty
@@ -41,8 +62,10 @@ RSpec.describe Search::Article, type: :service do
     end
 
     context "when filtering by user_id" do
+      let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
+
       it "returns articles belonging to a specific user", :aggregate_failures do
-        user = create(:user)
         articles = create_list(:article, 2, user: user)
         article = create(:article)
 
@@ -52,7 +75,6 @@ RSpec.describe Search::Article, type: :service do
       end
 
       it "returns negative-score posts for a non-spam user with and without a search term", :aggregate_failures do
-        user = create(:user)
         negative_article = create(:article, user: user, title: "Deep Debugging Notes", score: -295)
         positive_article = create(:article, user: user, title: "Deep Debugging Guide", score: 5)
 
@@ -64,7 +86,6 @@ RSpec.describe Search::Article, type: :service do
       end
 
       it "excludes spam-role author posts with and without a search term", :aggregate_failures do
-        spam_user = create(:user, :spam)
         create(:article, user: spam_user, title: "Spammy Promo Negative", score: -500)
         create(:article, user: spam_user, title: "Spammy Promo Positive", score: 10)
 
@@ -73,7 +94,6 @@ RSpec.describe Search::Article, type: :service do
       end
 
       it "keeps score >= 0 when tagged is true without filtering untagged keyword matches", :aggregate_failures do
-        user = create(:user)
         tagged_positive = create(:article, user: user, title: "Rubyist Guide", tags: "ruby", score: 0)
         tagged_negative = create(:article, user: user, title: "Rubyist Notes", tags: "ruby", score: -1)
         untagged_match = create(:article, user: user, title: "Rubyist Untagged", with_tags: false, score: 2)
@@ -91,7 +111,9 @@ RSpec.describe Search::Article, type: :service do
     end
 
     context "when searching for a term" do
-      let(:article) { create(:article) }
+      let_it_be(:article, refind: true) do
+        create(:article, user: author, with_tags: false, with_main_image: false)
+      end
 
       it "matches against the article's body_markdown", :aggregate_failures do
         article.update_columns(body_markdown: "Life of the party")
@@ -154,7 +176,7 @@ RSpec.describe Search::Article, type: :service do
     context "when sorting" do
       it "sorts by title, tags, body ranking by default with a search term", :aggregate_failures do
         article_body = create(:article)
-        article_body.update(body_markdown: "The Other Side of Silence Impedit consequatur")
+        article_body.update_columns(body_markdown: "The Other Side of Silence Impedit consequatur")
         article_tag = create(:article, tags: "consequatur")
         article_title = create(:article, title: "The Other Side of Silence Impedit consequatur")
 
@@ -186,7 +208,6 @@ RSpec.describe Search::Article, type: :service do
 
       it "uses expression-wrapped ORDER BY with a search term and sort_by to prevent B-tree index scan traps",
          :aggregate_failures do
-        create(:article, tags: "ruby")
         sql_queries = []
         callback = lambda do |*, payload|
           sql_queries << payload[:sql] if payload[:sql].include?("reading_list_document @@")
@@ -217,16 +238,14 @@ RSpec.describe Search::Article, type: :service do
     end
 
     context "when paginating" do
-      it "returns no items when out of pagination bounds" do
-        create(:article)
+      before_all { create_list(:article, 2, user: author, with_tags: false, with_main_image: false) }
 
+      it "returns no items when out of pagination bounds" do
         result = described_class.search_documents(page: 99)
         expect(result).to be_empty
       end
 
       it "returns paginated items", :aggregate_failures do
-        create_list(:article, 2)
-
         result = described_class.search_documents(page: 0, per_page: 1)
         expect(result.length).to eq(1)
 

@@ -2,6 +2,13 @@
 en:
   views:
     events:
+      speakers:
+        heading: "Speakers"
+        roster: "%{community} speakers at this event"
+        talks:
+          one: "%{count} talk"
+          other: "%{count} talks"
+        conference_talks: "Conference Talks"
       interest:
         join: I'm Interested
         joined: Interested

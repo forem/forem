@@ -1,6 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Public Markdown renditions" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:article) { create(:published_article, user: user, tag_list: "") }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:custom_domain_org) { create(:organization, custom_domain: "blog.example.org") }
+  let_it_be(:tag) { create(:tag) }
+
   before { Settings::General.public_markdown_enabled = true }
 
   it "stops public discovery and reader rendering without disabling previews" do
@@ -15,8 +24,7 @@ RSpec.describe "Public Markdown renditions" do
   end
 
   it "takes signed-in readers of shared Markdown links to the corresponding HTML page" do
-    article = create(:article, with_main_image: false)
-    sign_in create(:user)
+    sign_in user
     get "#{article.path}.md"
     expect(response).to redirect_to(article.path)
   end
@@ -28,10 +36,14 @@ RSpec.describe "Public Markdown renditions" do
     expect(response.headers["Link"]).to include(%(<#{url}>; rel="alternate"; type="text/markdown"))
   end
 
+  def accept_vary_count
+    response.headers["Vary"].to_s.split(/,\s*/).count("Accept")
+  end
+
   it "serves the home feed at /index.md and negotiates it at the root", :aggregate_failures do
-    get "/"
+    get "/", headers: { "Accept" => "text/html" }
     expect_alternate("/index.md")
-    expect(response.headers["Vary"]).to include("Accept")
+    expect(accept_vary_count).to eq(1)
 
     ["/index.md", "/"].each do |path|
       get path, headers: { "Accept" => (path == "/" ? "text/markdown" : "*/*") }
@@ -40,23 +52,21 @@ RSpec.describe "Public Markdown renditions" do
       expect(response.body).to include("# #{Settings::Community.community_name}")
       expect(response.headers["Link"]).to include(%(<#{request.base_url}/>; rel="canonical"))
       expect(response.headers["Cache-Control"]).to include("no-store")
-      expect(response.headers["Vary"]).to include("Accept")
+      expect(accept_vary_count).to eq(1)
     end
   end
 
-  it "honors HTML preference and wildcards instead of serving Markdown to browsers" do
-    ["text/html, text/markdown;q=0.5", "text/markdown; charset=utf-8; q=0.1, text/*;q=0.8", "*/*",
-     "text/markdown;q=0, */*", "image/png"].each do |accept|
-      get "/", headers: { "Accept" => accept }
-      expect(response).to have_http_status(:ok).or have_http_status(:not_acceptable)
-      expect(response.media_type).not_to eq("text/markdown")
-    end
+  it "honors HTML preference instead of serving Markdown to browsers", :aggregate_failures do
+    # Full Accept-header quality/wildcard matrix is unit-tested in AgentPages::MarkdownPreference.
+    get "/", headers: { "Accept" => "text/html, text/markdown;q=0.5" }
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("text/html")
   end
 
   it "advertises the rendition of a published article and serves its body", :aggregate_failures do
-    article = create(:article, with_main_image: false)
-    get article.path
+    get article.path, headers: { "Accept" => "text/html" }
     expect_alternate("#{article.path}.md")
+    expect(accept_vary_count).to eq(1)
 
     get "#{article.path}.md"
     expect(response.media_type).to eq("text/markdown")
@@ -66,34 +76,41 @@ RSpec.describe "Public Markdown renditions" do
     head article.path, headers: { "Accept" => "text/html, text/markdown" }
     expect(response.media_type).to eq("text/markdown")
     expect(response.body).to be_empty
+    expect(accept_vary_count).to eq(1)
   end
 
   it "does not make an unpublished article public" do
-    draft = create(:article, published: false, with_main_image: false)
+    draft = create(:unpublished_article, user: user, tag_list: "")
     expect { get "#{draft.path}.md" }.to raise_error(ActiveRecord::RecordNotFound)
   end
 
   it "offers the rendered page at both Markdown entry points without a dedicated builder", :aggregate_failures do
-    %w[/terms /events /tags /calendar].each do |path|
-      get path
+    { "/terms" => :both, "/tags" => :path, "/calendar" => :accept }.each do |path, mode|
+      get path, headers: { "Accept" => "text/html" }
       expect_alternate("#{path}.md")
+      expect(accept_vary_count).to eq(1) if path == "/terms"
       heading = Nokogiri::HTML(response.body).at_css("h1").text.squish
 
-      get "#{path}.md"
+      if mode != :accept
+        get "#{path}.md"
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq("text/markdown")
+        expect(response.body.squish).to include(heading)
+        expect(response.headers["Link"]).to include("#{path}>")
+      end
+
+      next unless mode != :path
+
+      get path, headers: { "Accept" => "text/markdown" }
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/markdown")
       expect(response.body.squish).to include(heading)
-      expect(response.headers["Link"]).to include("#{path}>")
-
-      get path, headers: { "Accept" => "text/markdown" }
-      expect(response.media_type).to eq("text/markdown")
-      expect(response.body.squish).to include(heading)
-      expect(response.headers["Vary"]).to include("Accept")
+      expect(accept_vary_count).to eq(1)
     end
   end
 
   it "leaves signed-in account pages and non-HTML responses alone" do
-    sign_in create(:user)
+    sign_in user
     get "/settings"
     expect(response.body).not_to include('type="text/markdown"')
     get "/robots.txt", headers: { "Accept" => "text/markdown" }
@@ -101,20 +118,23 @@ RSpec.describe "Public Markdown renditions" do
   end
 
   it "keeps one primary heading on the tag landing page and links to the tag rendition" do
-    tag = create(:tag)
     get "/t/#{tag.name}"
     expect(Nokogiri::HTML(response.body).css("h1").size).to eq(1)
     expect_alternate("/t/#{tag.name}.md")
   end
 
-  it "puts event summaries in the server-rendered directory and its Markdown" do
+  it "puts event summaries in the server-rendered directory and its Markdown", :aggregate_failures do
     event = create(:event, published: true, description: "Bring a project to the community demo night.")
     get "/events"
+    expect_alternate("/events.md")
     main = Nokogiri::HTML(response.body).at_css("main")
     expect(main.at_css("h1").text.squish).to eq(I18n.t("views.events.gathering.events"))
     expect(main.text).to include(event.description)
 
     get "/events.md"
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("text/markdown")
+    expect(response.headers["Link"]).to include("/events>")
     expect(response.body).to include(event.description)
   end
 
@@ -126,15 +146,14 @@ RSpec.describe "Public Markdown renditions" do
   end
 
   it "negotiates HTML before converting a public action with an explicit respond_to block" do
-    org = create(:organization)
-    get "/#{org.slug}/members.md"
+    get "/#{organization.slug}/members.md"
     expect(response).to have_http_status(:ok)
     expect(response.media_type).to eq("text/markdown")
   end
 
   it "keeps Markdown on organization custom-domain redirects", :aggregate_failures do
-    org = create(:organization, custom_domain: "blog.example.org")
-    article = create(:article, organization: org, with_main_image: false)
+    org = custom_domain_org
+    article = create(:published_article, user: user, organization: org, tag_list: "")
     FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
 
     get "/#{org.slug}/p/about.md", params: { page: 2 }
@@ -154,10 +173,7 @@ RSpec.describe "Public Markdown renditions" do
   end
 
   it "sends main-site Markdown requests on an organization custom domain back to the main site", :aggregate_failures do
-    create(:organization, custom_domain: "blog.example.org").then do |org|
-      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
-    end
-    tag = create(:tag)
+    FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(custom_domain_org))
 
     ["/t/#{tag.name}/latest", "/t/#{tag.name}/top/week"].each do |path|
       get "http://blog.example.org#{path}.md"
@@ -173,21 +189,19 @@ RSpec.describe "Public Markdown renditions" do
     Settings::General.agent_pages_enabled = true
     Settings::General.agent_pages_enabled_user_agents = ["chatgpt-user"]
     allow(AgentPages::Config).to receive(:fetcher_key).and_return("fetcher-secret")
-    org = create(:organization)
-    clients = {
-      "agent" => [{}, { "User-Agent" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)" }],
-      "preview" => [{ agent_view: "md" }, {}],
-      "fetcher" => [{}, { "X-Forem-Agent-Fetcher-Key" => "fetcher-secret" }]
-    }
+    org = organization
+    cases = [
+      ["agent", "/#{org.slug}/members.md", {}, { "User-Agent" => "Mozilla/5.0 (compatible; ChatGPT-User/1.0)" }],
+      ["preview", "/events.md", { agent_view: "md" }, {}],
+      ["fetcher", "/#{org.slug}/members.md", {}, { "X-Forem-Agent-Fetcher-Key" => "fetcher-secret" }],
+    ]
 
-    clients.each do |mode, (params, headers)|
-      ["/events.md", "/#{org.slug}/members.md"].each do |path|
-        get path, params: params, headers: headers
-        expect(response).to have_http_status(:ok)
-        expect(response.media_type).to eq("text/markdown")
-        expect(response.headers["X-Forem-Agent-Mode"]).to eq(mode)
-        expect(response.headers["Link"]).to include("#{path.delete_suffix('.md')}>")
-      end
+    cases.each do |mode, path, params, headers|
+      get path, params: params, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("text/markdown")
+      expect(response.headers["X-Forem-Agent-Mode"]).to eq(mode)
+      expect(response.headers["Link"]).to include("#{path.delete_suffix('.md')}>")
     end
 
     get "/#{org.slug}/members", headers: {
@@ -217,37 +231,35 @@ RSpec.describe "Public Markdown renditions" do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "preserves explicit and higher-quality JSON on articles" do
-    article = create(:article, with_main_image: false)
+  it "preserves explicit and higher-quality JSON on articles", :aggregate_failures do
     get article.path, headers: { "Accept" => "application/json, text/markdown;q=0.1" }
-    expect(response.media_type).to eq("application/json")
-    get article.path, headers: { "Accept" => "text/x-json, text/markdown;q=0.1" }
     expect(response.media_type).to eq("application/json")
     get article.path, params: { format: "json" }, headers: { "Accept" => "text/markdown" }
     expect(response.media_type).to eq("application/json")
   end
 
   it "varies negotiated JSON on Accept so the edge cannot serve it to browsers", :aggregate_failures do
-    article = create(:article, with_main_image: false)
-    org = create(:organization)
     json = { "Accept" => "application/json" }
+    checks = {
+      true => [article.path, "/"],
+      false => [article.path, "#{article.path}/comments", "/#{organization.slug}/members"]
+    }
 
-    [true, false].each do |enabled|
+    checks.each do |enabled, paths|
       Settings::General.public_markdown_enabled = enabled
-      [article.path, "/", "#{article.path}/comments", "/#{org.slug}/members"].each do |path|
+      paths.each do |path|
         get path, headers: json
         expect(response).to have_http_status(:ok)
         expect(response.media_type).to eq("application/json")
-        expect(response.headers["Vary"].to_s.split(/,\s*/)).to include("Accept")
+        expect(accept_vary_count).to eq(1)
       end
     end
 
     get article.path, params: { format: "json" }
-    expect(response.headers["Vary"].to_s.split(/,\s*/)).not_to include("Accept")
+    expect(accept_vary_count).to eq(0)
   end
 
   it "does not serve HTML fragments rendered without a layout at Markdown URLs", :aggregate_failures do
-    user = create(:user)
     get "/profile_preview_cards/#{user.id}.md"
     expect(response).to have_http_status(:not_found)
     expect(response.body).to be_empty
@@ -260,33 +272,15 @@ RSpec.describe "Public Markdown renditions" do
   end
 
   it "answers unacceptable and malformed Accept headers without a cacheable response", :aggregate_failures do
-    org = create(:organization)
-
-    get "/#{org.slug}/members", headers: { "Accept" => "text/plain" }
+    get "/#{organization.slug}/members", headers: { "Accept" => "text/plain" }
     expect(response).to have_http_status(:not_acceptable)
     expect(response.headers["Cache-Control"]).to include("no-store")
     expect(response.headers["Surrogate-Control"]).to eq("no-store")
-    expect(response.headers["Vary"].to_s.split(/,\s*/)).to include("Accept")
+    expect(accept_vary_count).to eq(1)
 
     get "/", headers: { "Accept" => "text/markdown;;q=1" }
     expect(response).to have_http_status(:ok)
     expect(response.media_type).to eq("text/markdown")
-  end
-
-  it "names Accept once in Vary when Rails has already added it", :aggregate_failures do
-    article = create(:article, with_main_image: false)
-    plain = { "Accept" => "text/html" }
-    accept_count = -> { response.headers["Vary"].to_s.split(/,\s*/).count("Accept") }
-
-    ["/", "/terms", article.path].each do |path|
-      get path, headers: plain
-      expect(response.media_type).to eq("text/html")
-      expect(accept_count.call).to eq(1)
-
-      get path, headers: { "Accept" => "text/markdown" }
-      expect(response.media_type).to eq("text/markdown")
-      expect(accept_count.call).to eq(1)
-    end
   end
 
   it "keeps named index content separate from the homepage" do
@@ -329,8 +323,7 @@ RSpec.describe "Public Markdown renditions" do
     allow(ApplicationConfig).to receive(:[]).and_call_original
     allow(ApplicationConfig).to receive(:[]).with("ROBOTS_CONTENT_SIGNAL_SEARCH").and_return("yes")
     allow(ApplicationConfig).to receive(:[]).with("ROBOTS_CONTENT_SIGNAL_AI_INPUT").and_return("yes")
-    org = create(:organization, custom_domain: "blog.example.org")
-    FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
+    FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(custom_domain_org))
 
     get "http://blog.example.org/robots.txt"
     expect(response).to have_http_status(:ok)

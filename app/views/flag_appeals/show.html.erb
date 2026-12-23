@@ -4,9 +4,16 @@
   </style>
 <% end %>
 
+<% spam_only = !current_user.actively_suspended? && current_user.spam? %>
 <div class="dialog">
   <div>
-    <h2><%= t("views.flag_appeals.submitted_heading") %></h2>
-    <h3><%= link_to t("views.flag_appeals.home_link", community: community_name), root_path %></h3>
+    <% if spam_only %>
+      <h2><%= t("views.flag_appeals.spam_appeal.submitted_heading") %></h2>
+      <p><%= t("views.flag_appeals.spam_appeal.submitted_description") %></p>
+      <h3><%= link_to t("views.flag_appeals.spam_appeal.home_link", community: community_name), root_path %></h3>
+    <% else %>
+      <h2><%= t("views.flag_appeals.submitted_heading") %></h2>
+      <h3><%= link_to t("views.flag_appeals.home_link", community: community_name), root_path %></h3>
+    <% end %>
   </div>
 </div>

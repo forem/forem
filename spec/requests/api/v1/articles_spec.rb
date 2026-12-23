@@ -1043,6 +1043,29 @@ RSpec.describe "Api::V1::Articles" do
         expect(Article.find(response.parsed_body["id"]).user).to eq(user)
       end
 
+      it "records that the article was created with an API key, whatever the client sends" do
+        post_article(title: Faker::Book.title, created_via: "web")
+        expect(response).to have_http_status(:created)
+        expect(Article.find(response.parsed_body["id"])).to be_created_via_api
+      end
+
+      it "records that the article was created with a delegated token" do
+        identity = Identity.create!(user: user, provider: Authentication::Providers.available.first.to_s, uid: "sub-1")
+        verifier = instance_double(DelegatedAccess::Verifier)
+        allow(verifier).to receive(:verify).with("token")
+          .and_return(DelegatedAccess::Verifier::Claims.new(subject: identity.uid, owner_id: user.id))
+        config = ActiveSupport::OrderedOptions.new.merge!(
+          enabled: true, identity_provider: identity.provider, verifier: verifier,
+        )
+        allow(Rails.application.config.x).to receive(:delegated_access).and_return(config)
+
+        post api_articles_path, params: { article: default_params.merge(title: "Hi") }.to_json,
+                                headers: post_headers.except("api-key").merge("Authorization" => "Bearer token")
+
+        expect(response).to have_http_status(:created)
+        expect(Article.find(response.parsed_body["id"])).to be_created_via_delegated_access
+      end
+
       it "creates an unpublished article by default" do
         post_article(title: Faker::Book.title)
         expect(response).to have_http_status(:created)
@@ -2771,6 +2794,92 @@ RSpec.describe "Api::V1::Articles" do
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error"]).to be_present
+    end
+  end
+
+  describe "AI disclosure warning on create" do
+    let(:api_secret) { create(:api_secret) }
+    let(:auth_headers) do
+      { "api-key" => api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json",
+        "content-type" => "application/json" }
+    end
+    let(:article_params) { { title: "A title", body_markdown: "Some body copy." } }
+
+    def create_article(**extra)
+      post api_articles_path, params: { article: article_params.merge(extra) }.to_json, headers: auth_headers
+    end
+
+    it "creates the article and warns when no level is sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      expect { create_article }.to change(Article, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["warnings"].first).to include("not_disclosed", URL.url("llms.txt"))
+    end
+
+    it "warns with a request that fixes the article" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      create_article
+      article = Article.last
+      warning = response.parsed_body["warnings"].first
+      expect(warning).to include("PUT #{URL.url("api/articles/#{article.id}")}", "no_ai, some_ai or fully_autonomous")
+
+      body = warning[/with (\{.*\}\}),/, 1].sub("LEVEL", "some_ai")
+      put "/api/articles/#{article.id}", params: body, headers: auth_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("warnings")
+      expect(article.reload).to be_some_ai
+    end
+
+    it "does not warn when not_disclosed is sent on purpose, on create or update" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      create_article(ai_disclosure_level: "not_disclosed")
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).not_to have_key("warnings")
+
+      put "/api/articles/#{response.parsed_body['id']}",
+          params: { article: { ai_disclosure_level: "not_disclosed" } }.to_json, headers: auth_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("warnings")
+    end
+
+    it "warns when front matter overrides the level that was sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      body_markdown = "---\ntitle: A title\nai_disclosure_level: not_disclosed\n---\n\nSome body copy."
+
+      create_article(body_markdown: body_markdown, ai_disclosure_level: "some_ai")
+
+      expect(response.parsed_body["ai_disclosure_level"]).to eq("not_disclosed")
+      expect(response.parsed_body["warnings"].first).to include("front matter in body_markdown")
+    end
+
+    it "warns when a blank level is sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      create_article(ai_disclosure_level: "")
+
+      expect(response.parsed_body["warnings"]).to be_present
+    end
+
+    it "does not warn when a level is sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      create_article(ai_disclosure_level: "some_ai")
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).not_to have_key("warnings")
+    end
+
+    it "does not warn when AI disclosure is turned off" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false)
+
+      create_article
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).not_to have_key("warnings")
     end
   end
 end

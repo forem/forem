@@ -1,7 +1,31 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Search::Comment, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:comment) { create(:comment) }
+
+  def create(name, *traits, **options)
+    if name == :comment
+      options[:user] = author unless options.key?(:user) || options.key?(:user_id)
+      options[:commentable] = article unless options.key?(:commentable) || options.key?(:commentable_id)
+    elsif name == :article
+      options[:user] = author unless options.key?(:user) || options.key?(:user_id)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:with_tags] = false unless options.key?(:tags) || options.key?(:tag_list) || options.key?(:with_tags)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :comment
+
+    super
+  end
 
   describe "::search_documents" do
     context "when filtering Commentables" do
@@ -24,6 +48,9 @@ RSpec.describe Search::Comment, type: :service do
     end
 
     context "when describing the result format" do
+      let_it_be(:comment) do
+        create(:comment, user: author, commentable: article, body_markdown: "Unique format check comment")
+      end
       let(:result) { described_class.search_documents(term: comment.body_markdown) }
 
       it "returns the correct attributes for the result" do
@@ -51,7 +78,7 @@ RSpec.describe Search::Comment, type: :service do
       it "orders the results by score (hotness_score) in descending order by default" do
         comment_text = "Ruby on Rails rocks!"
         comment = create(:comment, body_markdown: comment_text, score: 0)
-        hotter_comment = create(:comment, body_markdown: comment_text, score: 99)
+        hotter_comment = create(:comment, user: other_author, body_markdown: comment_text, score: 99)
 
         result = described_class.search_documents(term: "rails")
         scores = result.pluck(:hotness_score)
@@ -59,30 +86,23 @@ RSpec.describe Search::Comment, type: :service do
         expect(scores).to eq([hotter_comment.score, comment.score])
       end
 
-      it "orders the results by published_at (created_at) in descending order" do
+      it "orders the results by published_at (created_at) in descending and ascending order", :aggregate_failures do
         comment_text = "Ruby on Rails rocks!"
         comment = create(:comment, body_markdown: comment_text, score: 0)
-        older_comment = create(:comment, body_markdown: comment_text, score: 99, created_at: 1.day.ago)
+        older_comment = create(
+          :comment,
+          user: other_author,
+          body_markdown: comment_text,
+          score: 99,
+          created_at: 1.day.ago,
+        )
 
-        result = described_class.search_documents(sort_by: "published_at", sort_direction: "desc", term: "rails")
+        desc_result = described_class.search_documents(sort_by: "published_at", sort_direction: "desc", term: "rails")
+        asc_result = described_class.search_documents(sort_by: "published_at", sort_direction: "asc", term: "rails")
         # rubocop:disable Rails/PluckId
-        ids = result.pluck(:id)
+        expect(desc_result.pluck(:id)).to eq([comment.search_id, older_comment.search_id])
+        expect(asc_result.pluck(:id)).to eq([older_comment.search_id, comment.search_id])
         # rubocop:enable Rails/PluckId
-
-        expect(ids).to eq([comment.search_id, older_comment.search_id])
-      end
-
-      it "orders the results by published_at (created_at) in ascending order" do
-        comment_text = "Ruby on Rails rocks!"
-        comment = create(:comment, body_markdown: comment_text, score: 0)
-        older_comment = create(:comment, body_markdown: comment_text, score: 99, created_at: 1.day.ago)
-
-        result = described_class.search_documents(sort_by: "published_at", sort_direction: "asc", term: "rails")
-        # rubocop:disable Rails/PluckId
-        ids = result.pluck(:id)
-        # rubocop:enable Rails/PluckId
-
-        expect(ids).to eq([older_comment.search_id, comment.search_id])
       end
     end
 
@@ -99,7 +119,7 @@ RSpec.describe Search::Comment, type: :service do
     end
 
     context "when paginating" do
-      before { create_list(:comment, 2) }
+      before_all { create_list(:comment, 2, user: author, commentable: article) }
 
       it "returns no results when out of pagination bounds" do
         result = described_class.search_documents(page: 99)

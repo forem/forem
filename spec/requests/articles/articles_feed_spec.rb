@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesFeed" do
-  let!(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: shared_user, with_tags: false, with_main_image: false)
+  end
 
   it "returns an rss feed with published articles" do
     get "/feed"
@@ -44,9 +50,11 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with a user feed" do
-    let(:user) { article.user }
+    let_it_be(:tagged_article, refind: true) do
+      create(:article, user: shared_user, tags: "ruby, rails", with_main_image: false)
+    end
 
-    before { create(:article, user: user, tags: "ruby, rails") }
+    let(:user) { shared_user }
 
     [nil, "rss-avatar.png"].each do |profile_image|
       it "preserves the channel and cache tags with a narrow user lookup (image: #{profile_image.inspect})" do
@@ -73,13 +81,13 @@ RSpec.describe "ArticlesFeed" do
       end
     end
 
-    def article_and_tagging_queries
+    def article_and_tagging_queries(&block)
       queries = []
       callback = lambda do |*, payload|
         sql = payload[:sql]
         queries << sql if sql.match?(/FROM "(articles|taggings|tags)"/) && !payload[:cached]
       end
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
       queries
     end
 
@@ -100,7 +108,7 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with an organization feed" do
-    let(:organization) { create(:organization) }
+    let_it_be(:organization, refind: true) { create(:organization) }
 
     before { article.update!(organization: organization) }
 
@@ -134,9 +142,11 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with home and tag feeds" do
-    let(:tag) { create(:tag, name: "rssperf") }
-
-    before { create(:article, user: article.user, tags: tag.name, score: 10) }
+    let_it_be(:tag) { create(:tag, name: "rssperf") }
+    let_it_be(:tagged_article, refind: true) do
+      create(:article, user: shared_user, tags: tag.name, score: 10, with_main_image: false)
+    end
+    let_it_be(:organization, refind: true) { create(:organization) }
 
     it "renders dc:creator from cached_user_name without querying users on the home feed" do
       user_queries = []
@@ -167,7 +177,7 @@ RSpec.describe "ArticlesFeed" do
     end
 
     it "produces byte-for-byte identical XML between ForemNative and Builder across feed types", :aggregate_failures do
-      organization = create(:organization, name: "Forem & <Friends>")
+      organization.update!(name: "Forem & <Friends>")
       article.user.update!(name: "Alice & <Co.>")
       article.update!(
         title: "Rust & Ruby <3 \"Quotes\" \u0093CP1252\u0094 🚀",
@@ -242,7 +252,6 @@ RSpec.describe "ArticlesFeed" do
     end
 
     it "uses ForemNative XML serialization when Rack supplies ASCII-8BIT request URLs", :aggregate_failures do
-      organization = create(:organization)
       article.update!(organization: organization, score: 10)
       puma_env = {
         "rack.url_scheme" => "http".b,

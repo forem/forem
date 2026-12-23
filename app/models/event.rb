@@ -61,6 +61,7 @@ class Event < ApplicationRecord
   after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
   after_commit -> { self.class.bust_published_time_spans_cache }, on: %i[create update destroy]
   after_commit :purge_event_edge_cache, on: %i[update destroy]
+  after_commit :purge_speaker_profile_caches_on_change, on: %i[create update destroy]
 
   scope :published, -> { where(published: true) }
   scope :elevated, -> { where(elevated: true) }
@@ -468,6 +469,7 @@ class Event < ApplicationRecord
 
   def capture_owned_page_fallback_paths
     @destroyed_owned_page_fallback_paths = owned_page_fallback_paths_for(path)
+    @destroyed_speaker_user_ids = published? ? speaker_profile_user_ids(include_children: conference?) : []
   end
 
   def purge_event_edge_cache
@@ -477,6 +479,45 @@ class Event < ApplicationRecord
     return if destroyed?
 
     parent_events.find_each(&:purge_hierarchy_edge_cache!)
+  end
+
+  def purge_speaker_profile_caches_on_change
+    user_ids = affected_speaker_profile_user_ids
+    user_ids.each { |user_id| Users::BustCacheWorker.perform_async(user_id) }
+  end
+
+  def affected_speaker_profile_user_ids
+    return Array(@destroyed_speaker_user_ids) if destroyed?
+    return speaker_profile_user_ids(include_children: false) if previously_new_record? && published?
+    return [] unless published? || previous_changes.dig("published", 0)
+
+    parent_changed = conference_display_changed?
+    return [] unless speaker_display_changed? || parent_changed
+
+    speaker_profile_user_ids(include_children: parent_changed)
+  end
+
+  def speaker_display_changed?
+    time_zone_changed = previous_changes["data"]&.then do |old_data, new_data|
+      old_data&.dig("time_zone") != new_data&.dig("time_zone")
+    end
+    time_zone_changed || (
+      previous_changes.keys & %w[published title start_time event_name_slug event_variation_slug]
+    ).any?
+  end
+
+  def conference_display_changed?
+    (conference? || previous_changes.dig("type_of", 0) == "conference") &&
+      (previous_changes.keys & %w[published title type_of]).any?
+  end
+
+  def speaker_profile_user_ids(include_children:)
+    direct = event_speakers.reorder(nil).where.not(user_id: nil).distinct.pluck(:user_id)
+    return direct unless include_children
+
+    child_ids = EventSpeaker.where(event_id: sub_events.published.select(:id))
+      .where.not(user_id: nil).distinct.pluck(:user_id)
+    (direct | child_ids)
   end
 
   def event_edge_cache_fallback_paths

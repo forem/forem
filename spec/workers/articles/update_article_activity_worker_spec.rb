@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::UpdateArticleActivityWorker do
-  let(:article) { create(:article) }
-  let(:day) { 2.days.ago.utc.to_date }
-  let(:iso) { day.iso8601 }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:day) { 2.days.ago.utc.to_date }
+  let_it_be(:iso) { day.iso8601 }
 
   it "is a no-op when article_id is nil" do
     expect { described_class.new.perform(nil) }.not_to raise_error
@@ -16,7 +23,7 @@ RSpec.describe Articles::UpdateArticleActivityWorker do
   context "when no activity row exists yet (upsert path)" do
     it "creates the row and runs a full recompute from raw rows" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
-      create(:page_view, article: article, created_at: ts,
+      create(:page_view, article: article, user: author, created_at: ts,
                          counts_for_number_of_views: 7, domain: "x.com")
 
       expect do
@@ -51,7 +58,7 @@ RSpec.describe Articles::UpdateArticleActivityWorker do
 
     it "recomputes page views from database page_views table and ignores delta arguments" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
-      create(:page_view, article: article, created_at: ts,
+      create(:page_view, article: article, user: author, created_at: ts,
                          counts_for_number_of_views: 3, domain: "y.com")
 
       # Even when passing legacy delta arguments, it does a full recompute from database
@@ -67,7 +74,7 @@ RSpec.describe Articles::UpdateArticleActivityWorker do
     it "recomputes reactions from database reactions table" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
       # Create reaction
-      reaction = create(:reaction, reactable: article, created_at: ts, category: "like")
+      reaction = create(:reaction, reactable: article, user: author, created_at: ts, category: "like")
       described_class.new.perform(article.id)
       activity.reload
       expect(activity.daily_reactions.dig(iso, "total").to_i).to eq(1)
@@ -83,7 +90,7 @@ RSpec.describe Articles::UpdateArticleActivityWorker do
 
     it "recomputes comments from database comments table" do
       ts = Time.utc(day.year, day.month, day.day, 12, 0, 0)
-      create(:comment, commentable: article, created_at: ts, score: 1)
+      create(:comment, commentable: article, user: author, created_at: ts, score: 1)
       described_class.new.perform(article.id)
       activity.reload
       expect(activity.daily_comments[iso]).to eq(1)
@@ -121,10 +128,10 @@ RSpec.describe Articles::UpdateArticleActivityWorker do
       described_class.perform_async(article.id)
       expect(described_class.jobs.size).to eq(1)
       job = described_class.jobs.first
-      expect(job["at"]).to be_within(2.seconds).of((Time.now + 40.seconds).to_f)
+      expect(job["at"]).to be_within(2.seconds).of(40.seconds.from_now.to_f)
     end
 
-    it "calculates dynamic delay based on page views and age boundaries" do
+    it "calculates dynamic delay based on page views and age boundaries", :aggregate_failures do
       # 1. Low views (< 1k), new article (0 days old) -> base 10 seconds
       expect(described_class.debounce_delay_for(0, Time.current)).to be_within(1.second).of(10.seconds)
       expect(described_class.debounce_delay_for(999, Time.current)).to be_within(1.second).of(10.seconds)

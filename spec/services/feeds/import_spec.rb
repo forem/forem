@@ -137,6 +137,7 @@ RSpec.describe Feeds::Import, type: :service do
           .and change(Slack::WorkflowWebhookWorker.jobs, :count).by(3) # 3 users
 
         expect(num_articles).to eq(4)
+        expect(nonpermanent_user.articles.last).to be_created_via_feed
         expect(ArticlePolicy).to have_received(:scope_users_authorized_to_action)
           .with(users_scope: User, action: :create)
         expect(nonpermanent_user.reload.feed_fetched_at.to_i).to eq(Time.current.to_i)

@@ -145,6 +145,7 @@ RSpec.describe Feeds::ImportFromXml, type: :service do
 
       article = user.articles.last
       expect(article.published_from_feed).to be(true)
+      expect(article).to be_created_via_feed
       expect(article.published).to be(false)
       expect(article.body_markdown).to be_present
     end
