@@ -133,6 +133,7 @@ pt:
       one: "%{count} pessoa"
       other: "%{count} pessoas"
     not_following: "Você não está seguindo ninguém"
+    onboarding_follow_save_failed: "Não foi possível salvar os perfis e comunidades que você segue. Tente novamente."
     following_everyone: "Você está seguindo %{details} (todos)"
     you_are_following: "Você está seguindo"
     and: "e"

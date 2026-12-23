@@ -133,6 +133,7 @@ en:
       one: "%{count} person"
       other: "%{count} people"
     not_following: "You're not following anyone"
+    onboarding_follow_save_failed: "Your follows could not be saved. Please try again."
     following_everyone: "You're following %{details} (everyone)"
     you_are_following: "You're following"
     and: "and"

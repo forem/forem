@@ -38,3 +38,54 @@ export const userData = () => {
     return null;
   }
 };
+
+export async function sendFollowStepRequest(path, method, payload) {
+  const response = await fetch(path, {
+    method,
+    headers: {
+      'X-CSRF-Token': getContentOfToken('csrf-token'),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) throw new Error(response.statusText);
+}
+
+export async function saveSelectedFollows(selected, followableType, savedIds) {
+  const pending = selected.filter(({ id }) => !savedIds.has(id));
+  const results = await Promise.allSettled(
+    pending.map(async ({ id }) => {
+      await sendFollowStepRequest('/follows', 'POST', {
+        followable_type: followableType,
+        followable_id: id,
+        verb: 'follow',
+      });
+      savedIds.add(id);
+    }),
+  );
+
+  // Wait for every request so a retry cannot duplicate still-pending writes.
+  if (results.some(({ status }) => status === 'rejected')) {
+    throw new Error('Unable to save follows');
+  }
+}
+
+export async function submitFollowStep(step, save) {
+  if (step.followSubmissionInFlight) return;
+
+  step.followSubmissionInFlight = true;
+  step.setState({ saving: true, saveError: false });
+  let succeeded = false;
+  try {
+    await save();
+    succeeded = true;
+  } catch {
+    return;
+  } finally {
+    step.followSubmissionInFlight = false;
+    step.setState({ saving: false, saveError: !succeeded });
+  }
+  step.props.next();
+}
