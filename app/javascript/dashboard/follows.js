@@ -12,15 +12,47 @@ export function initializeFollows(root, lifetime) {
   let observer;
   let pending = false;
   let deferred = false;
+  let waitTimer;
 
   const tagActionPending = () =>
     list.querySelector('[data-tag-id][aria-busy="true"]') !== null;
+  const reloadRequired = () => list.dataset.dashboardReloadRequired === 'true';
+
+  function updateLoading() {
+    const loading = !reloadRequired() && (pending || deferred);
+    link.textContent = loading ? link.dataset.loading : label;
+    list.setAttribute('aria-busy', loading);
+  }
+
+  function clearDeferred() {
+    deferred = false;
+    clearTimeout(waitTimer);
+    updateLoading();
+  }
+
+  function requireReload() {
+    list.dataset.dashboardReloadRequired = 'true';
+    clearDeferred();
+    observer?.disconnect();
+    error.hidden = false;
+  }
+
+  function deferPage() {
+    if (deferred) return;
+    deferred = true;
+    updateLoading();
+    observer?.disconnect();
+    error.hidden = true;
+    // If the action never settles, its effect on the offset is unknown.
+    waitTimer = setTimeout(requireReload, 15000);
+  }
+
+  lifetime.addEventListener('abort', clearDeferred, { once: true });
 
   const load = createLoader(lifetime, {
     setLoading(loading) {
       pending = loading;
-      link.textContent = loading ? link.dataset.loading : label;
-      list.setAttribute('aria-busy', loading);
+      updateLoading();
       if (loading) {
         observer?.disconnect();
         error.hidden = true;
@@ -39,10 +71,10 @@ export function initializeFollows(root, lifetime) {
       });
       if (!response.ok || response.redirected) throw new Error();
       const html = await response.text();
-      if (signal.aborted || !root.isConnected) return;
+      if (signal.aborted || !root.isConnected || reloadRequired()) return;
       // The server may have removed a tag before its action response arrives.
       if (tagActionPending()) {
-        deferred = true;
+        deferPage();
         return;
       }
       const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -72,12 +104,12 @@ export function initializeFollows(root, lifetime) {
   });
 
   function requestPage() {
+    if (reloadRequired()) return;
     if (tagActionPending()) {
-      deferred = true;
-      observer?.disconnect();
+      deferPage();
       return;
     }
-    deferred = false;
+    clearDeferred();
     load();
   }
 
@@ -87,10 +119,14 @@ export function initializeFollows(root, lifetime) {
 
   listenUntilAbort(lifetime, link, 'click', (event) => {
     event.preventDefault();
+    if (reloadRequired()) {
+      window.location.reload();
+      return;
+    }
     loadMore();
   });
   listenUntilAbort(lifetime, list, 'dashboard:tag-removed', () => {
-    if (!more.isConnected) return;
+    if (!more.isConnected || reloadRequired()) return;
     // Removing a tag shifts subsequent offsets, including a pending page.
     const url = new URL(link.href);
     url.searchParams.set(
@@ -101,9 +137,16 @@ export function initializeFollows(root, lifetime) {
     if (pending || deferred || !list.childElementCount) requestPage();
   });
   listenUntilAbort(lifetime, list, 'dashboard:tag-action-settled', () => {
-    if (deferred && more.isConnected && !tagActionPending()) requestPage();
+    if (!more.isConnected) return;
+    if (reloadRequired()) {
+      requireReload();
+    } else if (deferred && !tagActionPending()) {
+      requestPage();
+    }
   });
-  if (window.IntersectionObserver) {
+  if (reloadRequired()) {
+    requireReload();
+  } else if (window.IntersectionObserver) {
     observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) loadMore();

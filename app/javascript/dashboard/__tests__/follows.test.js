@@ -18,10 +18,12 @@ const response = (id, next = '', section = 'following_tags') => ({
 
 const deferredResponse = () => {
   let resolve;
-  const promise = new Promise((done) => {
+  let reject;
+  const promise = new Promise((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 };
 
 describe('dashboard follow loading', () => {
@@ -31,7 +33,10 @@ describe('dashboard follow loading', () => {
   let list;
   let observer;
   let intersect;
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let originalLocation;
+  let reload;
+  const nextTask = window.setTimeout;
+  const flush = () => new Promise((resolve) => nextTask(resolve, 0));
 
   beforeEach(() => {
     document.body.innerHTML = `
@@ -49,6 +54,10 @@ describe('dashboard follow loading', () => {
     link = root.querySelector('a');
     list = root.querySelector('#following-wrapper');
     window.fetch = jest.fn();
+    originalLocation = window.location;
+    delete window.location;
+    reload = jest.fn();
+    window.location = { reload };
     page = new AbortController();
     observer = { observe: jest.fn(), disconnect: jest.fn() };
     window.IntersectionObserver = jest.fn((callback) => {
@@ -61,6 +70,8 @@ describe('dashboard follow loading', () => {
     page.abort();
     delete window.fetch;
     delete window.IntersectionObserver;
+    window.location = originalLocation;
+    jest.useRealTimers();
     root.remove();
   });
 
@@ -190,7 +201,7 @@ describe('dashboard follow loading', () => {
       intersect();
       expect(window.fetch).toHaveBeenCalledTimes(1);
 
-      mutation.resolve({ ok: successful });
+      mutation.resolve({ ok: successful, status: successful ? 200 : 422 });
       await flush();
       expect(window.fetch).toHaveBeenCalledTimes(2);
       expect(window.fetch.mock.calls[1][0]).toContain(
@@ -232,7 +243,10 @@ describe('dashboard follow loading', () => {
       pendingPage.resolve(response(null));
       await flush();
       expect(root.querySelector('[data-dashboard-more]')).not.toBeNull();
-      secondMutation.resolve({ ok: successful });
+      secondMutation.resolve({
+        ok: successful,
+        status: successful ? 200 : 422,
+      });
       await flush();
       expect(window.fetch).toHaveBeenCalledTimes(4);
       expect(window.fetch.mock.calls[3][0]).toContain(
@@ -244,7 +258,77 @@ describe('dashboard follow loading', () => {
     },
   );
 
+  it.each(['network', 'server'])(
+    'requires a fresh list after an unconfirmed tag action (%s error)',
+    async (failure) => {
+      const pendingPage = deferredResponse();
+      const mutation = deferredResponse();
+      window.fetch
+        .mockReturnValueOnce(pendingPage.promise)
+        .mockReturnValueOnce(mutation.promise)
+        .mockResolvedValueOnce(response(null));
+      initializeFollows(root, page.signal);
+      initializeTagActions(list);
+
+      intersect();
+      list.querySelector('button').click();
+      pendingPage.resolve(response(2));
+      await flush();
+      if (failure === 'network') {
+        mutation.reject(new Error('Connection lost'));
+      } else {
+        mutation.resolve({ ok: false, status: 503 });
+      }
+      await flush();
+      expect(window.fetch).toHaveBeenCalledTimes(2);
+      expect(list.children).toHaveLength(1);
+      expect(root.querySelector('[role="status"]').hidden).toBe(false);
+      expect(root.querySelector('[data-dashboard-more]')).not.toBeNull();
+
+      // A restored page must not trust the offset of the uncertain mutation.
+      page.abort();
+      root.remove();
+      document.body.appendChild(root);
+      page = new AbortController();
+      initializeFollows(root, page.signal);
+      intersect();
+      expect(reload).not.toHaveBeenCalled();
+      expect(window.fetch).toHaveBeenCalledTimes(2);
+      link.click();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(window.fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('offers a fresh list after a stalled tag action defers pagination for too long', async () => {
+    jest.useFakeTimers();
+    const mutation = deferredResponse();
+    window.fetch.mockReturnValueOnce(mutation.promise);
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+
+    list.querySelector('button').click();
+    link.click();
+    expect(link.textContent).toBe('Loading');
+    expect(list.getAttribute('aria-busy')).toBe('true');
+    jest.advanceTimersByTime(14999);
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
+    jest.advanceTimersByTime(1);
+    expect(root.querySelector('[role="status"]').hidden).toBe(false);
+    expect(link.textContent).toBe('More');
+    expect(list.getAttribute('aria-busy')).toBe('false');
+    expect(window.fetch).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+
+    link.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+    mutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('does not load a deferred page after navigation and releases the detached card', async () => {
+    jest.useFakeTimers();
     const mutation = deferredResponse();
     window.fetch.mockReturnValueOnce(mutation.promise);
     initializeFollows(root, page.signal);
@@ -254,11 +338,21 @@ describe('dashboard follow loading', () => {
     link.click();
     page.abort();
     root.remove();
+    jest.advanceTimersByTime(15000);
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
 
     mutation.resolve({ ok: true });
     await flush();
     expect(window.fetch).toHaveBeenCalledTimes(1);
     expect(card.hasAttribute('aria-busy')).toBe(false);
+
+    document.body.appendChild(root);
+    page = new AbortController();
+    initializeFollows(root, page.signal);
+    expect(root.querySelector('[role="status"]').hidden).toBe(false);
+    link.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(window.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('disconnects on navigation without appending a late response or displaying a failure', async () => {
