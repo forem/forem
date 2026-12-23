@@ -194,6 +194,39 @@ describe('podcast playback episode selection', () => {
     expect(savedState().playing).toBe(true);
   });
 
+  it('updates a restored embedded episode on a page with its own podcast record', async () => {
+    const embeddedRecord = recordHtml(
+      'embedded-show',
+      'episode',
+      'podcastliquidtag__record',
+    );
+    showPlayingEpisode('embedded-show', 'episode', embeddedRecord);
+    localStorage.setItem(
+      'media_playback_state_v3',
+      JSON.stringify({ ...savedState(), playing: false }),
+    );
+    window.Forem.audioInitialized = false;
+    document.body.innerHTML = `<div id="audiocontent"></div>${recordHtml('page-show', 'episode')}${embeddedRecord}`;
+    initializePodcastPlayback();
+    const pageRecord = document.querySelector('.record-wrapper');
+    const commentRecord = document.querySelector('.podcastliquidtag__record');
+
+    document.getElementById('barPlayPause').click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(activeAudio().dataset.podcast).toBe('embedded-show');
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(pageRecord.getAttribute('aria-pressed')).toBe('false');
+    expect(commentRecord.getAttribute('aria-pressed')).toBe('true');
+    expect(commentRecord.classList.contains('playing')).toBe(true);
+
+    document.getElementById('barPlayPause').click();
+
+    expect(commentRecord.getAttribute('aria-pressed')).toBe('false');
+    expect(commentRecord.classList.contains('playing')).toBe(false);
+  });
+
   it('loads the selected episode when the player has no active audio', async () => {
     document.body.innerHTML = `<div id="audiocontent"></div>${recordHtml('podcast', 'episode')}`;
     initializePodcastPlayback();

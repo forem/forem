@@ -89,7 +89,9 @@ export function initializePodcastPlayback() {
     const audio = getActiveAudio();
     return (
       audio &&
-      Array.from(findRecords()).find((record) =>
+      Array.from(
+        document.querySelectorAll('.record-wrapper, .podcastliquidtag__record'),
+      ).find((record) =>
         matchesEpisode(record, audio.dataset.podcast, audio.dataset.episode),
       )
     );
