@@ -68,10 +68,10 @@ ar:
         others:
           zero: لا أحد آخر
           one: '%{count} آخر'
-          two: شخصين آخرين
-          few: '%{count} آخرين'
+          two: شخصان آخران
+          few: '%{count} أشخاص آخرين'
           many: '%{count} شخصًا آخر'
-          other: '%{count} آخرين'
+          other: '%{count} شخص آخر'
         single_html: '%{name} بدأ متابعتك!'
       load: تحميل المزيد
       mention:
@@ -110,12 +110,12 @@ ar:
       reacted:
         and_html: '%{first} و %{last}'
         and_other_html:
-          zero: '%{first} و %{count} آخرين'
+          zero: '%{first} ولا أحد آخر'
           one: '%{first} و %{count} آخر'
-          two: '%{first} وشخصين آخرين'
-          few: '%{first} و %{count} آخرين'
+          two: '%{first} وشخصان آخران'
+          few: '%{first} و %{count} أشخاص آخرين'
           many: '%{first} و %{count} شخصًا آخر'
-          other: '%{first} و %{count} آخرين'
+          other: '%{first} و %{count} شخص آخر'
         verb_html:
           zero: '%{start}%{actors} تفاعلوا مع %{title} باستخدام %{end}%{reactions}'
           one: '%{start}%{actors} تفاعل مع %{title} باستخدام %{end}%{reactions}'

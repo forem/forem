@@ -22,14 +22,14 @@ ar:
       award_community_favorite:
         article_first_gem_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! إذا حصلت على جوهرتين فستنال شارة جديدة في ملفك الشخصي.
         comment_first_gem_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! إذا حصلت على جوهرتين فستنال شارة جديدة في ملفك الشخصي.
-        article_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات — الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
-        comment_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات — الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
-        article_max_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات.
-        comment_max_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! تم اختيارك %{count} مرات.
-        article_milestone_message: أحسنت! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر! الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
-        comment_milestone_message: أحسنت! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر! الشارة التالية المتاحة عند اختيارك %{next_count} مرات.
-        article_max_milestone_message: رائع! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر — وهي أعلى مرحلة!
-        comment_max_milestone_message: رائع! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة %{count} جواهر — وهي أعلى مرحلة!
+        article_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! بلغ عدد مرات اختيارك %{count} — الشارة التالية المتاحة عند بلوغ عدد مرات اختيارك %{next_count}.
+        comment_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! بلغ عدد مرات اختيارك %{count} — الشارة التالية المتاحة عند بلوغ عدد مرات اختيارك %{next_count}.
+        article_max_progress_notification: اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة! بلغ عدد مرات اختيارك %{count}.
+        comment_max_progress_notification: اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة! بلغ عدد مرات اختيارك %{count}.
+        article_milestone_message: أحسنت! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة الجواهر (%{count})! الشارة التالية المتاحة عند بلوغ عدد مرات اختيارك %{next_count}.
+        comment_milestone_message: أحسنت! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة الجواهر (%{count})! الشارة التالية المتاحة عند بلوغ عدد مرات اختيارك %{next_count}.
+        article_max_milestone_message: رائع! اختار منسقو المجتمع منشورك [%{title}](%{url}) كجوهرة. لقد حصلت على شارة الجواهر (%{count}) — وهي أعلى مرحلة!
+        comment_max_milestone_message: رائع! اختار منسقو المجتمع تعليقك على [%{title}](%{url}) كجوهرة. لقد حصلت على شارة الجواهر (%{count}) — وهي أعلى مرحلة!
       award_beloved_comment:
         message: أنت مشهور! [هذا هو التعليق](%{comment}) الذي يتم تكريمك عليه. 😄
       award_streak:
@@ -74,6 +74,7 @@ ar:
         enter_fullscreen_mode: الدخول إلى وضع ملء الشاشة
         exit_fullscreen_mode: الخروج من وضع ملء الشاشة
         reload_embed: إعادة تحميل الأداة
+        report_embed: الإبلاغ عن الأداة
     markdown_processor:
       parser:
         invalid_markdown_detected: تم اكتشاف Markdown غير صالح!

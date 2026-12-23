@@ -167,9 +167,9 @@ ar:
     podcast_episode_appearance:
       provided_role_is_not_valid: الدور المقدَّم غير صالح
     poll_skip:
-      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استبيان واحد
+      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استطلاع واحد
     poll_vote:
-      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استبيان واحد
+      cannot_vote_more_than_once: لا يمكن التصويت أكثر من مرة في استطلاع واحد
     profile_pin:
       only_five: لا يمكن أن يحتوي على أكثر من خمسة منشورات مثبّتة في المجموع
       pin_unpermitted: يجب أن تتوفر الصلاحيات المناسبة للتثبيت
@@ -220,7 +220,7 @@ ar:
         name: '[مستخدم محذوف]'
       setting:
         invalid_hex: ليس رمز لون سداسيًا عشريًا صالحًا
-        invalid_rss: ليس موجز RSS/Atom صالحًا
+        invalid_rss: ليست خلاصة RSS/Atom صالحة
     article_notice:
       invalid_owner: يجب أن يتضمن نوع المالك ومعرّف المالك معًا
       unsupported_owner_type: يجب أن يكون Organization أو User

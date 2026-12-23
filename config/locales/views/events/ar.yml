@@ -2,7 +2,33 @@
 ar:
   views:
     events:
+      interest:
+        join: أنا مهتم
+        joined: مهتم
+        cancel: هل تريد إلغاء اهتمامك؟
+      worldwide: في كل مكان، حول العالم
+      digital: رقمية
       challenge:
+        status: 'حالة التحدي:'
+        join: الانضمام إلى التحدي
+        joined: تم الانضمام
+        cancel: هل تريد مغادرة هذا التحدي؟
+        join_heading: انضم إلى التحدي
+        reminders: انضم لتتلقى تذكيرات التحدي وتحديثاته.
+        prompt: موضوع التحدي
+        criteria: معايير التحكيم
+        template: استخدام قالب المشاركة
+        how_to_participate: كيفية المشاركة
+        faq_markdown: الأسئلة الشائعة
+        rules_markdown: القواعد
+        key_dates: التواريخ الرئيسية
+        start: بدء المسابقة
+        due: موعد تسليم المشاركات
+        winners: إعلان الفائزين
+        badges: مكافآت الشارات
+        more: اعرف المزيد
+        discuss: اطرح أسئلتك وشارك أفكارك في منشور الإطلاق.
+        launch: عرض منشور الإطلاق
         upcoming: قادمة
         starts_on: يبدأ في %{date}
       meta:
@@ -12,8 +38,23 @@ ar:
       no_events: لا توجد فعاليات قادمة مجدولة حاليًا. عاود الزيارة قريبًا!
       nav:
         all_events: جميع الفعاليات
-        meetups: اللقاءات
-        conferences: المؤتمرات
+        meetup: اللقاءات
+        conference: المؤتمرات
+        live_stream: البث المباشر
+        challenge: التحديات
+        takeover: فعاليات الاستحواذ
+        other: فعاليات أخرى
+        by_type: نوع الفعالية
+        by_date: التصفح حسب التاريخ
+        this_weekend: نهاية هذا الأسبوع
+        next_week: الأيام السبعة القادمة
+        view: طريقة عرض الفعاليات
+        list: قائمة
+      directory:
+        live: مباشر الآن
+        upcoming: الفعاليات القادمة
+        clear: عرض جميع الفعاليات
+        breadcrumbs: مسار التنقل
       landings:
         meetup:
           meta:
@@ -207,6 +248,6 @@ ar:
         badge: خلاصة الفعالية
         subtitle: تحديثات ومنشورات نُشرت خصيصًا لهذه الفعالية.
       community_articles:
-        heading_with_tag: ما يكتب عنه مجتمع %{tag_name}
+        heading_with_tag: "أحدث منشورات #%{tag_name}"
         heading: ما يكتب عنه المجتمع
         explore_tag: 'عرض جميع منشورات #%{tag_name}'

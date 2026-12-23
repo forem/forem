@@ -127,5 +127,5 @@ ar:
       social: موقع %{service}
       unflag: إلغاء الإبلاغ عن @%{user}
       unspam: إعادة @%{user} إلى الحالة الجيدة
-      view_admin_profile: عرض الملف الشخصي للمسؤول
+      view_admin_profile: عرض الملف الشخصي في لوحة المسؤول
       website: الموقع الشخصي

@@ -8,6 +8,12 @@ ar:
           pending: قيد الانتظار
           approved: المقبولة
           rejected: المرفوضة
+        recommendation_filter:
+          label: 'توصية الذكاء الاصطناعي:'
+          all: الكل
+          human_review: مراجعة بشرية
+          auto_unflag: إلغاء الإبلاغ تلقائيًا
+          confirm_flag: تأكيد الإبلاغ
         expand_all: توسيع الكل
         collapse_all: طيّ الكل
         empty: لم يُعثر على استئنافات إبلاغ تطابق هذه الحالة.

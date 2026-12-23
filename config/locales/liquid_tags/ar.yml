@@ -80,6 +80,7 @@ ar:
       invalid_slug: المعرّف النصي للمؤسسة غير صالح
       invalid_url: عنوان URL غير صالح للمؤسسة
     page_tag:
+      embed_html_invalid_context: لا يمكن تضمين صفحات HTML المضمّنة في هذا السياق
       invalid_page: عنوان URL أو مسار الصفحة غير صالح أو غير موجود
     parler_tag:
       invalid_parler_url: عنوان URL غير صالح لـ Parler

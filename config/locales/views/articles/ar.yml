@@ -2,6 +2,7 @@
 ar:
   views:
     articles:
+      outline: في هذا المنشور
       meta:
         description: منشور من المجتمع
       ai_disclosure:

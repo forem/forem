@@ -2,6 +2,25 @@
 ar:
   views:
     dashboard:
+      navigation: لوحات التحكم
+      load_error: تعذّر تحميل أعداد لوحة التحكم.
+      retry: إعادة المحاولة
+      load_more: تحميل المزيد
+      load_more_error: تعذّر تحميل مزيد من العناصر.
+      retry_counts: إعادة تحميل الأعداد
+      number_format:
+        separator: .
+        delimiter: ','
+      number_units:
+        thousand: K
+        million: M
+        billion: B
+        trillion: T
+      tag_actions:
+        error: تعذّر تحديث هذا الوسم. يرجى المحاولة مرة أخرى.
+        following: 'أنت تتابع الوسم: %{tag}'
+        hide: 'إخفاء الوسم: %{tag}'
+        unhide: 'إظهار الوسم: %{tag}'
       gems:
         heading: لوحة التحكم » الجواهر
         icon: جوهرة
@@ -64,7 +83,26 @@ ar:
         feed_imports: خلاصات استيراد RSS
         for_org: التحليلات الخاصة بـ %{org}
         upload: رفع فيديو
+      personal_series:
+        heading: سلاسلي الشخصية
+        view_public: عرض السلسلة العامة
+        description: لا يمكن حذف إلا السلاسل التي لا تحتوي على منشورات. تُحتسب المسودات ضمن المنشورات.
+        empty: لا توجد سلاسل شخصية للعرض.
+        posts:
+          zero: لا توجد منشورات
+          one: '%{count} منشور'
+          two: منشوران
+          few: '%{count} منشورات'
+          many: '%{count} منشورًا'
+          other: '%{count} منشور'
+        delete: حذف السلسلة
+        confirm: هل تريد حذف السلسلة «%{name}» نهائيًا؟
+        confirm_button: تأكيد الحذف
+        deleted: تم حذف السلسلة.
+        not_empty: ما زالت هذه السلسلة تحتوي على منشورات ولا يمكن حذفها.
       embed_pages:
+        copied: تم النسخ
+        copy_error: انسخ الكود المحدد يدويًا.
         heading: الصفحات المضمّنة
         section_heading: صفحات HTML المضمّنة المعزولة
         section_description: أنشئ عناصر واجهة HTML مستقلة وعروضًا تفاعلية لا يمكن عرضها إلا داخل إطارات iframe معزولة وخالية من ملفات تعريف الارتباط عبر {% embed %} أو {% page %}.
@@ -78,6 +116,10 @@ ar:
         updated: تم تحديث الصفحة المضمّنة.
         deleted: تم حذف الصفحة المضمّنة.
       analytics:
+        load_error: تعذّر تحميل التحليلات لهذه الفترة.
+        this_week: هذا الأسبوع
+        this_month: هذا الشهر
+        bookmarks_note: لا يشمل الإجمالي الإشارات المرجعية.
         meta:
           title: التحليلات
         heading: تحليلات %{name}
@@ -90,6 +132,7 @@ ar:
         comments: التعليقات
         reactions: التفاعلات
         heatmap:
+          inspect_date: استعراض النشاط في تاريخ محدد
           title: نشاطك اليومي
           subtitle: 'عدد المساهمات خلال العام الأخير: %{count}'
           subtitle_year: 'عدد المساهمات في %{year}: %{count}'
@@ -113,6 +156,9 @@ ar:
             longest_streak: أطول سلسلة
             best_day: أفضل يوم
       article:
+        archive_error: تعذّر تحديث هذا المنشور. يرجى المحاولة مرة أخرى.
+        coauthors_error: تعذّر تحميل الكتّاب المشاركين.
+        add_coauthors: أضف حتى 4
         heading:
           text_html: '%{archived}%{title}'
           archived: '[مؤرشف] '
@@ -218,14 +264,33 @@ ar:
         meta:
           title: لوحة تحكم الإعلانات المبوّبة
       posts:
+        account: كاتب المنشور
+        search: البحث في العناوين
+        clear_search: مسح البحث
+        no_results: لا توجد منشورات مطابقة لـ «%{query}».
+        archive_heading: المنشورات المؤرشفة
+        status_heading: المنشورات السريعة
+        empty_archive: لا توجد منشورات مؤرشفة هنا.
         heading: المنشورات
         archived: عرض المؤرشف
         hide_archived: إخفاء المؤرشف
         statuses: عرض المنشورات السريعة
         full: عرض المنشورات الكاملة
+        status:
+          aria_label: تصفية المنشورات حسب الحالة
+          all: الكل
+          published: المنشورة
+          draft: المسودات
+          scheduled: المجدولة
+          show_all: عرض جميع المنشورات
+          empty:
+            published: لا توجد منشورات منشورة هنا.
+            draft: لا توجد مسودات هنا.
+            scheduled: لا توجد منشورات مجدولة هنا.
         option:
           creation-desc: الأحدث إنشاءً
           published-desc: الأحدث نشرًا
+          published-asc: الأقدم نشرًا
           views-desc: الأكثر مشاهدة
           reactions-desc: الأكثر تفاعلًا
           comments-desc: الأكثر تعليقًا
@@ -237,6 +302,9 @@ ar:
           new: اكتب منشورك الأول الآن
           status_desc: ليس لديك أي منشورات سريعة هنا بعد...
       subscriptions:
+        subscriber: المشترك
+        email: البريد الإلكتروني
+        date: تاريخ الاشتراك
         meta:
           title: الاشتراكات %{title}
         heading: الاشتراكات
@@ -245,10 +313,12 @@ ar:
           for: بخصوص
         empty: ليس لديك أي مشتركين لهذا المصدر (%{kind}) بعد...
       feed_imports:
+        view_post: عرض
+        edit_draft: تعديل المسودة
         heading: لوحة التحكم » خلاصات استيراد RSS
         empty: أضف مصدر خلاصة RSS أدناه لبدء استيراد المنشورات كمسودات.
         no_history: لا يوجد سجل استيراد بعد. ستُفحص خلاصتك تلقائيًا.
-        no_notable_history: لم تعثر جميع عمليات الفحص الأخيرة على منشورات جديدة.
+        no_notable_history: لم تعثر أي من عمليات الفحص الأخيرة على منشورات جديدة.
         history_heading: سجل الاستيراد
         routine_checks:
           zero: لا توجد عمليات فحص روتينية

@@ -185,7 +185,7 @@ ar:
         community_bots:
           heading: بوتات المجتمع
           manage_button: إدارة البوتات
-          moderator_notice_html: <strong>ملاحظة:</strong> إدارة بوتات المجتمع متاحة حاليًا لمسؤولي الموقع فقط. ستتوفر هذه الميزة قريبًا لقيّمي المجتمع.
+          moderator_notice_html: <strong>ملاحظة:</strong> إدارة بوتات المجتمع متاحة حاليًا لمسؤولي الموقع فقط. ستتوفر هذه الميزة قريبًا لمنسّقي المجتمع.
           created_label: تاريخ الإنشاء
           api_secrets_label: أسرار API
           view_button: عرض

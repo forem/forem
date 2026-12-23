@@ -21,11 +21,11 @@ ar:
           full_access_description: وصول غير مقيّد إلى جميع الإمكانات الحالية والمستقبلية لهذا المورد.
           restricted_description: السماح فقط بالإجراءات المحددة صراحةً أدناه. مثالي لسير العمل الآلي والمتعاونين ذوي النطاق المحدود.
           allowed_capabilities: الإمكانات المسموح بها
-          preset_none: المسودات فقط (إلغاء تحديد الكل)
+          preset_none: إلغاء تحديد الكل
           preset_all: تحديد الكل
           summary_full: 'سيُمنح: وصول كامل غير مقيّد'
-          summary_restricted_none: 'سيُمنح: وصول مقيّد — الوصول الأساسي فقط (0 من الإمكانات المرتفعة)'
-          summary_restricted_count: 'سيُمنح: وصول مقيّد — السماح بـ %{count} من أصل %{total} من الإمكانات المرتفعة'
+          summary_restricted_none: 'سيُمنح: وصول مقيّد — السماح بـ 0 من الصلاحيات الفرعية'
+          summary_restricted_count: 'سيُمنح: وصول مقيّد — السماح بـ %{count} من أصل %{total} من الصلاحيات الفرعية'
         filters:
           all: كل الفريق
           super_admin: المسؤولون العامون
@@ -73,10 +73,10 @@ ar:
           configure: تهيئة
           edit: تعديل الصلاحيات
           cancel: إلغاء
-          drafts_only: الأساسي فقط (بلا إجراءات مرتفعة)
+          drafts_only: لم تُحدَّد أي صلاحيات فرعية
           allowed_label: 'المسموح:'
-          summary_none: تم تحديد 0 من أصل %{total} من الإمكانات المرتفعة (الأساسي فقط)
-          summary_count: تم تحديد %{count} من أصل %{total} من الإمكانات المرتفعة
+          summary_none: تم تحديد 0 من أصل %{total} من الصلاحيات الفرعية
+          summary_count: تم تحديد %{count} من أصل %{total} من الصلاحيات الفرعية
           access_mode_legend: وضع الوصول
           full_access_hint: يمنح جميع إمكانات %{resource} الحالية والمستقبلية.
           restricted_hint_short: يقصر هذا المنح على الإمكانات المحددة أدناه فقط.

@@ -177,6 +177,8 @@ ar:
           heading: تصدير بيانات %{user}
           desc1_html: اختر بين إرسال البيانات المصدّرة إلى البريد الإلكتروني لجهة اتصال المسؤول، %{contact}، أو إلى %{user_email} الخاص بـ %{user} مباشرة.
           desc2: تتضمن البيانات المصدّرة منشورات المستخدم وتعليقاته.
+          include_images_label: تضمين الصور من المنشورات
+          include_images_desc: نزّل أيضًا الصور المضمّنة في منشورات المستخدم وصور الغلاف وضمّها إلى التصدير (حتى %{limit_mb} ميغابايت). بحسب إعدادات التخزين، سيُسلَّم التصدير كمرفق بريد إلكتروني أو عبر رابط تنزيل مؤقت.
           user_email: البريد الإلكتروني
           to_admin: تصدير إلى المسؤول
           to_user: تصدير إلى المستخدم
@@ -231,6 +233,8 @@ ar:
             desc: طلب %{user} تغيير بريده الإلكتروني إلى %{email}.
             confirm: تأكيد البريد الإلكتروني الجديد
             confirm_dialog: هل تريد تأكيد تغيير البريد الإلكتروني إلى %{email}؟
+            cancel: إلغاء تغيير البريد الإلكتروني
+            cancel_dialog: هل تريد إلغاء التغيير المعلق إلى %{email}؟ سيبقى بريده الإلكتروني الحالي كما هو.
           not_verified:
             subtitle: البريد الإلكتروني غير متحقق منه
             desc: لم يتم التحقق من البريد الإلكتروني لـ %{user} بعد.
@@ -314,6 +318,7 @@ ar:
               restricted_liquid_tag: وسم Liquid مقيَّد
               single_resource_admin: مسؤول مورد واحد
               resource_admin_article: مسؤول المنشورات
+              resource_admin_audience_segment: مسؤول شرائح الجمهور
               resource_admin_badge: مسؤول الشارات
               resource_admin_badge_achievement: مسؤول إنجازات الشارات
               resource_admin_broadcast: مسؤول البث
@@ -322,7 +327,7 @@ ar:
               resource_admin_billboard: مسؤول اللوحات الإعلانية
               resource_admin_data_update_script: مسؤول سكربتات تحديث البيانات
               resource_admin_feedback_message: مسؤول رسائل الملاحظات
-              resource_admin_flag_appeal: مسؤول طعون الإبلاغات
+              resource_admin_flag_appeal: مسؤول استئنافات الإبلاغ
               resource_admin_html_variant: مسؤول متغيرات HTML
               resource_admin_listing_category: مسؤول فئات الإعلانات المبوّبة
               resource_admin_page: مسؤول الصفحات
@@ -330,7 +335,10 @@ ar:
               resource_admin_event: مسؤول الفعاليات
               resource_admin_survey: مسؤول الاستبيانات
               resource_admin_organization: مسؤول المؤسسات
+              resource_admin_organization_directory: مسؤول دليل المؤسسات
               resource_admin_organization_page_management: مسؤول إدارة صفحات المؤسسات
+              resource_admin_spam_report: مسؤول بلاغات المحتوى المزعج
+              resource_admin_user_moderation: مسؤول إشراف المستخدمين
               resource_admin_podcast: مسؤول البودكاست
               resource_admin_navigation_link: مسؤول روابط التنقل
               resource_admin_request_redirect: مسؤول إعادة توجيه الطلبات
@@ -497,35 +505,39 @@ ar:
           Tech Admin: مسؤول تقني
           Super Admin: مسؤول عام
           Resource Admin: مسؤول الموارد
-          'Resource Admin: Article': 'مسؤول الموارد: Article'
-          'Resource Admin: Badge': 'مسؤول الموارد: Badge'
-          'Resource Admin: BadgeAchievement': 'مسؤول الموارد: BadgeAchievement'
-          'Resource Admin: Broadcast': 'مسؤول الموارد: Broadcast'
-          'Resource Admin: Comment': 'مسؤول الموارد: Comment'
-          'Resource Admin: Config': 'مسؤول الموارد: Config'
-          'Resource Admin: Billboard': 'مسؤول الموارد: Billboard'
-          'Resource Admin: DataUpdateScript': 'مسؤول الموارد: DataUpdateScript'
-          'Resource Admin: FeedbackMessage': 'مسؤول الموارد: FeedbackMessage'
-          'Resource Admin: FlagAppeal': 'مسؤول الموارد: FlagAppeal'
-          'Resource Admin: HtmlVariant': 'مسؤول الموارد: HtmlVariant'
-          'Resource Admin: ListingCategory': 'مسؤول الموارد: ListingCategory'
-          'Resource Admin: Page': 'مسؤول الموارد: Page'
-          'Resource Admin: Tag': 'مسؤول الموارد: Tag'
-          'Resource Admin: Event': 'مسؤول الموارد: Event'
-          'Resource Admin: Survey': 'مسؤول الموارد: Survey'
-          'Resource Admin: Organization': 'مسؤول الموارد: Organization'
-          'Resource Admin: OrganizationPageManagement': 'مسؤول الموارد: OrganizationPageManagement'
-          'Resource Admin: Podcast': 'مسؤول الموارد: Podcast'
-          'Resource Admin: NavigationLink': 'مسؤول الموارد: NavigationLink'
-          'Resource Admin: RequestRedirect': 'مسؤول الموارد: RequestRedirect'
-          'Resource Admin: ResponseTemplate': 'مسؤول الموارد: ResponseTemplate'
-          'Resource Admin: Subforem': 'مسؤول الموارد: Subforem'
-          'Resource Admin: Space': 'مسؤول الموارد: Space'
-          'Resource Admin: ProfileField': 'مسؤول الموارد: ProfileField'
-          'Resource Admin: ProfileFieldGroup': 'مسؤول الموارد: ProfileFieldGroup'
+          'Resource Admin: Article': 'مسؤول المنشورات'
+          'Resource Admin: AudienceSegment': 'مسؤول شرائح الجمهور'
+          'Resource Admin: Badge': 'مسؤول الشارات'
+          'Resource Admin: BadgeAchievement': 'مسؤول إنجازات الشارات'
+          'Resource Admin: Broadcast': 'مسؤول البث'
+          'Resource Admin: Comment': 'مسؤول التعليقات'
+          'Resource Admin: Config': 'مسؤول التكوين'
+          'Resource Admin: Billboard': 'مسؤول اللوحات الإعلانية'
+          'Resource Admin: DataUpdateScript': 'مسؤول سكربتات تحديث البيانات'
+          'Resource Admin: FeedbackMessage': 'مسؤول رسائل الملاحظات'
+          'Resource Admin: FlagAppeal': 'مسؤول استئنافات الإبلاغ'
+          'Resource Admin: HtmlVariant': 'مسؤول متغيرات HTML'
+          'Resource Admin: ListingCategory': 'مسؤول فئات الإعلانات المبوّبة'
+          'Resource Admin: Page': 'مسؤول الصفحات'
+          'Resource Admin: Tag': 'مسؤول الوسوم'
+          'Resource Admin: Event': 'مسؤول الفعاليات'
+          'Resource Admin: Survey': 'مسؤول الاستبيانات'
+          'Resource Admin: Organization': 'مسؤول المؤسسات'
+          'Resource Admin: OrganizationDirectory': 'مسؤول دليل المؤسسات'
+          'Resource Admin: OrganizationPageManagement': 'مسؤول إدارة صفحات المؤسسات'
+          'Resource Admin: SpamReport': 'مسؤول بلاغات المحتوى المزعج'
+          'Resource Admin: UserModeration': 'مسؤول إشراف المستخدمين'
+          'Resource Admin: Podcast': 'مسؤول البودكاست'
+          'Resource Admin: NavigationLink': 'مسؤول روابط التنقل'
+          'Resource Admin: RequestRedirect': 'مسؤول إعادة توجيه الطلبات'
+          'Resource Admin: ResponseTemplate': 'مسؤول قوالب الردود'
+          'Resource Admin: Subforem': 'مسؤول Subforem'
+          'Resource Admin: Space': 'مسؤول المساحات'
+          'Resource Admin: ProfileField': 'مسؤول حقول الملف الشخصي'
+          'Resource Admin: ProfileFieldGroup': 'مسؤول مجموعات حقول الملف الشخصي'
           Super Moderator: مشرف عام
-          Community Leader Level 1: قائد المجتمع المستوى 1
-          Community Leader Level 2: قائد المجتمع المستوى 2
+          Community Leader Level 1: منسّق المجتمع المستوى 1
+          Community Leader Level 2: منسّق المجتمع المستوى 2
         statuses:
           Warned: محذَّر
           Comment Suspended: معلّق عن التعليق
@@ -645,6 +657,18 @@ ar:
           revoke: سحب التوثيق
           verified_notice: هذه المؤسسة موثَّقة (منذ %{date}).
           verification_url: رابط التوثيق
+        related_cards:
+          heading: البطاقات ذات الصلة
+          description: يمكن للمنشورات التي تذكر هذه المؤسسة، أو التي تحمل أحد وسومها ذات الصلة، أن تعرض بطاقتها في الشريط الجانبي للمنشور.
+          tags_label: الوسوم ذات الصلة
+          tags_description: حتى %{max} من الوسوم، مفصولة بفواصل. المنشورات التي تحمل أيًّا من هذه الوسوم تعرض بطاقة هذه المؤسسة.
+          tags_placeholder: 'مثال: observability, tracing'
+          tags_submit: حفظ الوسوم
+          hide_label: إخفاء البطاقات ذات الصلة
+          hide_description: يمنع ظهور بطاقات هذه المؤسسة، واللوحات الإعلانية المنشأة لها في خانة المحتوى ذي الصلة، بجانب المنشورات.
+          hide: إخفاء البطاقات ذات الصلة
+          show: إظهار البطاقات ذات الصلة
+          hidden_notice: البطاقات ذات الصلة بهذه المؤسسة مخفية.
         fully_trusted:
           label: مؤسسة موثوقة بالكامل
           description: عند التفعيل، يمكن لهذه المؤسسة إضافة الأعضاء مباشرة دون الحاجة إلى تأكيد. وسيتلقى الأعضاء رسالة بريد إلكتروني للإشعار بدلًا من دعوة.
@@ -685,7 +709,7 @@ ar:
             enabled_notice: واجهة API لتحليلات المنشورات مفعّلة لهذه المؤسسة.
         bulk_add_users:
           heading: إضافة أعضاء بالجملة
-          description: أضف عدة مستخدمين إلى هذه المؤسسة دفعة واحدة. أدخل قائمة بأسماء المستخدمين مفصولة بفواصل (مع @ أو بدونه، ومع المسافات أو بدونها). سيتم تخطي الأعضاء الحاليين.
+          description: أضف عدة مستخدمين إلى هذه المؤسسة دفعة واحدة. أدخل قائمة بأسماء المستخدمين مفصولة بفواصل (مع @ أو بدونه، ومع المسافات أو بدونها). لجعل الأعضاء الحاليين مسؤولين، اختر «مسؤول»؛ لا تُخفَّض الأدوار الحالية أبدًا، لذا يُبقي اختيار «عضو» المسؤولين الحاليين مسؤولين.
           usernames_label: أسماء المستخدمين
           usernames_placeholder: username1, @username2, username3
           role_label: الدور
@@ -765,6 +789,102 @@ ar:
           threshold: الحد
           default: افتراضي
       events:
+        fields:
+          title_example: Open Source Summit 2027
+          slug_hint: استخدم أحرفًا لاتينية صغيرة وأرقامًا وشرطات، مثل open-source.
+          variation_hint: حدّد النسخة أو الجلسة، مثل 2027 أو keynote.
+          description: الوصف
+          description_hint: لخّص الفعالية في جملة أو جملتين لمعاينات وسائل التواصل واللوحات الإعلانية. يظهر هذا أيضًا في الصفحة عندما يكون المتن فارغًا.
+          tags_hint: افصل بين الوسوم بفواصل. يحدد الوسم الأول المنشورات المجتمعية التي تظهر.
+          location_hint: مكان انعقاد أو مدينة أو مكان اجتماع عبر الإنترنت.
+          format_hint: استخدم تسمية قصيرة مثل حضوري أو عبر الإنترنت أو هجين.
+          body: متن الصفحة (Markdown)
+          body_hint: يدعم وسوم Markdown وLiquid. اتركه فارغًا لاستخدام الوصف.
+          details_hint: شارك جدول الأعمال الكامل ونبذ المتحدثين والقواعد أو الأسئلة الشائعة مع عملاء API. لا يظهر هذا الحقل في صفحة الفعالية العامة.
+          stream_hint: تتحول روابط YouTube وTwitch وStreamYard إلى روابط تضمين عند الحفظ.
+          chat: رابط تضمين الدردشة
+          chat_hint: رابط اختياري لدردشة مباشرة على YouTube أو Twitch.
+          billboard: بث اللوحة الإعلانية
+          broadcast_hint: اختر من يرى اللوحة الإعلانية للفعالية.
+          no_broadcast: بلا بث
+          tagged_broadcast: مطابقة وسوم الفعالية
+          global_broadcast: الجميع
+          follow_tags: الوسوم المراد متابعتها عند التسجيل في التحدي
+          follow_hint: يتابع المنضمون هذه الوسوم تلقائيًا، وهي مفصولة بفواصل.
+          published_hint: اجعل الفعالية عامة. اترك الخانة غير محددة لحفظ مسودة للمسؤولين فقط.
+          elevated_hint: إبراز الفعالية في الشريط الجانبي للصفحة الرئيسية.
+          manual: إنهاء البث يدويًا
+          manual_hint: أبقِ اللوحات الإعلانية نشطة بعد وقت انتهاء الفعالية إلى أن توقفها.
+          target: الصفحة الوجهة
+          target_hint: اختر صفحة موجودة لإعادة التوجيه.
+          no_target: بلا إعادة توجيه
+          delegate: إعادة التوجيه إلى صفحة
+          delegate_hint: أرسل الزوار مباشرة إلى الصفحة المحددة.
+          remove_parent: إزالة %{title}
+        create: إنشاء الفعالية
+        update: حفظ التغييرات
+        errors:
+          zero: لا توجد أخطاء تمنع حفظ هذه الفعالية
+          one: حال خطأ واحد دون حفظ هذه الفعالية
+          two: حال خطآن دون حفظ هذه الفعالية
+          few: حالت %{count} أخطاء دون حفظ هذه الفعالية
+          many: حال %{count} خطأً دون حفظ هذه الفعالية
+          other: حال %{count} خطأ دون حفظ هذه الفعالية
+        basics: الأساسيات
+        branding: الهوية البصرية
+        parents: الفعاليات الأصلية
+        content: المحتوى
+        publishing: النشر
+        event_name_slug: المعرّف النصي لاسم الفعالية
+        event_variation_slug: المعرّف النصي لنسخة الفعالية
+        tags: الوسوم
+        host: المؤسسة المستضيفة
+        timing: الجدول والبث
+        broadcast: البث
+        manual_end: إنهاء يدوي
+        closed: انتهى البث
+        waiting: في انتظار الإيقاف اليدوي
+        starts: وقت البدء
+        ends: وقت الانتهاء
+        automatic: تلقائي
+        custom: مخصص
+        stream_data: بيانات البث والفعالية
+        stream_url: رابط البث الأساسي
+        full_details: سياق API والوكلاء
+        no_details: لم تُقدَّم تفاصيل إضافية.
+        billboards: اللوحات الإعلانية المُنشأة
+        end_broadcast: إنهاء البث
+        end_confirm: هل تريد إنهاء هذا البث وإزالة جميع اللوحات الإعلانية النشطة؟
+        test_stream: اختبار انتقال البث
+        display_area: منطقة العرض
+        billboard_settings: إعدادات المسؤول
+        broadcast_live: يُبَثّ الآن
+        broadcast_scheduled: مجدول للبث مع بدء الفعالية
+        broadcast_off: غير منشورة
+        no_billboards: لا توجد لوحات إعلانية بعد. تحقق من إعدادات البث أو انتظر اكتمال الإنشاء.
+        email_signups: مراسلة جميع المسجلين
+        deleted_user: مستخدم محذوف
+        role_for: المسار أو الدور في %{title}
+        edit_short: تعديل
+        preview_short: عرض
+        menu: قائمة المسؤول
+        heading: الفعاليات
+        new: فعالية جديدة
+        edit: تعديل الفعالية
+        edit_title: تعديل %{title}
+        directory: عرض الدليل
+        preview: عرض الفعالية
+        preview_title: عرض %{title}
+        manage_title: إدارة %{title}
+        delete: حذف
+        delete_confirm: هل تريد حذف %{title}؟
+        sections: أقسام الفعالية
+        view: تخطيط القائمة
+        title: العنوان
+        type: النوع
+        status_label: الحالة
+        actions: الإجراءات
+        schedule: الجدول
         fork: تفريع
         fork_event: تفريع الفعالية
         status:
@@ -836,7 +956,7 @@ ar:
           allow_articles: السماح بالمنشورات
           allow_articles_description: السماح بوسم المنشورات بهذه الفعالية مباشرة وعرضها في صفحة الفعالية بعد بدئها.
           priority_elevation: رفع الأولوية
-          priority_elevation_description: يضمن لهذه الفعالية مكانًا في الشريط الجانبي المرفوع بالصفحة الرئيسية، الذي يسرد الفعاليات زمنيًا (الأقرب أولًا). ويفعّل خيار «مرفوعة» تلقائيًا.
+          priority_elevation_description: يمنح هذه الفعالية أفضلية في المواضع الخمسة بالشريط الجانبي المرفوع في الصفحة الرئيسية. يُعرض أولًا البث المباشر الجاري تشغيله حاليًا، وتُسرد الفعاليات الأخرى حسب وقت البدء (الأقرب أولًا). ويفعّل خيار «مرفوعة» تلقائيًا.
           time_zone: المنطقة الزمنية للعرض
           time_zone_description: 'منطقة IANA اختيارية (مثال: ''America/New_York'' أو ''UTC'').'
           registration_url: رابط التسجيل الخارجي
@@ -992,3 +1112,7 @@ ar:
           hidden_by_default_desc_html: لا تزال اللوحات الإعلانية تُسلَّم إلى موضع العرض هذا لكنها تُعرض مخفية ولا تسجّل أي مرات ظهور حتى يكشفها منطق الواجهة الأمامية باستخدام %{reveal_call}. وتحمل اللوحات المعروضة %{placement_attribute}.
           fully_cached: مخزّنة مؤقتًا بالكامل
           fully_cached_desc: تقديم استجابة مخزّنة مؤقتًا واحدة لكل موقع زائر لموضع العرض هذا، تُشارَك بين جميع المنشورات والصفحات وبين الزوار المسجّلين دخولهم أيضًا، وذلك وفق مدة انتهاء التخزين المؤقت أعلاه. تُعرض هنا فقط اللوحات الإعلانية التي لا تستهدف وسومًا أو منشورات أو صفحات أو شرائح جمهور أو أدوارًا أو حالات إكمال استبيان أو أنواع متصفحات. تحتفظ المنشورات التي يلغي مؤلفوها الاشتراك في عرض الرعاة القريبين بالسلوك القياسي. يؤثر ذلك فقط في اللوحات الإعلانية المحمّلة بشكل منفصل عن الصفحة، لا تلك المعروضة داخلها (مثل الشريط الجانبي للصفحة الرئيسية).
+      settings:
+        data_exports:
+          heading: تصدير البيانات
+          export_images_max_size_mb_label: الحد الأقصى لحجم صور المنشورات المضمّنة (ميغابايت)

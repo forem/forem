@@ -184,6 +184,7 @@ ar:
       updated: تم تحديث الصفحة.
       created: تم إنشاء الصفحة.
       deleted: تم حذف الصفحة.
+      cannot_fork_embed_html: لا يمكن نسخ صفحات HTML المضمّنة إلى صفحات مستقلة.
       code_of_conduct:
         title: مدونة السلوك
         description: صفحة تصف السلوك المتوقع على هذه المنصة

@@ -116,6 +116,21 @@ ar:
     follower_engagement_detail: (%{engaged} من %{total})
     dashboard_analytics_no_data: لا توجد بيانات متاحة لهذه الفترة
     dashboard_analytics_no_referrers: لا توجد مصادر زيارات بعد
+    dashboard_analytics_view_as_table: عرض كجدول
+    dashboard_analytics_date: التاريخ
+    dashboard_analytics_chart_aria_label: مخطط %{title} من %{start} إلى %{end}
+    dashboard_analytics_chart_aria_label_single: مخطط %{title} ليوم %{date}
+    dashboard_analytics_chart_range_aria_label: محدد النطاق الزمني لمخطط %{title}
+    dashboard_analytics_series_total: الإجمالي
+    dashboard_analytics_series_likes: الإعجابات
+    dashboard_analytics_series_unicorns: اليونيكورن
+    dashboard_analytics_series_exploding_heads: الرؤوس المنفجرة
+    dashboard_analytics_series_raised_hands: الأيدي المرفوعة
+    dashboard_analytics_series_fire: النار
+    dashboard_analytics_series_gems: الجواهر
+    dashboard_analytics_series_reads: القراءات
+    dashboard_analytics_series_avg_read_time: متوسط وقت القراءة (بالثواني)
+    dashboard_analytics_series_total_followers: إجمالي المتابعين
     stats_by: حسب
     editor_new_title: عنوان المنشور الجديد هنا...
     editor_body_placeholder: اكتب محتوى منشورك هنا...
@@ -552,5 +567,5 @@ ar:
     pagination: ترقيم صفحات الأرشيف
     previous: السابق
     next: التالي
-    page_of: صفحة %{page} من %{pages} · %{total} فعالية
+    page_of: صفحة %{page} من %{pages} · إجمالي الفعاليات %{total}
     back_to_upcoming: رجوع إلى الفعاليات القادمة

@@ -2,6 +2,10 @@
 ar:
   views:
     organization_settings:
+      related_tags:
+        heading: الوسوم ذات الصلة
+        description: يمكن للمنشورات التي تحمل أيًّا من هذه الوسوم أن تعرض بطاقة مؤسستك في الشريط الجانبي للمنشور، بعد المؤسسات التي يسميها الكاتب. حتى %{max} من الوسوم، مفصولة بفواصل.
+        label: الوسوم
       page:
         heading: صفحة مؤسسة قابلة للتخصيص بالكامل
         cover_image: صورة الغلاف
@@ -82,7 +86,7 @@ ar:
         embed_content_label: HTML مخصص (معزول)
         embed_content_placeholder: "<!DOCTYPE html>\n<html>\n  <head>\n    <meta charset=\"utf-8\">\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 16px; }\n    </style>\n  </head>\n  <body>\n    <h2>Interactive Widget</h2>\n    <script>\n      // Runs inside a strictly sandboxed opaque origin (no cookie or user data access)\n    </script>\n  </body>\n</html>"
         embed_sandbox_notice_title: عزل صارم
-        embed_sandbox_notice_body: يمكن عرض هذه الصفحة فقط عبر إطارات iframe من {% embed ... %} أو {% page ... %}، ولا يمكن فتحها مباشرة في علامة تبويب بالمتصفح. تدعم الصفحة العناصر <style> و<script> والنماذج وروابط target="_blank" المخصصة، بينما تُحظر ملفات تعريف الارتباط وتخزين المتصفح وبيانات مستخدم الصفحة الأصلية حظرًا تامًا.
+        embed_sandbox_notice_body: يمكن عرض هذه الصفحة فقط عبر إطارات iframe من {% embed ... %} أو {% page ... %}، ولا يمكن فتحها مباشرة في علامة تبويب بالمتصفح. تُدعم عناصر <style> و<script> المضمّنة ووسائط الموقع نفسه وروابط target="_blank"، بينما تُحظر حظرًا تامًا النصوص البرمجية الخارجية وأوراق الأنماط الخارجية وطلبات الشبكة الصادرة وإرسال النماذج وملفات تعريف الارتباط وتخزين المتصفح وبيانات مستخدم الصفحة الأصلية.
         embed_preview_error: تعذّر عرض المعاينة المعزولة حاليًا.
         embed_usage_label: وسم تضمين Liquid
       header_cta:

@@ -10,11 +10,27 @@ ar:
       heading:
         default: الوسوم
         search_results: نتائج البحث عن %{q}
+      empty: لا توجد وسوم متاحة بعد.
       search:
         aria_labels:
           search_input: مصطلح البحث عن وسم
           submit: بحث في الوسوم
+        clear: مسح البحث
+        no_results: لا توجد وسوم مطابقة لـ "%{q}".
         placeholder: ابحث عن وسم
+        results_count:
+          zero: لا توجد وسوم مطابقة
+          one: وسم واحد مطابق
+          two: وسمان مطابقان
+          few: '%{count} وسوم مطابقة'
+          many: '%{count} وسمًا مطابقًا'
+          other: '%{count} وسم مطابق'
+        results_count_overflow: 'الوسوم المطابقة: %{count}+'
+      sort:
+        alphabetical: أ–ي
+        aria_label: ترتيب الوسوم
+        popular: الأكثر منشورات
+        trending: الرائجة
       edit:
         meta:
           title: تعديل %{tag}
