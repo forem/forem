@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardCommunityWellness, type: :service do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
 
   def create_wellness_badge(weeks)
     create(:badge, title: "#{weeks} Week Community Wellness Streak",
@@ -20,7 +24,7 @@ RSpec.describe Badges::AwardCommunityWellness, type: :service do
   # and serialization, while the service examples below cover streak decisions.
   it "awards the longest streak through the real comment query", :aggregate_failures do
     badge = create_wellness_badge(32)
-    article = create(:article, user: user)
+    article = create(:article, user: user, with_tags: false, with_main_image: false)
     32.times do |week|
       2.times { create_comment_time_ago(user.id, (8 + (week * 7)).days.ago, commentable: article) }
     end
@@ -39,7 +43,7 @@ RSpec.describe Badges::AwardCommunityWellness, type: :service do
     it "awards every milestone to its user in one batch", :aggregate_failures do
       users_by_week = [1, 2, 4, 8, 16, 24, 32].to_h do |weeks|
         create_wellness_badge(weeks)
-        recipient = create(:user)
+        recipient = create(:user, :without_profile, profile_image: nil)
         results << query_result(recipient, weeks: (1..weeks).to_a, counts: Array.new(weeks, 2))
         [weeks, recipient]
       end
