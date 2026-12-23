@@ -11,7 +11,7 @@ module Ga
     def perform(client_id, event_params, options = {}) # rubocop:disable Style/OptionHash
       opts = options.is_a?(Hash) ? options : {}
       user_agent = opts["user_agent"] || event_params&.[]("user_agent")
-      return if FallbackPayload.bot_user_agent?(user_agent)
+      return if FallbackPayload.bot_user_agent?(user_agent) && !AgentPages::Audience.reader?(user_agent)
 
       subforem_id = opts["subforem_id"]
       measurement_id = Settings::General.ga_analytics_4_id(subforem_id: subforem_id)

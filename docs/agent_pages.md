@@ -26,7 +26,22 @@ This guide documents Forem's vendor-agnostic **Agent Pages** architecture: servi
 
 When the public reader is enabled, public pages advertise a Markdown alternate in the HTML head and the HTTP `Link` header. Fetch `/index.md` for the homepage, append `.md` to a content URL, or send `Accept: text/markdown` to the HTML URL. Feeds, articles, profiles, podcasts and tags use their existing document builders. Other pages (including events, the calendar, tag directory and informational pages) use their server-rendered HTML; a new page using the public application layout needs no extra route or builder. This applies to signed-out GET and HEAD requests, not account pages, token links, fragments or API responses. The Markdown response links back to the HTML page. HTML wins when preferred; a wildcard alone does not opt a browser into Markdown. Responses vary on `Accept`.
 
-This explicit reader mode respects the configured path prefixes and does not require enabling automatic User-Agent routing. It does not request ads or record impressions for an unrecognized reader. Existing agent, fetcher and preview modes retain their own settings. Fastly isolates Markdown requests from cached browser HTML; ordinary browsers still use their normal cache key.
+This explicit reader mode respects the configured path prefixes and does not require enabling automatic User-Agent routing. It shows billboards and records impressions and page views for readers, as described below. Existing agent, fetcher and preview modes retain their own settings. Fastly isolates Markdown requests from cached browser HTML; ordinary browsers still use their normal cache key.
+
+#### Who counts as a reader
+
+HTML pages record page views and billboard impressions from JavaScript, which skips self-identified bots. Markdown runs no JavaScript, so `AgentPages::Audience` applies the equivalent rule on the server:
+
+- **Counted**: agents that fetch a page for a person (registry types `user-triggered` and `dev-tool`, such as Claude Code and ChatGPT-User) and clients that don't identify themselves as a bot.
+- **Not counted, and shown no billboard**: crawlers and search indexers (such as GPTBot, ClaudeBot and Bingbot), and requests without a User-Agent.
+
+Each `GET` answered with a page is recorded in the same places as an HTML page:
+
+- **Billboards**: a `BillboardEvent` impression, feeding the same counts, caps and pacing. Public Markdown uses the `agent_post` and `agent_page` placement areas and the **Agent ad delivery mode** setting; `none` turns its ads off.
+- **Page views**: `PageView` rows and `articles.page_views_count`, sampled 1 in 10 and counted as 10, like signed-out HTML visits. The row keeps the `user_agent`, which tells agents apart.
+- **Google Analytics 4**: a `page_view` event through the Measurement Protocol with `content_format` set to `markdown` or `html`; register it as a custom dimension to separate this traffic. It needs the GA4 measurement ID and API secret, and is not sent where signed-out visitors must answer the cookie banner first.
+
+Agent mode records page views by the same rule, and keeps recording billboard impressions for every agent an admin enables. `HEAD` requests, previews, fetchers and errors record nothing. User-Agents can be faked, so treat these counts as you would any anonymous traffic.
 
 DEV declares `search=yes, ai-input=yes` in the wildcard group of `/robots.txt` on its own hostname. It makes no declaration on training. Other communities have no default declaration. Operators can set `ROBOTS_CONTENT_SIGNAL_SEARCH`, `ROBOTS_CONTENT_SIGNAL_AI_INPUT`, and `ROBOTS_CONTENT_SIGNAL_AI_TRAIN` independently to `yes` or `no` to publish their own policy. These settings do not apply to organization-owned custom domains or private communities; existing crawl restrictions are unchanged.
 
@@ -238,7 +253,7 @@ Key behaviors (see also [Billboards Guide](billboards.md)):
 
 - **Authoring**: Use `render_mode: "forem_markdown"` with concise, factual, source-cited copy and zero hidden instructions. Forem automatically ensures a clear disclosure header (`Sponsored`, `From <Org>`, `Featured`, or `custom_display_label`) appears first if not already present in `body_markdown`.
 - **Automatic `?bb=<id>` Attribution**: Markdown links `[label](https://...)` and `[label](/path)` automatically receive `?bb=<billboard_id>` when rendered into agent pages.
-- **Server-Side Impression Tracking**: Because AI agents do not run JavaScript or `IntersectionObserver`, Forem records impressions server-side via `BillboardEvent.create_with_async_commit` + throttled `Billboards::DataUpdateWorker` on live, non-preview `GET` agent requests.
+- **Server-Side Impression Tracking**: Because AI agents do not run JavaScript or `IntersectionObserver`, Forem records impressions server-side via `BillboardEvent.create_with_async_commit` + throttled `Billboards::DataUpdateWorker` on live, non-preview `GET` agent requests, and on public Markdown requests from readers (see [Who counts as a reader](#who-counts-as-a-reader)).
 - **Full Billboard Platform Support**: `BillboardCampaign` shared expiration & caps, `ideal_daily_impressions` 10-minute titration/pacing, `BillboardPlacementAreaConfig` delivery rates (`signed_out_rate`) & selection weights, `exclude_article_ids`, author `permit_adjacent_sponsors?` opt-outs, geolocation targeting, and `/api/billboards` REST API all work identically to browser billboards.
 
 ---

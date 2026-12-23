@@ -86,9 +86,10 @@ module Articles
     # Authoritative bot filter. The client gate in baseTracking.js can be
     # bypassed by any non-browser client that POSTs to /page_views directly,
     # so self-identified crawlers must also be dropped here before a row is
-    # written. Shares the server-side list that mirrors isBot.js.
+    # written. Shares the server-side list that mirrors isBot.js, except for
+    # agents reading for a person, whose views AgentPages records server-side.
     def bot_user_agent?(user_agent)
-      Ga::FallbackPayload.bot_user_agent?(user_agent)
+      Ga::FallbackPayload.bot_user_agent?(user_agent) && !AgentPages::Audience.reader?(user_agent)
     end
   end
 end
