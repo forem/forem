@@ -88,8 +88,7 @@ async function handleClick({ target, currentTarget: list }) {
     reloadRequired =
       !response ||
       response.redirected ||
-      response.status < 400 ||
-      response.status >= 500;
+      !(response.status >= 400 && response.status < 500);
     if (!card.isConnected) return;
     if (!response) {
       showUserAlertModal(list.dataset.updateError, '', 'OK');

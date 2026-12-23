@@ -8,6 +8,8 @@ en:
       load_more: "Load more"
       load_more_error: "Couldn’t load more items."
       retry_counts: "Retry counts"
+      refresh_list: "Refresh list"
+      refresh_list_message: "The list may have changed. Refresh it to continue."
       number_format:
         separator: "."
         delimiter: ","

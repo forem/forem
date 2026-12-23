@@ -17,10 +17,15 @@ export function initializeFollows(root, lifetime) {
   const tagActionPending = () =>
     list.querySelector('[data-tag-id][aria-busy="true"]') !== null;
   const reloadRequired = () => list.dataset.dashboardReloadRequired === 'true';
+  const refreshPromptShown = () => more.dataset.refreshPromptShown === 'true';
 
   function updateLoading() {
     const loading = !reloadRequired() && (pending || deferred);
-    link.textContent = loading ? link.dataset.loading : label;
+    link.textContent = refreshPromptShown()
+      ? link.dataset.refreshLabel || label
+      : loading
+        ? link.dataset.loading
+        : label;
     list.setAttribute('aria-busy', loading);
   }
 
@@ -31,20 +36,36 @@ export function initializeFollows(root, lifetime) {
   }
 
   function requireReload() {
+    const requested = pending || deferred;
     list.dataset.dashboardReloadRequired = 'true';
     clearDeferred();
+    load.cancel();
+    if (requested) showRefreshPrompt();
+  }
+
+  function showRefreshPrompt() {
+    if (refreshPromptShown()) return;
+    more.dataset.refreshPromptShown = 'true';
+    updateLoading();
     observer?.disconnect();
+    error.textContent = error.dataset.refreshMessage || error.textContent;
     error.hidden = false;
+  }
+
+  function waitForTagActions() {
+    clearTimeout(waitTimer);
+    // If the actions stop settling, their effects on the offset are unknown.
+    waitTimer = setTimeout(requireReload, 15000);
   }
 
   function deferPage() {
     if (deferred) return;
     deferred = true;
+    load.cancel();
     updateLoading();
     observer?.disconnect();
     error.hidden = true;
-    // If the action never settles, its effect on the offset is unknown.
-    waitTimer = setTimeout(requireReload, 15000);
+    waitForTagActions();
   }
 
   lifetime.addEventListener('abort', clearDeferred, { once: true });
@@ -60,7 +81,7 @@ export function initializeFollows(root, lifetime) {
     },
     onError() {
       // Keep a manual retry. Do not loop on 4xx or 5xx responses.
-      error.hidden = false;
+      if (!deferred && !reloadRequired()) error.hidden = false;
     },
     async load(signal) {
       const url = new URL(link.href);
@@ -114,12 +135,14 @@ export function initializeFollows(root, lifetime) {
   }
 
   function loadMore() {
-    if (!pending && more.isConnected) requestPage();
+    if (lifetime.aborted || pending || !more.isConnected) return;
+    if (reloadRequired()) showRefreshPrompt();
+    else requestPage();
   }
 
   listenUntilAbort(lifetime, link, 'click', (event) => {
     event.preventDefault();
-    if (reloadRequired()) {
+    if (refreshPromptShown()) {
       window.location.reload();
       return;
     }
@@ -140,13 +163,12 @@ export function initializeFollows(root, lifetime) {
     if (!more.isConnected) return;
     if (reloadRequired()) {
       requireReload();
-    } else if (deferred && !tagActionPending()) {
-      requestPage();
+    } else if (deferred) {
+      if (tagActionPending()) waitForTagActions();
+      else requestPage();
     }
   });
-  if (reloadRequired()) {
-    requireReload();
-  } else if (window.IntersectionObserver) {
+  if (!refreshPromptShown() && window.IntersectionObserver) {
     observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) loadMore();

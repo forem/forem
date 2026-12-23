@@ -64,6 +64,28 @@ describe('dashboard request lifetimes', () => {
     expect(load.mock.calls[1][0].aborted).toBe(false);
   });
 
+  it('cancels a request silently and permits another request', async () => {
+    jest.useFakeTimers();
+    let reject;
+    load.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+    );
+    const first = request();
+    request.cancel();
+    expect(load.mock.calls[0][0].aborted).toBe(true);
+    expect(setLoading).toHaveBeenLastCalledWith(false);
+    jest.runAllTimers();
+    expect(onError).not.toHaveBeenCalled();
+    reject(new Error('Request canceled'));
+    await first;
+    expect(onError).not.toHaveBeenCalled();
+    await request();
+    expect(load.mock.calls[1][0].aborted).toBe(false);
+    expect(setLoading).toHaveBeenLastCalledWith(false);
+  });
+
   it('cancels on navigation and ignores retries from a detached page', async () => {
     jest.useFakeTimers();
     load.mockReturnValueOnce(new Promise(() => {}));

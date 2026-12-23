@@ -45,8 +45,8 @@ describe('dashboard follow loading', () => {
           <div id="follows-1" data-tag-id="1"><button class="follow-button">Rails</button></div>
         </div>
         <div data-dashboard-more>
-          <span role="status" hidden>Failed</span>
-          <a href="/dashboard/following_tags?offset=1&per_page=1" data-loading="Loading">More</a>
+          <span role="status" data-refresh-message="The list may have changed. Refresh it to continue." hidden>Failed</span>
+          <a href="/dashboard/following_tags?offset=1&per_page=1" data-loading="Loading" data-refresh-label="Refresh list">More</a>
         </div>
         <div data-dashboard-empty hidden>No tags</div>
       </main>`;
@@ -239,6 +239,7 @@ describe('dashboard follow loading', () => {
       await flush();
       expect(window.fetch).toHaveBeenCalledTimes(3);
       expect(link.href).toContain('offset=1');
+      expect(window.fetch.mock.calls[0][1].signal.aborted).toBe(true);
 
       pendingPage.resolve(response(null));
       await flush();
@@ -258,7 +259,78 @@ describe('dashboard follow loading', () => {
     },
   );
 
-  it.each(['network', 'server'])(
+  it('waits for healthy overlapping actions even when the total wait exceeds 15 seconds', async () => {
+    jest.useFakeTimers();
+    list.insertAdjacentHTML(
+      'beforeend',
+      '<div id="follows-2" data-tag-id="2"><button class="hide-button">Hide Ruby</button></div>',
+    );
+    link.href = '/dashboard/following_tags?offset=2&per_page=1';
+    const firstMutation = deferredResponse();
+    const secondMutation = deferredResponse();
+    window.fetch
+      .mockReturnValueOnce(firstMutation.promise)
+      .mockReturnValueOnce(secondMutation.promise)
+      .mockResolvedValueOnce(response(3));
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+
+    list.querySelector('.follow-button').click();
+    link.click();
+    jest.advanceTimersByTime(9000);
+    list.querySelector('.hide-button').click();
+    jest.advanceTimersByTime(1000);
+    firstMutation.resolve({ ok: true });
+    await flush();
+    jest.advanceTimersByTime(7000);
+    expect(link.textContent).toBe('Loading');
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
+    secondMutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch).toHaveBeenCalledTimes(3);
+    expect(window.fetch.mock.calls[2][0]).toContain('offset=0');
+    expect(list.firstElementChild.id).toBe('follows-3');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('ignores a superseded page failure and timeout while another tag action is pending', async () => {
+    jest.useFakeTimers();
+    list.insertAdjacentHTML(
+      'beforeend',
+      '<div id="follows-2" data-tag-id="2"><button class="hide-button">Hide Ruby</button></div>',
+    );
+    link.href = '/dashboard/following_tags?offset=2&per_page=1';
+    const pendingPage = deferredResponse();
+    const firstMutation = deferredResponse();
+    const secondMutation = deferredResponse();
+    window.fetch
+      .mockReturnValueOnce(pendingPage.promise)
+      .mockReturnValueOnce(firstMutation.promise)
+      .mockReturnValueOnce(secondMutation.promise)
+      .mockResolvedValueOnce(response(3));
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+
+    intersect();
+    jest.advanceTimersByTime(10000);
+    list.querySelector('.follow-button').click();
+    list.querySelector('.hide-button').click();
+    firstMutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    jest.advanceTimersByTime(5000);
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
+    pendingPage.reject(new Error('Page request failed'));
+    await flush();
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
+    expect(link.textContent).toBe('Loading');
+    secondMutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch.mock.calls[3][0]).toContain('offset=0');
+    expect(list.firstElementChild.id).toBe('follows-3');
+  });
+
+  it.each(['network', 'server', 'unknown'])(
     'requires a fresh list after an unconfirmed tag action (%s error)',
     async (failure) => {
       const pendingPage = deferredResponse();
@@ -277,12 +349,19 @@ describe('dashboard follow loading', () => {
       if (failure === 'network') {
         mutation.reject(new Error('Connection lost'));
       } else {
-        mutation.resolve({ ok: false, status: 503 });
+        mutation.resolve({
+          ok: false,
+          status: failure === 'server' ? 503 : undefined,
+        });
       }
       await flush();
       expect(window.fetch).toHaveBeenCalledTimes(2);
       expect(list.children).toHaveLength(1);
       expect(root.querySelector('[role="status"]').hidden).toBe(false);
+      expect(link.textContent).toBe('Refresh list');
+      expect(root.querySelector('[role="status"]').textContent).toBe(
+        'The list may have changed. Refresh it to continue.',
+      );
       expect(root.querySelector('[data-dashboard-more]')).not.toBeNull();
 
       // A restored page must not trust the offset of the uncertain mutation.
@@ -291,7 +370,8 @@ describe('dashboard follow loading', () => {
       document.body.appendChild(root);
       page = new AbortController();
       initializeFollows(root, page.signal);
-      intersect();
+      expect(link.textContent).toBe('Refresh list');
+      expect(window.IntersectionObserver).toHaveBeenCalledTimes(1);
       expect(reload).not.toHaveBeenCalled();
       expect(window.fetch).toHaveBeenCalledTimes(2);
       link.click();
@@ -299,6 +379,47 @@ describe('dashboard follow loading', () => {
       expect(window.fetch).toHaveBeenCalledTimes(2);
     },
   );
+
+  it.each([true, false])(
+    'only offers recovery when the user reaches or requests pagination (observer: %s)',
+    async (hasObserver) => {
+      if (!hasObserver) delete window.IntersectionObserver;
+      window.fetch.mockRejectedValueOnce(new Error('Connection lost'));
+      initializeFollows(root, page.signal);
+      initializeTagActions(list);
+
+      list.querySelector('button').click();
+      await flush();
+      expect(root.querySelector('[role="status"]').hidden).toBe(true);
+      expect(link.textContent).toBe('More');
+      if (hasObserver) intersect();
+      else link.click();
+      expect(root.querySelector('[role="status"]').hidden).toBe(false);
+      expect(link.textContent).toBe('Refresh list');
+      expect(window.fetch).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+      link.click();
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('cancels a pending page immediately when a tag action has an uncertain outcome', async () => {
+    const pendingPage = deferredResponse();
+    window.fetch
+      .mockReturnValueOnce(pendingPage.promise)
+      .mockRejectedValueOnce(new Error('Connection lost'));
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+
+    intersect();
+    list.querySelector('button').click();
+    await flush();
+    expect(window.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(link.textContent).toBe('Refresh list');
+    pendingPage.resolve(response(2));
+    await flush();
+    expect(list.children).toHaveLength(1);
+  });
 
   it('offers a fresh list after a stalled tag action defers pagination for too long', async () => {
     jest.useFakeTimers();
@@ -315,7 +436,7 @@ describe('dashboard follow loading', () => {
     expect(root.querySelector('[role="status"]').hidden).toBe(true);
     jest.advanceTimersByTime(1);
     expect(root.querySelector('[role="status"]').hidden).toBe(false);
-    expect(link.textContent).toBe('More');
+    expect(link.textContent).toBe('Refresh list');
     expect(list.getAttribute('aria-busy')).toBe('false');
     expect(window.fetch).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
@@ -349,7 +470,12 @@ describe('dashboard follow loading', () => {
     document.body.appendChild(root);
     page = new AbortController();
     initializeFollows(root, page.signal);
+    expect(root.querySelector('[role="status"]').hidden).toBe(true);
+    expect(link.textContent).toBe('More');
+    link.click();
     expect(root.querySelector('[role="status"]').hidden).toBe(false);
+    expect(link.textContent).toBe('Refresh list');
+    expect(reload).not.toHaveBeenCalled();
     link.click();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(window.fetch).toHaveBeenCalledTimes(1);
