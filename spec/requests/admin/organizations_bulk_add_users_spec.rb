@@ -1,11 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Admin Bulk Add Users to Organization" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:regular_user) { create(:user) }
-  let(:organization) { create(:organization) }
-  let(:user1) { create(:user, username: "dev_alice") }
-  let(:user2) { create(:user, username: "dev_bob") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user1, refind: true) { create(:user, :without_profile, profile_image: nil, username: "dev_alice") }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil, username: "dev_bob") }
 
   describe "POST /admin/content_manager/organizations/:id/bulk_add_users" do
     it "denies access to non-admin users" do
