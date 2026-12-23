@@ -1,5 +1,7 @@
 import { h } from 'preact';
+import { useContext } from 'preact/hooks';
 import PropTypes from 'prop-types';
+import { EditorLabels } from '../EditorLabels';
 import { Modal, ButtonNew as Button } from '@crayons';
 
 const OPTIONS = [
@@ -26,9 +28,14 @@ const OPTIONS = [
 export const AiDisclosureModal = ({
   currentValue = 'not_disclosed',
   isOpen,
+  answered = false,
+  evidence = null,
+  publishLabel,
+  onPublish,
   onClose,
   onChange,
 }) => {
+  const labels = useContext(EditorLabels);
   const handleSelect = (val) => {
     if (typeof onChange === 'function') {
       onChange({
@@ -44,6 +51,17 @@ export const AiDisclosureModal = ({
 
   if (!isOpen) return null;
 
+  const options = [
+    ...OPTIONS,
+    {
+      value: 'not_disclosed',
+      title: labels.not_disclosed || 'Not disclosed',
+      description:
+        labels.not_disclosed_description ||
+        'Prefer not to say how AI was used for this post.',
+    },
+  ];
+
   return (
     <Modal
       title="AI Tooling Usage Disclosure"
@@ -53,12 +71,33 @@ export const AiDisclosureModal = ({
     >
       <div className="p-4">
         <p className="fs-base color-base-70 mb-4">
-          Disclose the extent to which artificial intelligence tools were used to research, write, or generate this post.
+          {labels.disclosure_intro ||
+            'It’s fine to use AI in your posts. Choose the option that best describes how you used it, so readers know what they’re reading.'}
         </p>
 
+        {onPublish && (
+          <p className="crayons-notice crayons-notice--warning fs-s mb-4">
+            {labels.disclosure_required ||
+              'Choose how AI was used before you publish.'}
+          </p>
+        )}
+
+        {evidence && (
+          <p className="crayons-notice fs-s mb-4">
+            {labels.disclosure_evidence || 'Found in your post:'}{' '}
+            <q>{evidence.excerpt}</q>
+          </p>
+        )}
+
         <div className="flex flex-col gap-3">
-          {OPTIONS.map((opt) => {
-            const isSelected = currentValue === opt.value;
+          {options.map((opt) => {
+            const isSelected =
+              currentValue === opt.value &&
+              (answered || opt.value !== 'not_disclosed');
+            const isSuggested = evidence?.level === opt.value;
+            const badge = isSuggested
+              ? labels.disclosure_suggested || 'Suggested'
+              : opt.badge;
             const inputId = `ai_disclosure_opt_${opt.value}`;
             return (
               <label
@@ -72,7 +111,9 @@ export const AiDisclosureModal = ({
                   type="radio"
                   id={inputId}
                   aria-labelledby={`${inputId}-title`}
-                  aria-describedby={`${inputId}-description`}
+                  aria-describedby={`${
+                    isSuggested ? `${inputId}-badge ` : ''
+                  }${inputId}-description`}
                   name="aiDisclosureLevelRadio"
                   value={opt.value}
                   checked={isSelected}
@@ -90,12 +131,15 @@ export const AiDisclosureModal = ({
                     <span id={`${inputId}-title`} className="fs-base fw-bold">
                       {opt.title}
                     </span>
-                    <span
-                      className="fs-xs px-2 py-0.5 radius-default bg-base-20 color-base-70 fw-medium shrink-0 text-center inline-flex items-center justify-center"
-                      style={{ width: '100px' }}
-                    >
-                      {opt.badge}
-                    </span>
+                    {badge && (
+                      <span
+                        id={`${inputId}-badge`}
+                        className="fs-xs px-2 py-0.5 radius-default bg-base-20 color-base-70 fw-medium shrink-0 text-center inline-flex items-center justify-center"
+                        style={{ width: '100px' }}
+                      >
+                        {badge}
+                      </span>
+                    )}
                   </span>
                   <span
                     id={`${inputId}-description`}
@@ -109,20 +153,16 @@ export const AiDisclosureModal = ({
           })}
         </div>
       </div>
-      <div className="flex justify-between items-center gap-2 p-4 border-t border-base-20">
-        <div>
-          {currentValue && currentValue !== 'not_disclosed' && (
-            <Button
-              variant="ghost"
-              onClick={() => handleSelect('not_disclosed')}
-            >
-              Clear selection
-            </Button>
-          )}
-        </div>
-        <Button variant="primary" onClick={() => onClose()}>
-          Done
-        </Button>
+      <div className="flex justify-end items-center gap-2 p-4 border-t border-base-20">
+        {onPublish ? (
+          <Button variant="primary" onClick={onPublish} disabled={!answered}>
+            {publishLabel}
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={() => onClose()}>
+            Done
+          </Button>
+        )}
       </div>
     </Modal>
   );
@@ -131,6 +171,13 @@ export const AiDisclosureModal = ({
 AiDisclosureModal.propTypes = {
   currentValue: PropTypes.string,
   isOpen: PropTypes.bool.isRequired,
+  answered: PropTypes.bool,
+  evidence: PropTypes.shape({
+    level: PropTypes.string.isRequired,
+    excerpt: PropTypes.string.isRequired,
+  }),
+  publishLabel: PropTypes.string,
+  onPublish: PropTypes.func,
   onClose: PropTypes.func.isRequired,
   onChange: PropTypes.func.isRequired,
 };
