@@ -1,4 +1,5 @@
 import { h } from 'preact';
+import { useState } from 'preact/hooks';
 import {
   render,
   fireEvent,
@@ -91,6 +92,35 @@ describe('<ArticleCoverImage />', () => {
     fireEvent.click(changeCover);
     expect(getByRole('dialog', { name: 'Change Cover' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Upload Image' })).toBeInTheDocument();
+  });
+
+  it('does not show a removed cover video link when reopening the dialog on a phone', () => {
+    stubMobileViewport();
+    const videoUrl = 'https://youtu.be/Wb8Tq_HD4E8';
+
+    const Editor = () => {
+      const [videoSourceUrl, setVideoSourceUrl] = useState(videoUrl);
+      return (
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable={false}
+          videoSourceUrl={videoSourceUrl}
+          onVideoUrlChange={setVideoSourceUrl}
+        />
+      );
+    };
+
+    const { getByTestId } = render(<Editor />);
+    fireEvent.click(getByTestId('add-cover-video-btn'));
+    expect(getByTestId('video-url-input')).toHaveValue(videoUrl);
+
+    fireEvent.click(getByTestId('remove-video-btn'));
+    fireEvent.click(getByTestId('add-cover-video-btn'));
+
+    expect(getByTestId('video-url-input')).toHaveValue('');
   });
 
   it('displays an upload input when there is no main image', () => {
