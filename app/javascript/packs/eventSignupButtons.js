@@ -5,8 +5,16 @@ import {
 } from '../utilities/billboardShadowDom';
 
 let observer;
+const statusRequests = new Map();
+const signupRequests = new Map();
+
+const matchingButtons = (nameSlug, variationSlug) =>
+  queryAllIncludingBillboardShadows(
+    `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
+  );
 
 const updateButtonState = (button, isSignedUp) => {
+  button.setAttribute('data-fetched', 'true');
   button.setAttribute('data-signed-up', isSignedUp ? 'true' : 'false');
   button.setAttribute('aria-pressed', isSignedUp ? 'true' : 'false');
 
@@ -59,10 +67,6 @@ const fetchStatuses = () => {
   );
   if (buttons.length === 0) return;
 
-  buttons.forEach((button) => {
-    button.setAttribute('data-fetched', 'true');
-  });
-
   const userStatus = document.body.getAttribute('data-user-status');
   if (userStatus === 'logged-out') {
     buttons.forEach((button) => updateButtonState(button, false));
@@ -83,6 +87,16 @@ const fetchStatuses = () => {
 
   Object.keys(eventButtons).forEach((key) => {
     const [nameSlug, variationSlug] = key.split('/');
+    if (signupRequests.has(key)) {
+      eventButtons[key].forEach((button) => {
+        button.disabled = true;
+      });
+      return;
+    }
+    if (statusRequests.has(key)) return;
+
+    const request = Symbol();
+    statusRequests.set(key, request);
     fetch(`/events/${nameSlug}/${variationSlug}/signup_status`, {
       headers: {
         Accept: 'application/json',
@@ -93,12 +107,20 @@ const fetchStatuses = () => {
         return res.json();
       })
       .then((data) => {
-        eventButtons[key].forEach((button) => {
+        if (statusRequests.get(key) !== request) return;
+        matchingButtons(nameSlug, variationSlug).forEach((button) => {
           updateButtonState(button, data.signed_up);
         });
       })
       .catch((err) => {
-        console.error('Error fetching signup status:', err);
+        if (statusRequests.get(key) === request) {
+          console.error('Error fetching signup status:', err);
+        }
+      })
+      .finally(() => {
+        if (statusRequests.get(key) === request) {
+          statusRequests.delete(key);
+        }
       });
   });
 };
@@ -125,6 +147,9 @@ const handleEventSignupClick = (e) => {
   const variationSlug = button.dataset.eventVariationSlug;
   if (!nameSlug || !variationSlug) return;
 
+  const key = `${nameSlug}/${variationSlug}`;
+  if (signupRequests.has(key)) return;
+
   const isSignedUp = button.getAttribute('data-signed-up') === 'true';
 
   if (isSignedUp) {
@@ -134,7 +159,13 @@ const handleEventSignupClick = (e) => {
     }
   }
 
-  button.disabled = true;
+  const request = Symbol();
+  signupRequests.set(key, request);
+  // A status response from before this change must not restore the old state.
+  statusRequests.delete(key);
+  matchingButtons(nameSlug, variationSlug).forEach((btn) => {
+    btn.disabled = true;
+  });
 
   const csrfToken =
     document.querySelector("meta[name='csrf-token']")?.getAttribute('content') || '';
@@ -154,24 +185,23 @@ const handleEventSignupClick = (e) => {
       return res.json();
     })
     .then((data) => {
-      const matchingButtons = queryAllIncludingBillboardShadows(
-        `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
-      );
-      matchingButtons.forEach((btn) => {
+      if (signupRequests.get(key) !== request) return;
+      matchingButtons(nameSlug, variationSlug).forEach((btn) => {
         updateButtonState(btn, data.signed_up);
       });
     })
     .catch((err) => {
+      if (signupRequests.get(key) !== request) return;
       console.error('Error during event signup:', err);
       alert('Something went wrong. Please try again.');
     })
     .finally(() => {
-      const matchingButtons = queryAllIncludingBillboardShadows(
-        `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
-      );
-      matchingButtons.forEach((btn) => {
+      if (signupRequests.get(key) !== request) return;
+      signupRequests.delete(key);
+      matchingButtons(nameSlug, variationSlug).forEach((btn) => {
         btn.disabled = false;
       });
+      fetchStatuses();
     });
 };
 
@@ -227,6 +257,15 @@ if (window.eventSignupCleanup) {
 }
 
 window.eventSignupCleanup = () => {
+  signupRequests.forEach((_request, key) => {
+    const [nameSlug, variationSlug] = key.split('/');
+    matchingButtons(nameSlug, variationSlug).forEach((btn) => {
+      btn.disabled = false;
+      btn.removeAttribute('data-fetched');
+    });
+  });
+  signupRequests.clear();
+  statusRequests.clear();
   if (observer) {
     observer.disconnect();
   }
