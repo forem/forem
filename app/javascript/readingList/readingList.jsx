@@ -54,6 +54,7 @@ export class ReadingList extends Component {
       items: [],
       itemsLoaded: false,
       loading: true,
+      searchError: null,
       itemsTotal: 0,
       availableTags: [],
       selectedTag: '',
@@ -76,27 +77,37 @@ export class ReadingList extends Component {
     this.loadInitialItems();
   }
 
-  loadInitialItems = async () => {
+  loadInitialItems = () => {
     const { statusView } = this.state;
 
-    try {
-      await this.performInitialSearch({
-        searchOptions: { status: `${statusView}` },
-      });
-    } catch {
-      return;
+    return this.performInitialSearch({
+      searchOptions: { status: `${statusView}` },
+      onSuccess: (availableTags) => {
+        const persistedAvailableTag = checkForPersistedTag(availableTags);
+        if (persistedAvailableTag) {
+          this.selectTag({
+            target: {
+              value: persistedAvailableTag,
+              skipPushState: true,
+            },
+            preventDefault() {},
+          });
+        }
+      },
+    });
+  };
+
+  retrySearch = () => {
+    const { searchError, query, selectedTag, statusView } = this.state;
+    if (searchError === 'initial') {
+      return this.loadInitialItems();
     }
 
-    const persistedAvailableTag = checkForPersistedTag(this.state.availableTags);
-    if (persistedAvailableTag) {
-      this.selectTag({
-        target: {
-          value: persistedAvailableTag,
-          skipPushState: true,
-      },
-        preventDefault(){},
-      });
-    }
+    return this.search(query, {
+      page: 0,
+      tags: selectedTag ? [selectedTag] : [],
+      statusView,
+    });
   };
 
   toggleStatusView = (event) => {
@@ -154,16 +165,16 @@ export class ReadingList extends Component {
   }
 
   renderEmptyItems() {
-    const { itemsLoaded, selectedTag = '', query } = this.state;
-    const showMessage = selectedTag.length === 0 && query.length === 0;
+    const { searchError, selectedTag, query } = this.state;
+    const showMessage = !selectedTag && !query;
 
-    if (!itemsLoaded) {
+    if (searchError) {
       return (
         <div className="align-center p-9 py-10 color-base-80">
           <p role="alert" className="fw-bold fs-l mb-4">
             {locale('core.reading_list_load_error')}
           </p>
-          <Button onClick={this.loadInitialItems}>{locale('core.retry')}</Button>
+          <Button onClick={this.retrySearch}>{locale('core.retry')}</Button>
         </div>
       );
     }

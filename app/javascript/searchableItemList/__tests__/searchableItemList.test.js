@@ -30,6 +30,7 @@ const readingList = (state = {}) => {
       hitsPerPage: 1,
       items: [],
       itemsLoaded: false,
+      searchError: null,
       showLoadMoreButton: false,
       selectedTag: '',
       statusView: 'valid,confirmed',
@@ -78,7 +79,8 @@ describe('reading list search requests', () => {
       .mockReturnValueOnce(initial.promise)
       .mockReturnValueOnce(filtered.promise);
 
-    const first = list.performInitialSearch({});
+    const onSuccess = jest.fn();
+    const first = list.performInitialSearch({ onSuccess });
     const second = list.search('ruby', { page: 0 });
 
     filtered.resolve({ result: [item(2)], total: 1 });
@@ -90,6 +92,7 @@ describe('reading list search requests', () => {
     expect(list.state.itemsTotal).toBe(1);
     expect(list.state.availableTags).toEqual(['css']);
     expect(list.state.itemsLoaded).toBe(true);
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 
   it('uses the pending search query when a tag is selected', async () => {
@@ -180,11 +183,10 @@ describe('reading list search requests', () => {
     });
     fetchSearch.mockRejectedValueOnce(new Error('Network error'));
 
-    await expect(list.search('ruby', { page: 0 })).rejects.toThrow(
-      'Network error',
-    );
-    expect(list.state.items).toEqual([item(1)]);
+    await list.search('ruby', { page: 0 });
+    expect(list.state.items).toEqual([]);
     expect(list.state.loading).toBe(false);
+    expect(list.state.searchError).toBe('search');
     expect(list.state.showLoadMoreButton).toBe(false);
 
     list.loadNextPage();
@@ -193,6 +195,7 @@ describe('reading list search requests', () => {
     fetchSearch.mockResolvedValueOnce({ result: [item(2)], total: 2 });
     await list.search('ruby', { page: 0 });
     expect(list.state.showLoadMoreButton).toBe(true);
+    expect(list.state.searchError).toBeNull();
 
     fetchSearch.mockResolvedValueOnce({ result: [item(3)], total: 2 });
     await list.loadNextPage();
@@ -210,14 +213,31 @@ describe('reading list search requests', () => {
 
     const request = list.search('', { page: 1, appendItems: true });
     pending.reject(new Error('Network error'));
-    await expect(request).rejects.toThrow('Network error');
+    await request;
     expect(list.state.loading).toBe(false);
+    expect(list.state.searchError).toBeNull();
 
     fetchSearch.mockResolvedValueOnce({ result: [item(2)], total: 2 });
     list.loadNextPage();
     await flush();
     expect(list.state.page).toBe(1);
     expect(list.state.items).toEqual([item(1), item(2)]);
+  });
+
+  it('does not show an error for a superseded request', async () => {
+    const list = readingList();
+    const older = deferred();
+    fetchSearch
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ result: [item(2)], total: 1 });
+
+    const first = list.search('ruby', { page: 0 });
+    await list.search('javascript', { page: 0 });
+    older.reject(new Error('Network error'));
+    await first;
+
+    expect(list.state.items).toEqual([item(2)]);
+    expect(list.state.searchError).toBeNull();
   });
   it.each(['initial', 'filtered'])(
     'commits the results and loading state together for a successful %s request',

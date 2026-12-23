@@ -21,7 +21,9 @@ export function selectTag(event) {
   event.preventDefault();
   const { value, dataset, skipPushState } = event.target;
   const selectedTagOrAll = value ?? dataset.tag;
-  const selectedTag = selectedTagOrAll?.match(/all tags/i) ? null : selectedTagOrAll;
+  const selectedTag = selectedTagOrAll?.match(/all tags/i)
+    ? ''
+    : selectedTagOrAll || '';
   const component = this;
   const { query, statusView } = component.state;
 
@@ -51,19 +53,29 @@ export function clearSelectedTags(event) {
 
 const activeSearches = new WeakMap();
 
-function finishSearch(component, request) {
+function failSearch(component, request, error, searchError) {
+  window.Honeybadger?.notify(error);
   if (activeSearches.get(component) !== request) return;
   activeSearches.delete(component);
-  component.setState({ loading: false });
+  component.setState({
+    loading: false,
+    searchError,
+    ...(searchError && {
+      items: [],
+      itemsLoaded: false,
+      itemsTotal: 0,
+      showLoadMoreButton: false,
+    }),
+  });
 }
 
 // Perform the initial search
-export async function performInitialSearch({ searchOptions = {} }) {
+export async function performInitialSearch({ searchOptions = {}, onSuccess }) {
   const component = this;
   const { hitsPerPage } = component.state;
   const dataHash = { page: 0, per_page: hitsPerPage };
 
-  component.setState({ loading: true });
+  component.setState({ loading: true, searchError: null });
 
   if (searchOptions.status) {
     dataHash.status = searchOptions.status.split(',');
@@ -93,8 +105,9 @@ export async function performInitialSearch({ searchOptions = {} }) {
         showLoadMoreButton: hitsPerPage < response.total,
         availableTags,
       });
+      onSuccess?.(availableTags);
     })
-    .finally(() => finishSearch(component, responsePromise));
+    .catch((error) => failSearch(component, responsePromise, error, 'initial'));
 }
 
 // Main search function
@@ -103,6 +116,7 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
 
   component.setState({
     loading: true,
+    searchError: null,
     query,
     showLoadMoreButton: appendItems && component.state.showLoadMoreButton,
   });
@@ -135,6 +149,9 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
       if (activeSearches.get(component) !== responsePromise) return;
 
       const reactions = response.result;
+      if (!Array.isArray(reactions)) {
+        throw new Error('Invalid reading list response');
+      }
       const items = appendItems ? [...existingItems, ...reactions] : reactions;
 
       activeSearches.delete(component);
@@ -147,7 +164,9 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
         showLoadMoreButton: items.length < response.total,
       });
     })
-    .finally(() => finishSearch(component, responsePromise));
+    .catch((error) =>
+      failSearch(component, responsePromise, error, appendItems ? null : 'search'),
+    );
 }
 
 // Retrieve the results in the next page
