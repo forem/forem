@@ -3,7 +3,7 @@ module AgentPages
     # Native Forem Billboard provider for Agent Pages (`agent_post` and `agent_page`
     # placement areas). Supports full Forem targeting (tags, articles, pages,
     # geolocation, campaigns, caps, pacing, delivery rates) and server-side
-    # impression recording on live non-preview agent and public Markdown GET requests.
+    # impression recording on live non-preview agent GET requests.
     class BillboardProvider
       THROTTLE_MINUTES = BillboardEventsController::THROTTLE_TIME
 

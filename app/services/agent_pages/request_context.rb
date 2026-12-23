@@ -1,6 +1,6 @@
 module AgentPages
   # Resolves whether an incoming HTTP request should be served as an Agent Page,
-  # along with its mode (`:agent`, `:preview`, `:fetcher`, `:reader`), negotiated format
+  # along with its mode (`:agent`, `:preview`, `:fetcher`), negotiated format
   # (`:markdown`, `:html`), wire Content-Type, and client metadata.
   class RequestContext
     BROWSER_UA_REGEX = %r{Mozilla/5\.0.*(?:Chrome|Firefox|Safari|Edg|Opera)}i
@@ -56,10 +56,6 @@ module AgentPages
       @mode == :fetcher
     end
 
-    def reader?
-      @mode == :reader
-    end
-
     def markdown?
       @format == :markdown
     end
@@ -68,20 +64,15 @@ module AgentPages
       @format == :html
     end
 
-    # Public Markdown shows billboards only to clients whose impressions count, so crawlers
-    # indexing it get the page alone. Every other mode decides in AdResolver.
-    def billboards_allowed?
-      !reader? || counted_reader?
-    end
-
     # Never record billboard impressions or fire live external ad decisions for
     # previews, HEAD checks, fetcher crawls, or explicit test billboard overrides.
     def count_impressions?
-      (agent? || (reader? && counted_reader?)) && request.get? && @params[:bb_test_id].blank?
+      agent? && request.get? && @params[:bb_test_id].blank?
     end
 
-    def count_page_view?
-      (agent? || reader?) && request.get? && counted_reader?
+    # A page served to a real client, rather than a preview, a fetcher crawl or a HEAD check.
+    def live_read?
+      (agent? || @mode == :reader) && request.get?
     end
 
     # When previewing `?agent_view=1` directly in a desktop/mobile browser, serving
@@ -116,12 +107,6 @@ module AgentPages
     end
 
     private
-
-    def counted_reader?
-      return @counted_reader if defined?(@counted_reader)
-
-      @counted_reader = Audience.reader?(request.user_agent)
-    end
 
     def resolve!
       return unless request.get? || request.head?

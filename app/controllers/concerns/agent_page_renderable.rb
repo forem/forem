@@ -125,7 +125,7 @@ module AgentPageRenderable
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
 
     render plain: body, content_type: agent_page_context.wire_content_type, status: :ok
-    record_agent_page_view(document)
+    AgentPageRead.record(document: document, context: agent_page_context)
   end
 
   def render_fallback_agent_page
@@ -155,15 +155,7 @@ module AgentPageRenderable
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
     response.content_type = agent_page_context.wire_content_type
     response.body = body
-    record_agent_page_view(document)
-  end
-
-  def record_agent_page_view(document)
-    AgentPages::PageViewRecorder.call(
-      document: document,
-      context: agent_page_context,
-      viewable: PageViewTarget.for(self),
-    )
+    AgentPageRead.record(document: document, context: agent_page_context)
   end
 
   # A URL that serves HTML to browsers and another type by Accept must say so, or the edge can
@@ -197,7 +189,7 @@ module AgentPageRenderable
   end
 
   def resolve_agent_ad_unit(document)
-    return unless agent_page_context.billboards_allowed?
+    return if agent_page_context.mode == :reader
 
     preview = agent_page_context.preview?
     admin_viewer = preview && user_signed_in? && current_user&.any_admin? == true

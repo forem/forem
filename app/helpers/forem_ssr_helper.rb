@@ -96,7 +96,7 @@ module ForemSsrHelper
 
     # Also needed on internal navigations: InstantClick swaps in `#page-content`,
     # and baseTracking.js reads the viewable from it.
-    viewable = PageViewTarget.for(self)
+    viewable = resolve_layout_viewable_for_tracking
     @viewable_for_tracking = viewable
 
     now = Time.current
@@ -971,6 +971,14 @@ module ForemSsrHelper
 
     USER_CONFIG_CACHE.clear if USER_CONFIG_CACHE.size >= MAX_SSR_CACHE_ENTRIES
     USER_CONFIG_CACHE.fetch_or_store(key) { render("layouts/user_config").to_s.freeze }
+  end
+
+  def resolve_layout_viewable_for_tracking
+    candidate = [@article, @podcast_episode, @episode, @page, @organization, @feed_config].detect do |obj|
+      rec = obj.respond_to?(:object) ? obj.object : obj
+      rec.respond_to?(:persisted?) && rec.persisted?
+    end
+    candidate.respond_to?(:object) ? candidate.object : candidate
   end
 
   def ssr_bottom_scripts_urls(custom_org)

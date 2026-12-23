@@ -124,9 +124,9 @@ module AgentPages
       { token: "tiktokspider", operator: "ByteDance", agent_type: "crawler" },
 
       # Yandex
-      { token: "yandexaccessibilitybot", operator: "Yandex", agent_type: "crawler" },
+      { token: "yandexaccessibilitybot", operator: "Yandex", agent_type: "user-triggered" },
       { token: "yandexadditional", operator: "Yandex", agent_type: "crawler" },
-      { token: "yandexmetrika", operator: "Yandex", agent_type: "crawler" },
+      { token: "yandexmetrika", operator: "Yandex", agent_type: "user-triggered" },
       { token: "yandexbot", operator: "Yandex", agent_type: "search-index" },
 
       # Parallel Web Systems
