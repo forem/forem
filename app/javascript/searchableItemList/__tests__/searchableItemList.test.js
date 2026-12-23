@@ -1,0 +1,181 @@
+import { fetchSearch } from '../../utilities/search';
+import {
+  loadNextPage,
+  performInitialSearch,
+  search,
+  selectTag,
+} from '../searchableItemList';
+
+jest.mock('../../utilities/search', () => ({ fetchSearch: jest.fn() }));
+
+const item = (id, tags = []) => ({ id, reactable: { tag_list: tags } });
+
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+};
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const readingList = (state = {}) => {
+  const component = {
+    state: {
+      query: '',
+      page: 0,
+      hitsPerPage: 1,
+      items: [],
+      itemsLoaded: false,
+      selectedTag: '',
+      statusView: 'valid,confirmed',
+      ...state,
+    },
+    setState(updates) {
+      this.state = { ...this.state, ...updates };
+    },
+  };
+  component.search = search.bind(component);
+  component.performInitialSearch = performInitialSearch.bind(component);
+  component.loadNextPage = loadNextPage.bind(component);
+  return component;
+};
+
+describe('reading list search requests', () => {
+  beforeEach(() => {
+    fetchSearch.mockReset();
+  });
+
+  it('keeps the latest search results when an older request resolves last', async () => {
+    const list = readingList();
+    const older = deferred();
+    const newer = deferred();
+    fetchSearch
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    const first = list.search('ruby', { page: 0 });
+    const second = list.search('javascript', { page: 0 });
+
+    newer.resolve({ result: [item(2)], total: 1 });
+    await second;
+    older.resolve({ result: [item(1)], total: 1 });
+    await first;
+
+    expect(list.state.query).toBe('javascript');
+    expect(list.state.items).toEqual([item(2)]);
+  });
+
+  it('keeps filtered results when the initial search resolves later', async () => {
+    const list = readingList();
+    const initial = deferred();
+    const filtered = deferred();
+    fetchSearch
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(filtered.promise);
+
+    const first = list.performInitialSearch({});
+    const second = list.search('ruby', { page: 0 });
+
+    filtered.resolve({ result: [item(2)], total: 1 });
+    await second;
+    initial.resolve({ result: [item(1, ['css'])], total: 2 });
+    await first;
+
+    expect(list.state.items).toEqual([item(2)]);
+    expect(list.state.itemsTotal).toBe(1);
+    expect(list.state.availableTags).toEqual(['css']);
+    expect(list.state.itemsLoaded).toBe(true);
+  });
+
+  it('uses the pending search query when a tag is selected', async () => {
+    const list = readingList({ query: 'old', page: 2 });
+    const pending = deferred();
+    fetchSearch
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ result: [item(2)], total: 1 });
+
+    const request = list.search('ruby', { page: 0 });
+    selectTag.call(list, {
+      target: { value: 'css', skipPushState: true },
+      preventDefault: jest.fn(),
+    });
+    await flush();
+    pending.resolve({ result: [item(1)], total: 1 });
+    await request;
+
+    expect(fetchSearch).toHaveBeenLastCalledWith(
+      'reactions',
+      expect.objectContaining({
+        search_fields: 'ruby',
+        tag_names: ['css'],
+        page: 0,
+      }),
+    );
+    expect(list.state.items).toEqual([item(2)]);
+  });
+
+  it('does not skip a page when Load more is clicked repeatedly during a request', async () => {
+    const list = readingList({ items: [item(1)], itemsTotal: 3 });
+    const pending = deferred();
+    fetchSearch.mockReturnValue(pending.promise);
+
+    list.loadNextPage();
+    list.loadNextPage();
+    pending.resolve({ result: [item(2)], total: 3 });
+    await flush();
+
+    expect(fetchSearch).toHaveBeenCalledTimes(1);
+    expect(list.state.page).toBe(1);
+    expect(list.state.items).toEqual([item(1), item(2)]);
+
+    fetchSearch.mockResolvedValueOnce({ result: [item(3)], total: 3 });
+    list.loadNextPage();
+    await flush();
+    expect(fetchSearch).toHaveBeenLastCalledWith(
+      'reactions',
+      expect.objectContaining({ page: 2 }),
+    );
+    expect(list.state.items).toEqual([item(1), item(2), item(3)]);
+  });
+
+  it('does not append a previous page after the search filter changes', async () => {
+    const list = readingList({ items: [item(1)], itemsTotal: 3 });
+    const pending = deferred();
+    const filtered = deferred();
+    fetchSearch
+      .mockReturnValueOnce(pending.promise)
+      .mockReturnValueOnce(filtered.promise);
+
+    list.loadNextPage();
+    const next = list.search('ruby', { page: 0 });
+    filtered.resolve({ result: [item(3)], total: 1 });
+    await next;
+    pending.resolve({ result: [item(2)], total: 3 });
+    await flush();
+
+    expect(list.state.query).toBe('ruby');
+    expect(list.state.page).toBe(0);
+    expect(list.state.items).toEqual([item(3)]);
+  });
+
+  it('releases the loading state so a rejected page request can be retried', async () => {
+    const list = readingList({ items: [item(1)], itemsTotal: 2 });
+    const pending = deferred();
+    fetchSearch.mockReturnValueOnce(pending.promise);
+
+    const request = list.search('', { page: 1, appendItems: true });
+    pending.reject(new Error('Network error'));
+    await expect(request).rejects.toThrow('Network error');
+    expect(list.state.loading).toBe(false);
+
+    fetchSearch.mockResolvedValueOnce({ result: [item(2)], total: 2 });
+    list.loadNextPage();
+    await flush();
+    expect(list.state.page).toBe(1);
+    expect(list.state.items).toEqual([item(1), item(2)]);
+  });
+});

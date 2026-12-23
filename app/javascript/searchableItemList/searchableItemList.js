@@ -1,6 +1,14 @@
 // Used in the reading list
 import { fetchSearch } from '../utilities/search';
 
+const activeSearches = new WeakMap();
+
+function finishSearch(component, request) {
+  if (activeSearches.get(component) !== request) return;
+  activeSearches.delete(component);
+  component.setState({ loading: false });
+}
+
 // Starts the search when the user types in the search box
 export function onSearchBoxType(event) {
   const component = this;
@@ -10,6 +18,7 @@ export function onSearchBoxType(event) {
 
   component.setState({ page: 0 });
   component.search(query, {
+    page: 0,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
     appendItems: false,
@@ -26,6 +35,7 @@ export function selectTag(event) {
 
   component.setState({ selectedTag, page: 0, items: [] });
   component.search(query, {
+    page: 0,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
     appendItems: false,
@@ -44,7 +54,7 @@ export function clearSelectedTags(event) {
   const component = this;
   const { query, statusView } = component.state;
   component.setState({ selectedTag: '', page: 0, items: [] });
-  component.search(query, { tags: [], statusView, appendItems: false });
+  component.search(query, { page: 0, tags: [], statusView, appendItems: false });
 }
 
 // Perform the initial search
@@ -60,30 +70,36 @@ export async function performInitialSearch({ searchOptions = {} }) {
   }
 
   const responsePromise = fetchSearch('reactions', dataHash);
-  return responsePromise.then((response) => {
-    const reactions = response.result;
-    // FIXME: [@rhymes] the list of tags in the left column of the reading list
-    // is populated with only the tags belonging to items in the first page
-    const availableTags = [
-      ...new Set(reactions.flatMap((rxn) => rxn.reactable.tag_list)),
-    ].sort();
-    component.setState({
-      page: 0,
-      items: reactions,
-      itemsLoaded: true,
-      itemsTotal: response.total,
-      showLoadMoreButton: hitsPerPage < response.total,
-      availableTags,
-      loading: false,
-    });
-  });
+  activeSearches.set(component, responsePromise);
+  return responsePromise
+    .then((response) => {
+      const reactions = response.result;
+      // FIXME: [@rhymes] the list of tags in the left column of the reading list
+      // is populated with only the tags belonging to items in the first page
+      const availableTags = [
+        ...new Set(reactions.flatMap((rxn) => rxn.reactable.tag_list)),
+      ].sort();
+      if (activeSearches.get(component) !== responsePromise) {
+        component.setState({ availableTags });
+        return;
+      }
+      component.setState({
+        page: 0,
+        items: reactions,
+        itemsLoaded: true,
+        itemsTotal: response.total,
+        showLoadMoreButton: hitsPerPage < response.total,
+        availableTags,
+      });
+    })
+    .finally(() => finishSearch(component, responsePromise));
 }
 
 // Main search function
 export function search(query, { page, tags, statusView, appendItems = false }) {
   const component = this;
 
-  component.setState({ loading: true });
+  component.setState({ loading: true, query });
 
   // allow the page number to come from the calling function
   // we check `undefined` because page can be 0
@@ -107,35 +123,32 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
   }
 
   const responsePromise = fetchSearch('reactions', dataHash);
-  return responsePromise.then((response) => {
-    const reactions = response.result;
+  activeSearches.set(component, responsePromise);
+  return responsePromise
+    .then((response) => {
+      if (activeSearches.get(component) !== responsePromise) return;
 
-    let items;
-    if (appendItems) {
-      // we append the new reactions at the bottom of the list, for pagination
-      items = [...existingItems, ...reactions];
-    } else {
-      items = reactions;
-    }
+      const reactions = response.result;
+      const items = appendItems ? [...existingItems, ...reactions] : reactions;
 
-    component.setState({
-      query,
-      page: newPage,
-      items,
-      itemsTotal: response.total,
-      showLoadMoreButton: items.length < response.total,
-      loading: false,
-    });
-  });
+      component.setState({
+        page: newPage,
+        items,
+        itemsLoaded: true,
+        itemsTotal: response.total,
+        showLoadMoreButton: items.length < response.total,
+      });
+    })
+    .finally(() => finishSearch(component, responsePromise));
 }
 
 // Retrieve the results in the next page
 export function loadNextPage() {
   const component = this;
+  if (activeSearches.has(component)) return;
 
   const { query, selectedTag, page, statusView } = component.state;
-  component.setState({ page: page + 1 });
-  component.search(query, {
+  return component.search(query, {
     page: page + 1,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
