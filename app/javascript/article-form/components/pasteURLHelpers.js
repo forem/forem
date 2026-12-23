@@ -8,14 +8,14 @@ const POPOVER_TIMEOUT_MS = 5000;
  * Remove any existing embed popover from the DOM.
  */
 /** @type {Function|null} */
-let activeKeyDownCleanup = null;
+let activePopoverCleanup = null;
 
 function removePopover() {
   const existing = document.getElementById(POPOVER_ID);
   if (existing) existing.remove();
-  if (activeKeyDownCleanup) {
-    activeKeyDownCleanup();
-    activeKeyDownCleanup = null;
+  if (activePopoverCleanup) {
+    activePopoverCleanup();
+    activePopoverCleanup = null;
   }
 }
 
@@ -143,13 +143,11 @@ export function handleURLPasted(textAreaRef) {
       const timeoutId = setTimeout(removePopover, POPOVER_TIMEOUT_MS);
 
       // Dismiss on next keypress in textarea
-      const onKeyDown = () => {
+      textarea.addEventListener('keydown', removePopover);
+      activePopoverCleanup = () => {
         clearTimeout(timeoutId);
-        removePopover();
+        textarea.removeEventListener('keydown', removePopover);
       };
-      textarea.addEventListener('keydown', onKeyDown);
-      activeKeyDownCleanup = () =>
-        textarea.removeEventListener('keydown', onKeyDown);
     }, 0);
   };
 }
