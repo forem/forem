@@ -215,7 +215,9 @@ export function initializePodcastPlayback() {
     }
     saveMediaState(currentState);
 
-    setPlaybackRate(audio, currentState.playbackRate);
+    if (!window.Forem.Runtime.podcastMessage || currentState.playing) {
+      setPlaybackRate(audio, currentState.playbackRate);
+    }
   }
 
   function setPlaybackRate(audio, rate) {
@@ -226,6 +228,16 @@ export function initializePodcastPlayback() {
       });
     } else {
       audio.playbackRate = rate;
+    }
+  }
+
+  function restorePlaybackRate(audio) {
+    // The saved player markup retains the selected speed, but a new audio element starts at 1x.
+    const savedSpeed = Number(
+      getById('audiocontent').querySelector('#speed')?.dataset.speed,
+    );
+    if ([0.5, 1, 1.5, 2].includes(savedSpeed)) {
+      setPlaybackRate(audio, savedSpeed);
     }
   }
 
@@ -267,6 +279,8 @@ export function initializePodcastPlayback() {
           url: audio.getElementsByTagName('source')[0].src,
           seconds: currentState.currentTime.toString(),
         });
+        // Setting a native rate can start playback before the saved position is restored.
+        restorePlaybackRate(audio);
         setPlaying(true);
         resolve();
       } else {
@@ -541,12 +555,8 @@ export function initializePodcastPlayback() {
       audio.currentTime = currentState.currentTime || 0;
     }
     loadAudio(audio);
-    // The saved player markup retains the selected speed, but a new audio element starts at 1x.
-    const savedSpeed = Number(
-      getById('audiocontent').querySelector('#speed')?.dataset.speed,
-    );
-    if ([0.5, 1, 1.5, 2].includes(savedSpeed)) {
-      setPlaybackRate(audio, savedSpeed);
+    if (!window.Forem.Runtime.podcastMessage) {
+      restorePlaybackRate(audio);
     }
     if (currentState.playing) {
       playAudio(audio).catch(() => {

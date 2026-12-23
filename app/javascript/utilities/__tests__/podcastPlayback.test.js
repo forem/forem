@@ -17,14 +17,14 @@ function playerHtml(speed = 1) {
     </div>`;
 }
 
-function savePlayer(speed = 1) {
+function savePlayer(speed = 1, playing = false) {
   window.localStorage.setItem(
     'media_playback_state_v3',
     JSON.stringify({
       html: playerHtml(speed),
-      currentTime: 0,
+      currentTime: 23,
       duration: 100,
-      playing: false,
+      playing,
       muted: false,
       volume: 1,
       playbackName: 'episode',
@@ -33,9 +33,20 @@ function savePlayer(speed = 1) {
 }
 
 function initializePage() {
-  document.body.innerHTML = '<div id="audiocontent"></div>';
+  document.body.innerHTML = `
+    <div id="audiocontent"></div>
+    <div class="podcast-episode-container" data-meta='{"episodeName":"Episode","podcastName":"Podcast"}'>
+      <button class="record-wrapper" id="record-episode" data-podcast="podcast" data-episode="episode"></button>
+    </div>`;
   window.Forem.audioInitialized = false;
   initializePodcastPlayback();
+}
+
+function mockNativePlayback() {
+  const injectNativeMessage = jest.fn();
+  window.Forem.Runtime.isNativeIOS = () => true;
+  window.ForemMobile = { injectNativeMessage };
+  return injectNativeMessage;
 }
 
 describe('podcast playback restoration', () => {
@@ -62,6 +73,7 @@ describe('podcast playback restoration', () => {
     window.localStorage.removeItem('media_playback_state_v3');
     document.body.innerHTML = '';
     delete window.Forem;
+    delete window.ForemMobile;
     delete window.activeEpisode;
     delete window.activePodcast;
   });
@@ -77,13 +89,98 @@ describe('podcast playback restoration', () => {
     expect(document.getElementById('audio').playbackRate).toBe(1.5);
   });
 
-  it('restores the rate encoded in an existing saved player for native playback', () => {
-    savePlayer(2);
-    const podcastMessage = jest.fn();
-    window.Forem.Runtime.podcastMessage = podcastMessage;
+  it.each([1, 2])(
+    'does not send native rate %s when restoring a paused player',
+    (speed) => {
+      savePlayer(speed);
+      const injectNativeMessage = mockNativePlayback();
+      initializePage();
+
+      expect(injectNativeMessage.mock.calls).toEqual([
+        ['podcast', { action: 'load', url: 'https://example.com/episode.mp3' }],
+      ]);
+      expect(document.getElementById('speed').textContent).toBe(`${speed}x`);
+    },
+  );
+
+  it('applies the native playback rate after resuming at the saved position', () => {
+    savePlayer(2, true);
+    const injectNativeMessage = mockNativePlayback();
     initializePage();
 
-    expect(podcastMessage).toHaveBeenCalledWith({ action: 'rate', rate: '2' });
+    expect(injectNativeMessage.mock.calls).toEqual([
+      ['podcast', { action: 'load', url: 'https://example.com/episode.mp3' }],
+      [
+        'podcast',
+        {
+          action: 'play',
+          url: 'https://example.com/episode.mp3',
+          seconds: '23',
+        },
+      ],
+      ['podcast', { action: 'rate', rate: '2' }],
+    ]);
+  });
+
+  it('applies the saved native rate when the user plays a restored paused episode', async () => {
+    savePlayer(2);
+    const injectNativeMessage = mockNativePlayback();
+    initializePage();
+    injectNativeMessage.mockClear();
+
+    document.getElementById('barPlayPause').click();
+    await Promise.resolve();
+
+    expect(injectNativeMessage.mock.calls.slice(-2)).toEqual([
+      [
+        'podcast',
+        {
+          action: 'play',
+          url: 'https://example.com/episode.mp3',
+          seconds: '23',
+        },
+      ],
+      ['podcast', { action: 'rate', rate: '2' }],
+    ]);
+  });
+
+  it('keeps a speed change while native playback is paused until the user plays', async () => {
+    savePlayer(1);
+    const injectNativeMessage = mockNativePlayback();
+    initializePage();
+    injectNativeMessage.mockClear();
+
+    document.getElementById('speed').click();
+    expect(injectNativeMessage).not.toHaveBeenCalled();
+    expect(document.getElementById('speed').textContent).toBe('1.5x');
+
+    document.getElementById('barPlayPause').click();
+    await Promise.resolve();
+
+    expect(injectNativeMessage.mock.calls.slice(-2)).toEqual([
+      [
+        'podcast',
+        {
+          action: 'play',
+          url: 'https://example.com/episode.mp3',
+          seconds: '23',
+        },
+      ],
+      ['podcast', { action: 'rate', rate: '1.5' }],
+    ]);
+  });
+
+  it('applies a speed change immediately while native playback is playing', () => {
+    savePlayer(1, true);
+    const injectNativeMessage = mockNativePlayback();
+    initializePage();
+    injectNativeMessage.mockClear();
+
+    document.getElementById('speed').click();
+
+    expect(injectNativeMessage.mock.calls).toEqual([
+      ['podcast', { action: 'rate', rate: '1.5' }],
+    ]);
   });
 
   it('keeps the default rate when saved markup has no valid speed', () => {
