@@ -575,12 +575,28 @@ describe('<ArticleCoverImage />', () => {
     describe('when an image is uploaded', () => {
       it('successfully uploads an image', async () => {
         const onMainImageUrlChangeSpy = jest.fn();
-        render(
+        const { findByText } = render(
           <ArticleCoverImage
             mainImage=""
             onMainImageUrlChange={onMainImageUrlChangeSpy}
           />,
         );
+
+        fireEvent(
+          document,
+          createEvent(
+            'ForemMobile',
+            document,
+            {
+              detail: JSON.stringify({
+                action: 'uploading',
+                namespace: 'coverUpload',
+              }),
+            },
+            { EventType: 'CustomEvent' },
+          ),
+        );
+        await findByText(/Uploading.../i);
 
         // Fire a change event in the hidden input with JSON payload for success
         const fakeSuccessMessage = JSON.stringify({
@@ -597,6 +613,38 @@ describe('<ArticleCoverImage />', () => {
         fireEvent(document, event);
 
         expect(onMainImageUrlChangeSpy).toHaveBeenCalledTimes(1);
+        expect(onMainImageUrlChangeSpy).toHaveBeenCalledWith({
+          links: ['/some-fake-image.jpg'],
+        });
+      });
+
+      it('ignores native upload results after unmounting', () => {
+        const onMainImageUrlChange = jest.fn();
+        const { unmount } = render(
+          <ArticleCoverImage
+            mainImage=""
+            onMainImageUrlChange={onMainImageUrlChange}
+          />,
+        );
+
+        unmount();
+        fireEvent(
+          document,
+          createEvent(
+            'ForemMobile',
+            document,
+            {
+              detail: JSON.stringify({
+                action: 'success',
+                link: '/some-fake-image.jpg',
+                namespace: 'coverUpload',
+              }),
+            },
+            { EventType: 'CustomEvent' },
+          ),
+        );
+
+        expect(onMainImageUrlChange).not.toHaveBeenCalled();
       });
 
       it('displays an upload error when necessary', async () => {
