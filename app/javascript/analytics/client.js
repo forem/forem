@@ -19,14 +19,19 @@ export function withRetry(fn, { maxRetries = 1, baseDelayMs = 300 } = {}) {
 }
 
 function callAnalyticsAPI(path, date, { organizationId, articleId }, signal) {
-  let url = `${path}?start=${date.toISOString().split('T')[0]}`;
+  const params = new URLSearchParams();
 
+  if (date) {
+    params.set('start', date.toISOString().split('T')[0]);
+  }
   if (organizationId) {
-    url = `${url}&organization_id=${organizationId}`;
+    params.set('organization_id', organizationId);
   }
   if (articleId) {
-    url = `${url}&article_id=${articleId}`;
+    params.set('article_id', articleId);
   }
+  const query = params.toString();
+  const url = query ? `${path}?${query}` : path;
 
   return withRetry(async () => {
     if (signal?.aborted) throw new Error('Request cancelled');
