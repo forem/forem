@@ -2823,6 +2823,16 @@ RSpec.describe "Api::V1::Articles" do
       expect(response.parsed_body).not_to have_key("warnings")
     end
 
+    it "warns when front matter overrides the level that was sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      body_markdown = "---\ntitle: A title\nai_disclosure_level: not_disclosed\n---\n\nSome body copy."
+
+      create_article(body_markdown: body_markdown, ai_disclosure_level: "some_ai")
+
+      expect(response.parsed_body["ai_disclosure_level"]).to eq("not_disclosed")
+      expect(response.parsed_body["warnings"].first).to include("front matter in body_markdown")
+    end
+
     it "warns when a blank level is sent" do
       allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
 

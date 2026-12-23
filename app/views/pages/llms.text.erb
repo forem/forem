@@ -34,8 +34,9 @@ for verifying facts, code, citations, originality, and the value of the article.
 
 Set the field in the REST article payload, in `body_markdown` front matter, or
 with the web editor's AI Disclosure control. Omitting it records `not_disclosed`,
-which means that no disclosure was provided, and the API response then includes a
-`warnings` array with the request that adds one.
+which means that no disclosure was provided. When the saved article is
+`not_disclosed` and you did not send that value yourself, the API response includes
+a `warnings` array with the request that adds a disclosure.
 <% end %>
 
 ## API

@@ -814,17 +814,19 @@ module Api
     # Requiring a value would break existing clients, so creates and updates only
     # warn. The response is the one channel that reaches a client which never
     # reads /llms.txt, so it spells out the request that fixes the article.
-    # Sending `not_disclosed` is a deliberate answer and needs no warning.
+    # Sending `not_disclosed` is a deliberate answer and needs no warning. Any
+    # other level that was sent but not saved was overridden by front matter.
     def assign_ai_disclosure_warning
       return unless Settings::General.enable_ai_disclosure
       return unless @article.not_disclosed?
-      return if params.dig(:article, :ai_disclosure_level).present?
+      return if Article.normalize_ai_disclosure_level(params.dig(:article, :ai_disclosure_level)) == :not_disclosed
 
       levels = Article.ai_disclosure_levels.keys - ["not_disclosed"]
       @warnings = [<<~WARNING.squish]
         This article does not say how AI was used. To fix that, send PUT #{URL.url("api/articles/#{@article.id}")} with
         {"article": {"ai_disclosure_level": "LEVEL"}}, where LEVEL is the one that is true of the article:
         #{levels.to_sentence(last_word_connector: ' or ', locale: :en)}.
+        If the front matter in body_markdown sets a level, change it there instead, because it overrides this field.
         To leave it undisclosed on purpose, send not_disclosed. See #{URL.url('llms.txt')}
       WARNING
     end
