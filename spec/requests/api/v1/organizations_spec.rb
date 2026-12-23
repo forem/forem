@@ -87,7 +87,26 @@ RSpec.describe "Api::V1::Organizations" do
           end.to change(Organization, :count).by(1)
 
           expect(response).to have_http_status(:created)
+          expect(Organization).to have_received(:new).with(
+            hash_including(name: org_params[:name], remote_profile_image_url: org_params[:profile_image]),
+          )
         end
+      end
+
+      it "creates an organization with a multipart profile image", :aggregate_failures do
+        image = fixture_file_upload("800x600.png", "image/png")
+
+        expect do
+          post api_organizations_path, params: { organization: org_params.merge(profile_image: image) },
+                                       headers: admin_headers
+        end.to change(Organization, :count).by(1)
+
+        expect(response).to have_http_status(:created)
+        organization = Organization.find_by!(slug: org_params[:slug])
+        expect(organization.name).to eq(org_params[:name])
+        expect(organization.summary).to eq(org_params[:summary])
+        expect(organization.profile_image).to be_present
+        expect(response.parsed_body["id"]).to eq(organization.id)
       end
 
       context "when user does not have site-admin-level privileges" do
