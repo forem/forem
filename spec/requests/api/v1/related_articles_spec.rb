@@ -1,12 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::RelatedArticles" do
-  let(:api_secret) { create(:api_secret) }
+  let_it_be(:api_user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: api_user) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:membership, refind: true) do
+    create(:organization_membership, organization: organization, user: api_user)
+  end
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
-  let(:organization) { create(:organization) }
 
   before do
-    create(:organization_membership, organization: organization, user: api_secret.user)
     FeatureFlag.enable(:org_related_articles, FeatureFlag::Actor[organization])
   end
 
@@ -158,7 +165,7 @@ RSpec.describe "Api::V1::RelatedArticles" do
     first = create(:article, title: "Database first")
     second = create(:article, title: "Database second")
     [first, second].each { |article| article.update_column(:semantic_embedding, nil) }
-    sign_in api_secret.user
+    sign_in api_user
     params = { organization_id: organization.id, q: "database", mode: "hybrid", per_page: 1 }
     get "/api/related_articles", params: params, headers: headers.except("api-key")
     expect(response.parsed_body.pluck("id")).to eq([second.id])

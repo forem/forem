@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/featured_api_article"
 
 RSpec.describe "Api::V1::Articles" do
-  let(:default_user) { create(:user) }
-  let(:organization) { create(:organization) } # not used by every spec but lower times overall
-  let(:tag) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
+  let_it_be(:default_user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:api_user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: api_user) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:tag, refind: true) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
+  let(:user) { api_user }
   let(:article) { create(:article, featured: true, tags: "discuss") }
   let(:new_article) { create(:article) }
-  let(:api_secret) { create(:api_secret) }
   let(:listener) { :admin_api }
   let(:headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
@@ -471,9 +477,8 @@ RSpec.describe "Api::V1::Articles" do
           end
 
           stub_flare_tag
-          org = create(:organization)
           article.user.profile.update_column(:website_url, "  https://example.com/dev  ")
-          article.update!(organization: org, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
+          article.update!(organization: organization, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
 
           get api_articles_path, headers: headers
           expect(native_results.length).to eq(1)
@@ -602,6 +607,8 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "GET /api/articles/:id" do
+    include_context "with a featured API article"
+
     it "returns CORS headers" do
       origin = "http://example.com"
       get api_article_path(article.id), headers: headers.merge({ origin: origin })
@@ -679,9 +686,8 @@ RSpec.describe "Api::V1::Articles" do
         end
 
         stub_flare_tag
-        org = create(:organization)
         article.user.profile.update_column(:website_url, "  https://example.com/dev  ")
-        article.update!(organization: org, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
+        article.update!(organization: organization, ai_disclosure_level: :fully_autonomous, crossposted_at: 1.day.ago)
 
         get api_article_path(article.id), headers: headers
         expect(response).to have_http_status(:ok)
@@ -703,6 +709,8 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "GET /api/articles/:username/:slug" do
+    include_context "with a featured API article"
+
     it "returns CORS headers" do
       origin = "http://example.com"
       get "/api/articles/#{article.username}/#{article.slug}", headers: headers.merge({ origin: origin })
@@ -794,8 +802,6 @@ RSpec.describe "Api::V1::Articles" do
     end
 
     context "when request is authenticated" do
-      let(:user) { api_secret.user }
-
       it "returns proper response specification" do
         get "/api/articles/me", headers: auth_headers
         expect(response.media_type).to eq("application/json")
@@ -918,10 +924,10 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "correctly returns reading time in minutes" do
-        create(:article, user: user)
+        created_article = create(:article, user: user)
 
         get "/api/articles/me", headers: auth_headers
-        expect(response.parsed_body.first["reading_time_minutes"]).to eq(article.reading_time)
+        expect(response.parsed_body.first["reading_time_minutes"]).to eq(created_article.reading_time)
       end
     end
   end
@@ -936,11 +942,7 @@ RSpec.describe "Api::V1::Articles" do
       response
     end
 
-    let(:user) { api_secret.user }
-    let(:post_headers) do
-      { "api-key" => api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json",
-        "content-type" => "application/json" }
-    end
+    let(:post_headers) { auth_headers }
     let(:params) { {} }
 
     context "when user suspended" do
@@ -1181,7 +1183,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "creates an article on behalf of an organization" do
-        organization = create(:organization)
         create(:organization_membership, user: user, organization: organization)
         expect do
           post_article(
@@ -1341,10 +1342,13 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "PUT /api/articles/:id" do
-    let(:user) { api_secret.user }
-    let(:article)       { create(:article, user: user, published: false, published_at: nil) }
-    let(:path)          { api_article_path(article.id) }
-    let(:organization) { create(:organization) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: api_user, published: false, published_at: nil, with_tags: false, with_main_image: false)
+    end
+    let_it_be(:other_article, refind: true) do
+      create(:article, user: default_user, with_tags: false, with_main_image: false)
+    end
+    let(:path) { api_article_path(article.id) }
     let(:tomorrow) { Date.tomorrow }
     let(:formatted_future_time) { "#{tomorrow.strftime('%Y-%m-%d')} 18:00 UTC" }
 
@@ -1382,7 +1386,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "returns not found if the article does not belong to the user" do
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar" } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(response).to have_http_status(:not_found)
@@ -1390,7 +1394,7 @@ RSpec.describe "Api::V1::Articles" do
 
       it "lets a super admin update an article belonging to another user" do
         user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar" } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(response).to have_http_status(:ok)
@@ -1398,14 +1402,14 @@ RSpec.describe "Api::V1::Articles" do
 
       it "lets a super admin update an article's clickbait_score" do
         user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar", clickbait_score: 0.3 } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(article.reload.clickbait_score).to eq(0.3)
       end
 
       it "does not update clickbait_score for non super-admins" do
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar", clickbait_score: 0.3 } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(article.reload.clickbait_score).not_to eq(0.3)
@@ -1413,14 +1417,14 @@ RSpec.describe "Api::V1::Articles" do
 
       it "lets a super admin update an article's compellingness_score" do
         user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar", compellingness_score: 0.3 } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(article.reload.compellingness_score).to eq(0.3)
       end
 
       it "does not update compellingness_score for non super-admins" do
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: "foobar", compellingness_score: 0.3 } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
         expect(article.reload.compellingness_score).not_to eq(0.3)
@@ -1589,7 +1593,7 @@ RSpec.describe "Api::V1::Articles" do
 
       it "assigns the article to a series belonging to the article's owner, not the admin" do
         user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: Faker::Book.title,
                               body_markdown: "Yo ho ho",
                               series: "a series" } }
@@ -1632,7 +1636,7 @@ RSpec.describe "Api::V1::Articles" do
         article.update_columns(edited_at: nil)
         expect(article.published).to be(false)
         user.add_role(:super_admin)
-        article = create(:article, user: create(:user))
+        article = other_article
         params = { article: { title: Faker::Book.title,
                               body_markdown: "Yo ho ho" } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: auth_headers
@@ -1642,7 +1646,7 @@ RSpec.describe "Api::V1::Articles" do
 
       it "does not update the editing time after publication if changed by an admin" do
         user.add_role(:super_admin)
-        new_article = create(:article, user: create(:user))
+        new_article = other_article
         params = { article: { title: Faker::Book.title } }.to_json
         expect do
           put "/api/articles/#{new_article.id}", params: params, headers: auth_headers
@@ -1745,7 +1749,6 @@ RSpec.describe "Api::V1::Articles" do
 
       it "creates an audit log when updating another user's article" do
         Audit::Subscribe.listen listener
-        other_article = create(:article, user: create(:user))
 
         put "/api/articles/#{other_article.id}", params: { article: { body_markdown: "New body" } }.to_json,
                                                  headers: auth_headers
@@ -1800,25 +1803,26 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "PUT /api/articles/:id when the editor is not the author", :aggregate_failures do
-    let(:user) { api_secret.user }
-    let(:path) { api_article_path(article.id) }
-    let(:author) { create(:user) }
-    let(:article) do
-      create(:article, user: author, organization: organization, published: false, published_at: nil)
+    let_it_be(:author, refind: true) { create(:user, profile_image: nil) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: author, organization: organization, published: false, published_at: nil,
+                       with_tags: false, with_main_image: false)
     end
+    let_it_be(:author_membership, refind: true) do
+      create(:organization_membership, user: author, organization: organization, type_of_user: "member")
+    end
+    let(:path) { api_article_path(article.id) }
     let(:new_body) { "An edit made through the API" }
 
-    before do
-      create(:organization_membership, user: author, organization: organization, type_of_user: "member")
-      Audit::Subscribe.listen listener
-    end
+    before { Audit::Subscribe.listen listener }
 
     after { Audit::Subscribe.forget listener }
 
     context "when the user is an admin of the article's organization" do
-      before do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+      let_it_be(:admin_membership, refind: true) do
+        create(:organization_membership, user: api_user, organization: organization, type_of_user: "admin")
       end
+      let_it_be(:other_organization, refind: true) { create(:organization) }
 
       it "updates the article and keeps the original author" do
         put_article(title: "Edited by an org admin", body_markdown: new_body, user_id: user.id)
@@ -1845,7 +1849,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "does not move the article to an organization the author does not belong to" do
-        other_organization = create(:organization)
         create(:organization_membership, user: user, organization: other_organization, type_of_user: "admin")
 
         put_article(body_markdown: new_body, organization_id: other_organization.id)
@@ -1855,7 +1858,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "does not move the article to an organization the editor does not administer", :aggregate_failures do
-        other_organization = create(:organization)
         create(:organization_membership, user: author, organization: other_organization)
 
         put_article(body_markdown: new_body, organization_id: other_organization.id)
@@ -1871,7 +1873,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "moves the article when the editor administers the target organization and the author belongs to it" do
-        other_organization = create(:organization)
         create(:organization_membership, user: author, organization: other_organization)
         create(:organization_membership, user: user, organization: other_organization, type_of_user: "admin")
 
@@ -1926,8 +1927,9 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "PUT /api/articles/:id/unpublish", :aggregate_failures do
-    let(:user) { api_secret.user }
-    let(:published_article) { create(:article, published: true) }
+    let_it_be(:published_article, refind: true) do
+      create(:article, user: default_user, published: true, with_tags: false, with_main_image: false)
+    end
     let(:path) { api_article_unpublish_path(published_article.id) }
 
     before { Audit::Subscribe.listen listener }
@@ -2609,19 +2611,14 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "AI disclosure visibility for automated clients" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
-    let(:auth_headers) do
-      { "api-key" => api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json",
-        "content-type" => "application/json" }
+    let_it_be(:article, refind: true) do
+      create(:article, user: api_user, ai_disclosure_level: :some_ai, with_tags: false, with_main_image: false)
     end
 
     context "when ai disclosure is enabled" do
       before { allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true) }
 
       it "returns the disclosure level and label so a client can verify it" do
-        article = create(:article, user: user, ai_disclosure_level: :some_ai)
-
         get api_article_path(article.id), headers: auth_headers
 
         expect(response.parsed_body["ai_disclosure_level"]).to eq("some_ai")
@@ -2629,7 +2626,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "warns when updating an undisclosed article" do
-        article = create(:article, user: user, ai_disclosure_level: :not_disclosed)
+        article.update!(ai_disclosure_level: :not_disclosed)
 
         put api_article_path(article.id), params: { article: { title: "An edited title" } }.to_json,
                                           headers: auth_headers
@@ -2661,7 +2658,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "returns 422 for an unrecognized level on update and leaves the article unchanged" do
-        article = create(:article, user: user, ai_disclosure_level: :no_ai)
+        article.update!(ai_disclosure_level: :no_ai)
 
         put api_article_path(article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
                                           headers: auth_headers
@@ -2671,8 +2668,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "preserves an existing disclosure when ai_disclosure_level is blank on update" do
-        article = create(:article, user: user, ai_disclosure_level: :some_ai)
-
         put api_article_path(article.id),
             params: { article: { title: "An edited title", ai_disclosure_level: "" } }.to_json,
             headers: auth_headers
@@ -2684,7 +2679,7 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "returns 404 before validating ai_disclosure_level when the article is not editable" do
-        other_article = create(:article, user: create(:user), ai_disclosure_level: :no_ai)
+        other_article = create(:article, user: default_user, ai_disclosure_level: :no_ai)
 
         put api_article_path(other_article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
                                                 headers: auth_headers
@@ -2694,8 +2689,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "omits warnings when the article is already disclosed" do
-        article = create(:article, user: user, ai_disclosure_level: :some_ai)
-
         put api_article_path(article.id), params: { article: { title: "An edited title" } }.to_json,
                                           headers: auth_headers
 
@@ -2705,11 +2698,12 @@ RSpec.describe "Api::V1::Articles" do
     end
 
     context "when ai disclosure is disabled" do
-      before { allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false) }
+      before do
+        allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false)
+        article.update!(ai_disclosure_level: :not_disclosed)
+      end
 
       it "ignores ai_disclosure_level, including unrecognized values" do
-        article = create(:article, user: user, ai_disclosure_level: :not_disclosed)
-
         put api_article_path(article.id), params: { article: { ai_disclosure_level: "bogus" } }.to_json,
                                           headers: auth_headers
 
@@ -2718,8 +2712,6 @@ RSpec.describe "Api::V1::Articles" do
       end
 
       it "does not attach warnings on update" do
-        article = create(:article, user: user, ai_disclosure_level: :not_disclosed)
-
         put api_article_path(article.id), params: { article: { title: "An edited title" } }.to_json,
                                           headers: auth_headers
 
@@ -2798,11 +2790,6 @@ RSpec.describe "Api::V1::Articles" do
   end
 
   describe "AI disclosure warning on create" do
-    let(:api_secret) { create(:api_secret) }
-    let(:auth_headers) do
-      { "api-key" => api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json",
-        "content-type" => "application/json" }
-    end
     let(:article_params) { { title: "A title", body_markdown: "Some body copy." } }
 
     def create_article(**extra)
