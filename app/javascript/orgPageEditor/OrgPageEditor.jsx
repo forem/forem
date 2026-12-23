@@ -86,8 +86,6 @@ export const OrgPageEditor = ({
       return;
     }
 
-    const textarea = containerRef.current?.querySelector(`#${TEXTAREA_ID}`);
-    bodyRef.current = textarea?.value ?? bodyRef.current;
     const controller = new AbortController();
     previewRequestRef.current = controller;
 

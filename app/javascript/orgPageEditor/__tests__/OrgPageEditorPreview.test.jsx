@@ -2,7 +2,10 @@ import { h } from 'preact';
 import { act, fireEvent, render } from '@testing-library/preact';
 import '@testing-library/jest-dom';
 import { OrgPageEditor } from '../OrgPageEditor';
-import { handleImageUploadFailure } from '../../article-form/components/imageUploadHelpers';
+import {
+  handleImageUploading,
+  handleImageUploadFailure,
+} from '../../article-form/components/imageUploadHelpers';
 
 const deferred = () => {
   let resolve;
@@ -119,6 +122,31 @@ describe('OrgPageEditor preview requests', () => {
     expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
       body_markdown: 'Edited draft',
     });
+  });
+
+  it('does not copy a pending image upload placeholder into the saved draft', async () => {
+    global.fetch.mockResolvedValue(previewResponse('Previewed content'));
+    const { getByLabelText, getByRole, findByText } = render(
+      <OrgPageEditor
+        defaultValue="Original markdown"
+        textAreaName="page[body_markdown]"
+        previewUrl="/pages/preview"
+      />,
+    );
+    const textarea = getByLabelText('Page content');
+    textarea.selectionStart = textarea.value.length;
+    textarea.selectionEnd = textarea.value.length;
+    handleImageUploading({ current: textarea })();
+    expect(textarea.value).toContain('![Uploading image](...)');
+
+    fireEvent.click(getByRole('button', { name: 'Preview' }));
+    await findByText('Previewed content');
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
+      body_markdown: 'Original markdown',
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Edit' }));
+    expect(getByLabelText('Page content')).toHaveValue('Original markdown');
   });
 
   it('cancels an outstanding preview when the editor unmounts', async () => {
