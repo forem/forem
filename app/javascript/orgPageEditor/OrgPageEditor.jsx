@@ -125,6 +125,7 @@ export const OrgPageEditor = ({
       </div>
       {previewShowing ? (
         <div className="crayons-article-form__body text-padding">
+          <input type="hidden" name={textAreaName} value={bodyRef.current} />
           {previewLoading && (
             <p className="fs-base color-base-60 p-4">Loading preview...</p>
           )}
