@@ -37,7 +37,7 @@ One in 10 `GET` reads is stored with `counts_for: 10`, so sum `counts_for` rathe
 - `agent`: the `AgentRegistry` token, or null for clients that aren't in it.
 - `agent_type`: the registry type (such as `user-triggered` or `crawler`), `other-bot` for unregistered clients that identify as bots, or `unidentified` for the rest, including scrapers posing as browsers.
 
-After 32 days, `AgentPageReadRollupWorker` merges each day's similar rows and drops their User-Agent. `user-triggered` and `dev-tool` agents stay broken down by article and path; other types are kept only per page type, format and agent.
+After 32 days, `AgentPageReadRollupWorker` merges each day's similar rows and drops their User-Agent. Every run also covers the six days before, to catch up on failed runs. `user-triggered` and `dev-tool` agents stay broken down by article and path; other types are kept only per page type, format and agent.
 
 `HEAD` requests, previews, fetchers and errors are not logged. No IP address is stored. User-Agents can be faked.
 
