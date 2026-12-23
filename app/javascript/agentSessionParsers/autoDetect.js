@@ -31,9 +31,14 @@ export function detectAndParse(content) {
 }
 
 export function detectTool(content) {
-  // Try parsing first line as JSON
-  const firstLineEnd = content.indexOf('\n');
-  const firstLine = (firstLineEnd === -1 ? content : content.substring(0, firstLineEnd)).trim();
+  // Try parsing the first nonblank line as JSON
+  const trimmedContent = content.trimStart();
+  const firstLineEnd = trimmedContent.indexOf('\n');
+  const firstLine = (
+    firstLineEnd === -1
+      ? trimmedContent
+      : trimmedContent.substring(0, firstLineEnd)
+  ).trim();
 
   if (firstLine.startsWith('{')) {
     try {

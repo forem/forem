@@ -86,6 +86,40 @@ describe('autoDetect', () => {
   });
 
   describe('detectAndParse', () => {
+    it.each([
+      [
+        'codex',
+        { type: 'session_meta', payload: { id: 's1' } },
+        { type: 'event_msg', payload: { type: 'user_message', message: 'Hello' } },
+      ],
+      [
+        'pi',
+        { type: 'session', version: 1, id: 's1' },
+        { type: 'message', message: { role: 'user', content: 'Hello' } },
+      ],
+      [
+        'github_copilot',
+        { type: 'session.start', data: { sessionId: 's1' } },
+        { type: 'user.message', data: { content: 'Hello' } },
+      ],
+    ])(
+      'detects and parses %s JSONL with leading blank lines',
+      (tool, header, message) => {
+        const content = [
+          '',
+          '  ',
+          JSON.stringify(header),
+          JSON.stringify(message),
+        ].join('\n');
+
+        const { toolName, result } = detectAndParse(content);
+        expect(toolName).toBe(tool);
+        expect(result.messages).toHaveLength(1);
+        expect(result.messages[0].role).toBe('user');
+        expect(result.messages[0].content[0].text).toBe('Hello');
+      },
+    );
+
     it('detects and parses Claude Code JSONL', () => {
       const content = [
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'Hello' }, sessionId: 's1', timestamp: '2025-01-01T00:00:00Z' }),
