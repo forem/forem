@@ -219,6 +219,27 @@ pt:
       admin_link: Admin
       showcase: Showcase
       all_posts: Todos os posts
+      members:
+        back: "Voltar para %{org}"
+        nav_label: Visualizações de membros
+        filters:
+          all: "Todos os membros (%{count})"
+          writers: "Autores (%{count})"
+        search:
+          label: Pesquisar membros
+          placeholder: Pesquisar por nome ou nome de usuário
+          submit: Pesquisar
+          results:
+            one: "1 membro corresponde a “%{q}”"
+            other: "%{count} membros correspondem a “%{q}”"
+          clear: Limpar pesquisa
+        posts:
+          one: 1 post
+          other: "%{count} posts"
+        empty:
+          search: "Nenhum membro corresponde a “%{q}”."
+          writers: "Nenhum membro publicou um post para %{org} ainda."
+          show_all: Ver todos os membros
       confirm_invitation:
         title: Confirmar Convite da Organização
         greeting: "Olá %{name}!"

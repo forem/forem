@@ -218,6 +218,27 @@ fr:
       admin_link: Admin
       showcase: Showcase
       all_posts: Tous les articles
+      members:
+        back: "Retour à %{org}"
+        nav_label: Vues des membres
+        filters:
+          all: "Tous les membres (%{count})"
+          writers: "Auteurs (%{count})"
+        search:
+          label: Rechercher des membres
+          placeholder: Rechercher par nom ou nom d'utilisateur
+          submit: Rechercher
+          results:
+            one: "1 membre correspond à « %{q} »"
+            other: "%{count} membres correspondent à « %{q} »"
+          clear: Effacer la recherche
+        posts:
+          one: 1 article
+          other: "%{count} articles"
+        empty:
+          search: "Aucun membre ne correspond à « %{q} »."
+          writers: "Aucun membre n'a encore publié d'article pour %{org}."
+          show_all: Voir tous les membres
       confirm_invitation:
         title: Confirmer l'invitation à l'organisation
         greeting: "Bonjour %{name} !"

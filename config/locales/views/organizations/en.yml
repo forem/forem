@@ -219,6 +219,27 @@ en:
       admin_link: Admin
       showcase: Showcase
       all_posts: All Posts
+      members:
+        back: "Back to %{org}"
+        nav_label: Member views
+        filters:
+          all: "All members (%{count})"
+          writers: "Writers (%{count})"
+        search:
+          label: Search members
+          placeholder: Search by name or username
+          submit: Search
+          results:
+            one: "1 member matches “%{q}”"
+            other: "%{count} members match “%{q}”"
+          clear: Clear search
+        posts:
+          one: 1 post
+          other: "%{count} posts"
+        empty:
+          search: "No members match “%{q}”."
+          writers: "No members have published a post for %{org} yet."
+          show_all: See all members
       confirm_invitation:
         title: Confirm Organization Invitation
         greeting: "Hi %{name}!"

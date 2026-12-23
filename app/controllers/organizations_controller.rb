@@ -26,6 +26,7 @@ class OrganizationsController < ApplicationController
     cta_button_url
     cta_body_markdown
   ].freeze
+  MEMBER_FILTERS = %w[all writers].freeze
 
   def create
     rate_limit!(:organization_creation)
@@ -113,9 +114,7 @@ class OrganizationsController < ApplicationController
         @members = @organization.active_users.select(:id, :name, :username)
         render json: @members.to_json(only: %i[id name username])
       end
-      format.html do
-        @members = @organization.active_users
-      end
+      format.html { load_member_directory }
     end
   end
 
@@ -249,6 +248,32 @@ class OrganizationsController < ApplicationController
 
   def permitted_params
     ORGANIZATIONS_PERMITTED_PARAMS
+  end
+
+  # Lets readers search an organization's members and see who writes for it.
+  # Writers are members with published posts under the organization, most prolific first.
+  # Post counts match the org profile and related card: current subforem only, no spam-flagged authors.
+  def load_member_directory
+    @filter = params[:filter].presence_in(MEMBER_FILTERS) || "all"
+    @query = params[:q].strip.presence if params[:q].is_a?(String)
+    @locale_param = params[:locale] if Constants::Settings::UserExperience::SUPPORTED_LOCALES.key?(params[:locale])
+
+    members = @organization.active_users
+    if @query
+      term = "%#{User.sanitize_sql_like(@query)}%"
+      members = members.where("users.name ILIKE :term OR users.username ILIKE :term", term: term)
+    end
+    members = members.to_a
+    published_posts = @organization.articles.published.from_subforem.where(user_id: members.map(&:id))
+      .where(Organizations::RelatedCard::NON_SPAM_AUTHOR_SQL)
+    @post_counts = members.any? ? published_posts.group(:user_id).count : {}
+    writers = members.select { |member| @post_counts.key?(member.id) }
+    @member_counts = { "all" => members.size, "writers" => writers.size }
+    @members = if @filter == "writers"
+                 writers.sort_by { |member| [-@post_counts[member.id], member.name.to_s.downcase] }
+               else
+                 members
+               end
   end
 
   def organization_params

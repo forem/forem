@@ -1,7 +1,61 @@
 <% title @organization.name %>
+<% members_path = ->(**query) { organization_members_path(@organization.slug, locale: @locale_param, **query) } %>
+<% filter_param = @filter unless @filter == "all" %>
 <div class="blank-space"></div>
-<main class="org-member-page crayons-layout px-4 m:px-9 gap-0">
-  <h1 class="crayons-title"><%= @organization.name %> (<%= @members.count %>)</h1>
+<main id="main-content" class="org-member-page crayons-layout px-4 m:px-9 gap-0">
+  <div class="mb-2">
+    <%= link_to user_profile_path(@organization.slug, locale: @locale_param),
+                class: "crayons-link crayons-link--secondary inline-flex items-center fs-s", data: { testid: "org-members-back" } do %>
+      <%= crayons_icon_tag("chevron-left", width: 16, height: 16, class: "mr-1", aria_hidden: true) %>
+      <%= t("views.organizations.members.back", org: @organization.name) %>
+    <% end %>
+  </div>
+  <h1 class="crayons-title"><%= @organization.name %></h1>
+  <div class="flex flex-col m:flex-row m:items-center justify-between gap-3 mt-4" data-testid="org-members-controls">
+    <nav class="crayons-tabs" aria-label="<%= t("views.organizations.members.nav_label") %>">
+      <ul class="crayons-tabs__list">
+        <% [["all", t("views.organizations.members.filters.all", count: @member_counts["all"])],
+            ["writers", t("views.organizations.members.filters.writers", count: @member_counts["writers"])]].each do |filter, label| %>
+          <li>
+            <%= link_to label, members_path.call(q: @query, filter: (filter unless filter == "all")),
+                        class: "crayons-tabs__item #{'crayons-tabs__item--current' if @filter == filter}",
+                        aria: { current: ("page" if @filter == filter) } %>
+          </li>
+        <% end %>
+      </ul>
+    </nav>
+    <form accept-charset="UTF-8" method="get" action="<%= members_path.call %>" role="search">
+      <% if filter_param %>
+        <input type="hidden" name="filter" value="<%= filter_param %>" />
+      <% end %>
+      <div class="crayons-field relative">
+        <input class="crayons-textfield" type="search" name="q" value="<%= @query %>" autocomplete="off"
+               aria-label="<%= t("views.organizations.members.search.label") %>"
+               placeholder="<%= t("views.organizations.members.search.placeholder") %>" />
+        <button type="submit" aria-label="<%= t("views.organizations.members.search.submit") %>" class="c-btn c-btn--icon-alone absolute inset-px left-auto mt-0 py-0">
+          <%= crayons_icon_tag(:search, aria_hidden: true) %>
+        </button>
+      </div>
+    </form>
+  </div>
+  <% if @query && @members.any? %>
+    <p class="flex flex-wrap items-center gap-2 fs-s color-base-70 mt-3" role="status" data-testid="org-members-search-summary">
+      <%= t("views.organizations.members.search.results", count: @members.size, q: @query) %>
+      <%= link_to t("views.organizations.members.search.clear"), members_path.call(filter: filter_param),
+                  class: "crayons-btn crayons-btn--ghost crayons-btn--s" %>
+    </p>
+  <% end %>
+  <% if @members.empty? && (@query || filter_param) %>
+    <div class="crayons-card crayons-card--secondary p-6 mt-4 mb-6 align-center" data-testid="org-members-empty">
+      <% if @query %>
+        <p class="color-base-70 mb-3"><%= t("views.organizations.members.empty.search", q: @query) %></p>
+        <%= link_to t("views.organizations.members.search.clear"), members_path.call(filter: filter_param), class: "crayons-btn crayons-btn--secondary" %>
+      <% else %>
+        <p class="color-base-70 mb-3"><%= t("views.organizations.members.empty.writers", org: @organization.name) %></p>
+        <%= link_to t("views.organizations.members.empty.show_all"), members_path.call, class: "crayons-btn crayons-btn--secondary" %>
+      <% end %>
+    </div>
+  <% end %>
   <div class="mt-4 l:mt-7 grid gap-4 grid-cols-1 s:grid-cols-1 m:grid-cols-2 l:grid-cols-3 xl:grid-cols-4 mb-6">
     <% @members.each_with_index do |member, index| %>
       <div class="crayons-card member-item">
@@ -20,6 +74,11 @@
           <a class="member-username truncate" href="/<%= member.username %>">
             @<%= member.username %>
           </a>
+          <% if @post_counts[member.id] %>
+            <span class="fs-s color-base-60" data-testid="org-member-post-count">
+              <%= t("views.organizations.members.posts", count: @post_counts[member.id]) %>
+            </span>
+          <% end %>
         </div>
       </div>
     <% end %>
