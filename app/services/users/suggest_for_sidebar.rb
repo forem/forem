@@ -26,7 +26,12 @@ module Users
     attr_reader :user, :given_tag, :minimum_reaction_count
 
     def generate_cache_name
-      "tag-#{given_tag}-user-#{user.id}-#{user.last_followed_at}/tag-follow-suggestions"
+      subforem_key = if Subforem.disabled_by_env?
+                       "all"
+                     else
+                       RequestStore.store.values_at(:subforem_id, :default_subforem_id, :root_subforem_id).join(":")
+                     end
+      "tag-#{given_tag}-user-#{user.id}-#{user.last_followed_at}/tag-follow-suggestions/#{subforem_key}"
     end
 
     def active_authors_for_given_tags
