@@ -97,7 +97,9 @@ export const EditorActions = ({
 
   const handlePublish = (event) => {
     // Published posts stay editable without a choice: most predate disclosure.
-    if (showAiDisclosure && !published && !disclosureAnswered) {
+    // A scheduled post is stored as published, but readers haven't seen it yet.
+    const isPublic = published && !wasScheduled;
+    if (showAiDisclosure && !isPublic && !disclosureAnswered) {
       event.preventDefault();
       setIsPublishBlocked(true);
       setIsAiModalOpen(true);

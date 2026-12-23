@@ -52,7 +52,12 @@ describe('<EditorActions />', () => {
   });
 
   describe('AI disclosure at publish', () => {
-    const renderEditor = ({ onPublish, bodyMarkdown = '', ...props }) => {
+    const renderEditor = ({
+      onPublish,
+      bodyMarkdown = '',
+      publishedAtWas,
+      ...props
+    }) => {
       const Editor = () => {
         const [level, setLevel] = useState('not_disclosed');
         return (
@@ -69,6 +74,7 @@ describe('<EditorActions />', () => {
               aiDisclosureEnabled: true,
               aiDisclosureLevel: level,
               bodyMarkdown,
+              publishedAtWas,
             }}
             onConfigChange={(event) => setLevel(event.target.value)}
             submitting={false}
@@ -118,6 +124,19 @@ describe('<EditorActions />', () => {
       expect(
         dialog.getByRole('radio', { name: 'No AI' }),
       ).not.toHaveAccessibleDescription(/Suggested/);
+    });
+
+    it('asks before a scheduled post is published early', async () => {
+      const onPublish = jest.fn();
+      const { getByRole } = renderEditor({
+        onPublish,
+        published: true,
+        publishedAtWas: `${new Date().getFullYear() + 1}-11-03 14:30`,
+      });
+
+      await userEvent.click(getByRole('button', { name: publish }));
+      expect(onPublish).not.toHaveBeenCalled();
+      expect(getByRole('dialog')).toBeInTheDocument();
     });
 
     it.each([

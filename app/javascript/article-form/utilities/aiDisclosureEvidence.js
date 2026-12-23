@@ -29,6 +29,8 @@ const FENCE = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
 const INDENTED_CODE = /^(?:(?: {4}|\t).*(?:\n|$))+/;
 
 const quoteDepth = (line) => line.match(/^[ \t>]*/)[0].split('>').length - 1;
+const fenceIndent = (line, fence) =>
+  line.slice(0, line.indexOf(fence)).split('>').pop().length;
 
 // A closing fence is at least as long as the opening one, stands alone, and sits
 // in the same quote without being indented far enough to be code itself
@@ -39,7 +41,7 @@ function closesFence(line, open) {
     fence?.startsWith(open.fence) &&
     rest.trim() === '' &&
     quoteDepth(line) === open.depth &&
-    line.indexOf(fence) < open.column + 4
+    fenceIndent(line, fence) < open.indent + 4
   );
 }
 
@@ -55,7 +57,11 @@ function withoutFencedCode(markdown) {
     const [, , fence, rest] = line.match(FENCE) || [];
     // Backticks later on the line make it inline code
     if (fence && !(fence[0] === '`' && rest.includes('`'))) {
-      open = { fence, depth: quoteDepth(line), column: line.indexOf(fence) };
+      open = {
+        fence,
+        depth: quoteDepth(line),
+        indent: fenceIndent(line, fence),
+      };
       return '';
     }
     return line;
