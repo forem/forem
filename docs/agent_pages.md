@@ -28,6 +28,26 @@ When the public reader is enabled, public pages advertise a Markdown alternate i
 
 This explicit reader mode respects the configured path prefixes and does not require enabling automatic User-Agent routing. It does not request ads or record impressions for an unrecognized reader. Existing agent, fetcher and preview modes retain their own settings. Fastly isolates Markdown requests from cached browser HTML; ordinary browsers still use their normal cache key.
 
+#### Read log
+
+Public Markdown and Agent Pages reads are sampled into `agent_page_reads` (`AgentPageRead`), to learn which agents read which content before showing it to authors or selling ads against it. This is only a log: it never changes page views, article view counts, billboard impressions or Google Analytics.
+
+One in 10 `GET` reads is stored with `counts_for: 10`, so sum `counts_for` rather than counting rows; totals for a single article with few reads are rough. Each row holds the article (if any), path, page type, format, full User-Agent, and:
+
+- `agent`: the `AgentRegistry` token, or null for clients that aren't in it.
+- `agent_type`: the registry type (such as `user-triggered` or `crawler`), `other-bot` for unregistered clients that identify as bots, or `unidentified` for the rest, including scrapers posing as browsers.
+
+After 32 days, `AgentPageReadRollupWorker` merges each day's similar rows and drops their User-Agent. Every run also covers the six days before, to catch up on failed runs. `user-triggered` and `dev-tool` agents stay broken down by article and path; other types are kept only per page type, format and agent.
+
+`HEAD` requests, previews, fetchers and errors are not logged. No IP address is stored. User-Agents can be faked.
+
+```sql
+SELECT agent_type, agent, SUM(counts_for) AS reads
+FROM agent_page_reads
+WHERE created_at > NOW() - INTERVAL '7 days'
+GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
 DEV declares `search=yes, ai-input=yes` in the wildcard group of `/robots.txt` on its own hostname. It makes no declaration on training. Other communities have no default declaration. Operators can set `ROBOTS_CONTENT_SIGNAL_SEARCH`, `ROBOTS_CONTENT_SIGNAL_AI_INPUT`, and `ROBOTS_CONTENT_SIGNAL_AI_TRAIN` independently to `yes` or `no` to publish their own policy. These settings do not apply to organization-owned custom domains or private communities; existing crawl restrictions are unchanged.
 
 Forem owns the entire content pipeline, agent routing, cache isolation, and ad assembly directly—no third-party proxy sits in front of canonical URLs, and human visitors and standard search engines (`Googlebot`, `GoogleOther`, `Bingbot`, `Applebot`) are never touched.
