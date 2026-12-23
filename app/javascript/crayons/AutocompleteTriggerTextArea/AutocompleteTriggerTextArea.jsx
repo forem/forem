@@ -188,9 +188,12 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
       }
     }, [replaceElement]);
 
-    useEffect(() => () => {
-      requestVersion.current += 1;
-    }, []);
+    useEffect(
+      () => () => {
+        requestVersion.current += 1;
+      },
+      [],
+    );
 
     const exitComboboxMode = () => {
       requestVersion.current += 1;
@@ -322,7 +325,7 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
           break;
         case KEYS.ESCAPE:
           e.preventDefault();
-          // Temporarily close the popover until next keypress
+          // Keep the popover closed until the next input change.
           requestVersion.current += 1;
           dispatch({ type: 'setSuggestions', payload: [] });
           dispatch({ type: 'setSuppressPopover', payload: true });
