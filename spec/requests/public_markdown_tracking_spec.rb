@@ -84,6 +84,17 @@ RSpec.describe "Public Markdown page views and billboard impressions" do
     expect(Articles::UpdatePageViewsWorker.jobs).to be_empty
   end
 
+  it "asks an external ad provider for a decision on GET but not on HEAD" do
+    Settings::General.agent_pages_ad_mode = "external_only"
+    Settings::General.agent_pages_external_decision_url = "https://ads.example.com/decision"
+    allow(SafeHttp).to receive(:post)
+
+    head article.path, headers: { "User-Agent" => claude_code, "Accept" => "text/markdown" }
+    expect(SafeHttp).not_to have_received(:post)
+    get_markdown(article.path)
+    expect(SafeHttp).to have_received(:post).once
+  end
+
   it "still serves the page when tracking fails" do
     allow(Articles::UpdatePageViewsWorker).to receive(:perform_async).and_raise(Redis::CannotConnectError)
     get_markdown(article.path)
@@ -115,6 +126,18 @@ RSpec.describe "Public Markdown page views and billboard impressions" do
       end
       expect(client_ids.uniq.size).to eq(1)
       expect(client_ids.first).to match(Ga::FallbackPayload::CLIENT_ID_FORMAT)
+    end
+
+    it "does not report navigation within an organization's custom domain as an external referrer" do
+      organization = create(:organization, custom_domain: "blog.example.org")
+      post = create(:published_article, user: article.user, organization: organization, tag_list: "")
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
+      host! "blog.example.org"
+      referrer = URL.url("/index.md", "blog.example.org")
+      get "#{post.path}.md", headers: { "User-Agent" => claude_code, "Referer" => referrer }
+
+      expect(response).to have_http_status(:ok)
+      expect(Ga::TrackEventWorker.jobs.sole["args"].second).not_to have_key("page_referrer")
     end
 
     it "sends nothing where signed-out visitors must answer the cookie banner" do

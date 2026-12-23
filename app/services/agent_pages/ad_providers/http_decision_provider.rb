@@ -17,7 +17,7 @@ module AgentPages
       end
 
       def call
-        return unless Config.external_provider_configured?
+        return unless @context.request.get? && Config.external_provider_configured?
         return unless adjacent_sponsors_permitted?
 
         response = perform_decision_request

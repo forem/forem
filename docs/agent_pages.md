@@ -33,7 +33,7 @@ This explicit reader mode respects the configured path prefixes and does not req
 HTML pages record page views and billboard impressions from JavaScript, which skips self-identified bots. Markdown runs no JavaScript, so `AgentPages::Audience` applies the equivalent rule on the server:
 
 - **Counted**: agents that fetch a page for a person (registry types `user-triggered` and `dev-tool`, such as Claude Code and ChatGPT-User) and clients that don't identify themselves as a bot.
-- **Not counted, and shown no billboard**: crawlers and search indexers (such as GPTBot, ClaudeBot and Bingbot), and requests without a User-Agent.
+- **Not counted, and shown no billboard**: crawlers, automated checkers and search indexers (such as GPTBot, ClaudeBot and Bingbot), and requests without a User-Agent.
 
 Each `GET` answered with a page is recorded in the same places as an HTML page:
 

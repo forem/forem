@@ -9,6 +9,8 @@ RSpec.describe AgentPages::Audience do
     "Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)" => false,
     "Mozilla/5.0 (compatible; KeenableBot/1.0; +https://keenable.ai/bot)" => false,
     "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)" => false,
+    "Mozilla/5.0 (compatible; YandexMetrika/2.0; +http://yandex.com/bots)" => false,
+    "Mozilla/5.0 (compatible; YandexAccessibilityBot/3.0; +http://yandex.com/bots)" => false,
     nil => false
   }.each do |user_agent, reader|
     it "#{reader ? 'counts' : 'does not count'} #{user_agent.inspect}" do

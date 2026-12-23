@@ -62,7 +62,7 @@ module AgentPages
           "referrer" => request.referer
         },
         session_id: Time.current.to_i / SESSION_SECONDS * SESSION_SECONDS,
-        base_app_url: URL.url,
+        base_app_url: site_url,
         request_user_agent: request.user_agent,
         geo_header: @context.geolocation,
         subforem_id: RequestStore.store[:subforem_id],
@@ -70,6 +70,13 @@ module AgentPages
       Ga::TrackEventWorker.perform_async(
         client_id, event_params.merge("content_format" => @context.format_name), options
       )
+    end
+
+    # Matches ApplicationHelper#app_url, so links within a custom domain or subforem aren't
+    # reported as external referrers.
+    def site_url
+      custom_org = request.env["forem.custom_domain_org"]
+      URL.url(nil, custom_org ? custom_org.custom_domain : RequestStore.store[:subforem_domain])
     end
 
     # These readers can't answer the cookie banner, so where signed-out visitors must, send nothing.
