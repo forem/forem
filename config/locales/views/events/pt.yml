@@ -2,6 +2,13 @@
 pt:
   views:
     events:
+      speakers:
+        heading: "Palestrantes"
+        roster: "Palestrantes da comunidade %{community} neste evento"
+        talks:
+          one: "%{count} palestra"
+          other: "%{count} palestras"
+        conference_talks: "Palestras em conferências"
       interest:
         join: Tenho interesse
         joined: Interesse confirmado

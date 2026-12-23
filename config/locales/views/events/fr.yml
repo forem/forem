@@ -2,6 +2,13 @@
 fr:
   views:
     events:
+      speakers:
+        heading: "Intervenants"
+        roster: "Intervenants de %{community} à cet événement"
+        talks:
+          one: "%{count} présentation"
+          other: "%{count} présentations"
+        conference_talks: "Présentations en conférence"
       interest:
         join: Ça m’intéresse
         joined: Intérêt confirmé
