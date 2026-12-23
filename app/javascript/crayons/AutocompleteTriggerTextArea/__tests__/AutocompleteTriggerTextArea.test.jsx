@@ -310,4 +310,32 @@ describe('<AutocompleteTriggerTextArea />', () => {
       document.execCommand = originalExecCommand;
     }
   });
+  it('ignores a stale mention suggestion after the caret leaves the mention', async () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn(() => false);
+    try {
+      const { getByRole, findByRole, queryByRole } = render(
+        <AutocompleteTriggerTextArea
+          triggerCharacter="@"
+          searchInstructionsMessage="Type to search for a user"
+          fetchSuggestions={async () => [{ name: 'option1', value: 'option1' }]}
+          aria-label="Example text area"
+        />,
+      );
+      const textarea = getByRole('textbox', { name: 'Example text area' });
+      await userEvent.type(textarea, 'hi @op');
+      const option = await findByRole('option');
+      textarea.setSelectionRange(1, 1);
+      document.execCommand.mockClear();
+      option.click();
+      await waitFor(() =>
+        expect(queryByRole('combobox')).not.toBeInTheDocument(),
+      );
+      expect(textarea).toHaveValue('hi @op');
+      expect(textarea.selectionStart).toBe(1);
+      expect(document.execCommand).not.toHaveBeenCalled();
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
 });

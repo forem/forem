@@ -316,11 +316,16 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
 
     const selectSuggestion = (suggestion) => {
       const { current: currentInput } = inputRef;
-      const { indexOfAutocompleteStart: indexOfSearchStart } =
+      const { isTriggered, indexOfAutocompleteStart: indexOfSearchStart } =
         getAutocompleteWordData({
           textArea: currentInput,
           triggerCharacter,
         });
+
+      if (!isTriggered || indexOfSearchStart < 0) {
+        dispatch({ type: 'exitComboboxMode' });
+        return;
+      }
 
       const currentSearchTerm = currentInput.value.substring(
         indexOfSearchStart,

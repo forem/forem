@@ -1,9 +1,14 @@
 import { h } from 'preact';
 import { render, fireEvent, waitFor } from '@testing-library/preact';
 import { loadEmojiPopupPicker } from '@utilities/emojiPickerLoader';
+import { fetchSearch } from '@utilities/search';
 import { CommentTextArea } from '../CommentTextArea/CommentTextArea';
 
 jest.mock('@utilities/emojiPickerLoader');
+
+jest.mock('@utilities/search', () => ({
+  fetchSearch: jest.fn(async () => ({ result: [] })),
+}));
 
 describe('CommentTextArea emoji picker', () => {
   const originalExecCommand = document.execCommand;
@@ -36,12 +41,16 @@ describe('CommentTextArea emoji picker', () => {
     loadEmojiPopupPicker.mockResolvedValue(() => picker);
     const original = document.createElement('textarea');
     original.id = 'comment-body';
-    original.value = 'hi there';
+    original.value = 'hi there @alex';
     document.body.appendChild(original);
     const { getByLabelText } = render(
       <CommentTextArea vanillaTextArea={original} />,
     );
     const textarea = document.getElementById('comment-body');
+    const inputSelection = jest.fn();
+    textarea.addEventListener('input', () =>
+      inputSelection(textarea.selectionStart, textarea.selectionEnd),
+    );
     textarea.focus();
     textarea.setSelectionRange(2, 2);
     fireEvent.click(getByLabelText('Insert Emoji'));
@@ -50,6 +59,11 @@ describe('CommentTextArea emoji picker', () => {
       ([event]) => event === 'emoji:select',
     )[1];
     onSelect({ emoji: '😊' });
-    await waitFor(() => expect(textarea.value).toBe('hi😊 there'));
+    await waitFor(() => expect(textarea.value).toBe('hi😊 there @alex'));
+    expect(inputSelection).toHaveBeenCalledWith(4, 4);
+    await waitFor(() => expect(textarea.selectionStart).toBe(4));
+    expect(textarea.selectionEnd).toBe(4);
+    expect(fetchSearch).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
   });
 });

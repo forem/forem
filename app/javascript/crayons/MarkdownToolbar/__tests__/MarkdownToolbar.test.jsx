@@ -3,6 +3,7 @@ import { render, waitFor } from '@testing-library/preact';
 import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import { MarkdownToolbar } from '../MarkdownToolbar';
+import { AutocompleteTriggerTextArea } from '../../AutocompleteTriggerTextArea/AutocompleteTriggerTextArea';
 import { BREAKPOINTS } from '@components/useMediaQuery';
 
 describe('<MarkdownToolbar />', () => {
@@ -255,6 +256,43 @@ describe('<MarkdownToolbar />', () => {
       textarea.setSelectionRange(0, 5);
       getByLabelText('Bold').click();
       expect(textarea).toHaveValue('**hello**');
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
+  it('restores the formatted selection before notifying autocomplete and the form', async () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn(() => false);
+    try {
+      const fetchSuggestions = jest.fn(async () => []);
+      const onFormInput = jest.fn();
+      const { getByLabelText, queryByRole } = render(
+        <form onInput={onFormInput}>
+          <AutocompleteTriggerTextArea
+            id="markdown-body"
+            aria-label="Body"
+            triggerCharacter="@"
+            fetchSuggestions={fetchSuggestions}
+          />
+          <MarkdownToolbar textAreaId="markdown-body" />
+        </form>,
+      );
+      const textarea = getByLabelText('Body');
+      textarea.value = 'Great point @alex';
+      const inputSelection = jest.fn();
+      textarea.addEventListener('input', () =>
+        inputSelection(textarea.selectionStart, textarea.selectionEnd),
+      );
+      textarea.setSelectionRange(0, 5);
+      getByLabelText('Bold').click();
+
+      expect(textarea).toHaveValue('**Great** point @alex');
+      expect(textarea.selectionStart).toBe(2);
+      expect(textarea.selectionEnd).toBe(7);
+      expect(inputSelection).toHaveBeenCalledWith(2, 7);
+      expect(onFormInput).toHaveBeenCalledTimes(1);
+      expect(fetchSuggestions).not.toHaveBeenCalled();
+      expect(queryByRole('combobox')).not.toBeInTheDocument();
     } finally {
       document.execCommand = originalExecCommand;
     }

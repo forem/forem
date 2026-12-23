@@ -260,8 +260,8 @@ export const MarkdownToolbar = ({
     }
 
     textArea.contentEditable = 'false';
-    textArea.dispatchEvent(new Event('input'));
     textArea.setSelectionRange(newCursorStart, newCursorEnd);
+    textArea.dispatchEvent(new Event('input', { bubbles: !applied }));
   };
 
   const handleImageUploadStarted = () => {

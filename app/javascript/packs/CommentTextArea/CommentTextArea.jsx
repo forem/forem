@@ -43,16 +43,17 @@ const insertTextAtCursor = (textArea, text) => {
   textArea.focus({ preventScroll: true });
   textArea.setSelectionRange(selectionStart, selectionEnd);
 
-  if (
-    document.activeElement !== textArea ||
-    !tryExecCommand('insertText', false, text)
-  ) {
+  const applied =
+    document.activeElement === textArea &&
+    tryExecCommand('insertText', false, text);
+  if (!applied) {
     textArea.value =
       value.slice(0, selectionStart) + text + value.slice(selectionEnd);
   }
 
   textArea.contentEditable = 'false';
-  textArea.dispatchEvent(new Event('input'));
+  textArea.setSelectionRange(newPos, newPos);
+  textArea.dispatchEvent(new Event('input', { bubbles: !applied }));
   
   setTimeout(() => {
     textArea.focus({ preventScroll: true });
