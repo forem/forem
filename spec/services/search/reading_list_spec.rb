@@ -255,7 +255,7 @@ RSpec.describe Search::ReadingList, type: :service do
 
       it "orders pages by save time and reaction ID even when using a merge join" do
         saved_at = 1.day.ago
-        reactions.first.update_columns(created_at: saved_at - 1.day)
+        reactions.first.update_columns(created_at: saved_at + 1.hour)
         reactions.second.update_columns(created_at: saved_at)
         reactions.third.update_columns(created_at: saved_at)
 
@@ -266,7 +266,7 @@ RSpec.describe Search::ReadingList, type: :service do
           described_class.search_documents(user, page: page, per_page: 1)[:items].first[:id]
         end
 
-        expect(item_ids).to eq(reactions.reverse.map(&:id))
+        expect(item_ids).to eq(reactions.values_at(0, 2, 1).map(&:id))
       end
 
       it "continues to order text search results by relevance" do
