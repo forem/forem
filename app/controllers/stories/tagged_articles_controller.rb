@@ -31,6 +31,7 @@ module Stories
             page: @page,
             timeframe: params[:timeframe],
             canonical_url: canonical_agent_url,
+            markdown_links: agent_page_context.mode == :reader,
           ),
         )
       end
@@ -72,7 +73,12 @@ module Stories
 
     # @raise [ActiveRecord::NotFound] if we don't have an "established" tag
     def set_stories(number_of_articles:, page:, tag:)
-      stories = Articles::Feeds::Tag.call(tag.name, number_of_articles: number_of_articles, page: page)
+      stories = Articles::Feeds::Tag.call(
+        tag.name,
+        number_of_articles: number_of_articles,
+        page: page,
+        coalesce_published: unbounded_hotness_feed?(tag: tag),
+      )
 
       stories = stories.approved if tag.requires_approval?
 
@@ -145,7 +151,7 @@ module Stories
         if params[:timeframe] != "infinity"
           stories = stories.where("published_at > ?", Timeframe.datetime(params[:timeframe]))
         end
-        stories.where(score: -20..).order(score: :desc)
+        stories.where(score: -20..).order(score: :desc, id: :desc)
       elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
         stories.where(score: -20..).order(published_at: :desc)
       else
@@ -153,11 +159,22 @@ module Stories
         # can narrow the scan before sorting by hotness_score. Supported tags always
         # have plenty of recent content, so this is safe and avoids scanning the
         # full history of a high-volume tag.
-        if @page == 1 && (!user_signed_in? || agent_page_request?)
-          stories = stories.where("published_at > ?", 3.months.ago)
-        end
+        stories = stories.where("published_at > ?", 3.months.ago) if recent_hotness_window?
         stories.order(hotness_score: :desc).where(home_feed_eligibility_clause)
       end
+    end
+
+    def recent_hotness_window?
+      @page == 1 && (!user_signed_in? || agent_page_request?)
+    end
+
+    # Keeps Postgres from BitmapAnd-ing tags_array with full-history published/published_at
+    # bitmaps when no approval or timeframe/recency partial index applies.
+    def unbounded_hotness_feed?(tag:)
+      !tag.requires_approval? &&
+        Timeframe::FILTER_TIMEFRAMES.exclude?(params[:timeframe]) &&
+        params[:timeframe] != Timeframe::LATEST_TIMEFRAME &&
+        !recent_hotness_window?
     end
 
     # Same rows as Article.with_at_least_home_feed_minimum_score, but `score + 0` keeps

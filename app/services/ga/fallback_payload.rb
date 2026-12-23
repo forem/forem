@@ -9,6 +9,9 @@ module Ga
       bot|crawl|spider|google|baidu|bing|msn|duckduckbot|teoma|slurp|
       yandex|chatgpt|anthropic|cohere-ai|facebookexternalhit
     /ix
+    # Human device names that contain "bot" (e.g. CUBOT Android phones).
+    # Non-alphanumeric delimiters instead of \b so "CUBOT_X" models match too.
+    HUMAN_DEVICE_TOKENS = /(^|[^a-z0-9])cubot(?=[^a-z0-9]|$)/i
     ENGAGEMENT_TIME_MSEC = 100
     CLIENT_ID_DURATION = 1.year
     SESSION_DURATION = 30.minutes
@@ -30,7 +33,7 @@ module Ga
       end
 
       def bot_user_agent?(user_agent)
-        user_agent.present? && BOT_USER_AGENT_REGEX.match?(user_agent.to_s)
+        user_agent.present? && BOT_USER_AGENT_REGEX.match?(user_agent.to_s.gsub(HUMAN_DEVICE_TOKENS, '\1'))
       end
 
       def parse_user_location(geo_header)

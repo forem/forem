@@ -21,6 +21,9 @@
     <main class="event-detail-columns__main" id="main-content">
       <div class="info-section crayons-card event-body-card">
         <h2 class="event-section-label"><%= t(stream ? "views.events.stream.about_session" : "views.events.gathering.about_heading") %></h2>
+        <% if @speakers.present? %>
+          <%= render "speakers", speakers: @speakers, roster: false %>
+        <% end %>
         <div class="crayons-article__body text-styles">
           <%= @event.body_html %>
         </div>
@@ -53,6 +56,10 @@
 
     <aside class="event-detail-columns__aside">
       <%= render "gathering_sidebar", event: @event, now: now, overview: true, stream: stream %>
+
+      <% if @speaker_roster.present? %>
+        <%= render "speakers", speakers: @speaker_roster, roster: true %>
+      <% end %>
 
       <% if @primary_parent_event.present? && @sibling_memberships.present? %>
         <div class="crayons-card p-5">

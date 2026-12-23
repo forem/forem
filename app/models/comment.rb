@@ -413,6 +413,7 @@ class Comment < ApplicationRecord
   end
 
   def after_destroy_actions
+    recalculate_article_displayed_comments_count_on_destroy
     Users::BustCacheWorker.perform_async(user_id)
     user.touch(:last_comment_at) if user&.persisted?
   end
@@ -432,11 +433,43 @@ class Comment < ApplicationRecord
   def synchronous_bust
     if commentable&.persisted? && !commentable.destroyed?
       commentable.reload
+      recalculate_article_displayed_comments_count
       commentable.touch(:last_comment_at) if commentable.respond_to?(:last_comment_at)
-      commentable.purge
+      defer_commentable_purge(commentable)
     end
     user.touch(:last_comment_at) if user&.persisted?
     expire_root_fragment
+  end
+
+  def recalculate_article_displayed_comments_count
+    return unless commentable.is_a?(Article)
+    return unless saved_change_to_deleted? || (saved_change_to_id? && !author_is_spam?)
+
+    Comments::Count.call(commentable, recalculate: true)
+  end
+
+  def author_is_spam?
+    return false unless user&.cached_role_names&.include?("spam")
+
+    user.spam?
+  end
+
+  def recalculate_article_displayed_comments_count_on_destroy
+    return if destroyed_by_commentable_association?
+    return unless commentable.is_a?(Article) && commentable.persisted? && !commentable.destroyed?
+
+    commentable.reload
+    previous_count = commentable.displayed_comments_count
+    new_count = Comments::Count.call(commentable, recalculate: true)
+    defer_commentable_purge(commentable) if previous_count != new_count
+  end
+
+  def defer_commentable_purge(target)
+    ActiveRecord.after_all_transactions_commit { target.purge }
+  end
+
+  def destroyed_by_commentable_association?
+    destroyed_by_association&.options&.dig(:as) == :commentable
   end
 
   def create_conditional_autovomits

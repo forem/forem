@@ -13,8 +13,8 @@ namespace :cache do
     delays.each do |n|
       EdgeCache::PurgeByKeyWorker.set(queue: :high_priority).perform_in(
         n.seconds,
-        %w[main_app_home_page onboarding-slideshow],
-        %w[/ /onboarding],
+        %w[main_app_home_page onboarding-slideshow robots_page],
+        %w[/ /onboarding /robots.txt],
       )
     end
   end

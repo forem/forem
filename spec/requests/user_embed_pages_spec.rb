@@ -1,19 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "User Sandboxed HTML Embed Pages" do
-  let(:user) { create(:user, username: "alicebuilder", name: "Alice Builder") }
-  let(:other_user) { create(:user, username: "bobviewer", name: "Bob Viewer") }
-  let(:custom_html) do
-    <<~HTML
-      <!DOCTYPE html>
-      <html>
-        <body>
-          <div id="demo-widget">Interactive Shader Demo</div>
-          <script>document.getElementById("demo-widget").dataset.booted = "1";</script>
-        </body>
-      </html>
-    HTML
+  before_all { RequestStore.clear! }
+
+  custom_html_fixture = <<~HTML.freeze
+    <!DOCTYPE html>
+    <html>
+      <body>
+        <div id="demo-widget">Interactive Shader Demo</div>
+        <script>document.getElementById("demo-widget").dataset.booted = "1";</script>
+      </body>
+    </html>
+  HTML
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, username: "alicebuilder", name: "Alice Builder", profile_image: nil)
   end
+  let_it_be(:other_user, refind: true) do
+    create(:user, :without_profile, username: "bobviewer", name: "Bob Viewer", profile_image: nil)
+  end
+  let(:custom_html) { custom_html_fixture }
 
   before do
     FeatureFlag.add(:user_embed_pages)
@@ -52,7 +59,7 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
     end
 
     it "displays the Embedded Pages link in the dashboard when enabled per-user or globally", :aggregate_failures do
-      create(:article, user: user, published: true)
+      create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[user])
 
       sign_in user
@@ -242,6 +249,15 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       post "/dashboard/embed_pages/preview", params: { body_html: "a" * (Page::MAX_EMBED_HTML_BYTES + 1) }
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error"]).to be_present
+
+      limiter = instance_double(RateLimitChecker)
+      allow(user).to receive(:rate_limiter).and_return(limiter)
+      allow(limiter).to receive(:consume!).with(:embed_page_preview)
+        .and_raise(RateLimitChecker::LimitReached.new(60))
+
+      post "/dashboard/embed_pages/preview", params: { body_html: "<p>Rate limited</p>" }
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["error"]).to be_present
     end
   end
 
@@ -259,7 +275,7 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       expect(readme_attempt).not_to be_valid
       expect(readme_attempt.errors[:template]).to be_present
 
-      org = create(:organization, slug: "dual-owner-org")
+      org = build_stubbed(:organization, slug: "dual-owner-org")
       dual_owner_page = build(
         :page,
         user: user,
@@ -334,7 +350,7 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
   end
 
   describe "sandboxed serving, isolation, and moderation safety" do
-    let!(:embed_page) do
+    let_it_be(:embed_page, refind: true) do
       create(
         :page,
         user: user,
@@ -343,7 +359,7 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
         slug: "#{user.username}/embed/shader-playground",
         template: "embed_html",
         body_markdown: nil,
-        body_html: custom_html,
+        body_html: custom_html_fixture,
       )
     end
 
@@ -428,6 +444,25 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       end.to raise_error(Pundit::NotAuthorizedError)
     end
 
+    it "stops serving embeds, blocks management, and purges cache when user is marked limited",
+       :aggregate_failures do
+      allow(Pages::BustCacheWorker).to receive(:perform_async)
+
+      user.add_role(:limited)
+
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, nil, user.id)
+      expect(user.can_manage_embed_pages?).to be(false)
+      expect(user.can_serve_embed_pages?).to be(false)
+
+      get "/#{embed_page.slug}", params: { mode: "embed" }, headers: { "Sec-Fetch-Dest" => "iframe" }
+      expect(response).to have_http_status(:not_found)
+
+      sign_in user
+      expect do
+        get "/dashboard/embed_pages"
+      end.to raise_error(Pundit::NotAuthorizedError)
+    end
+
     it "destroys user embed pages when the user account is deleted" do
       page_id = embed_page.id
       user.destroy!
@@ -459,7 +494,7 @@ RSpec.describe "User Sandboxed HTML Embed Pages" do
       rendered = MarkdownProcessor::Parser.new("{% embed /alicerenamed3/embed/shader-playground %}").finalize
       expect(rendered).to include("src=\"#{URL.url}/alicerenamed3/embed/shader-playground?mode=embed\"")
 
-      new_owner = create(:user, username: "alicerenamed1")
+      new_owner = create(:user, :without_profile, username: "alicerenamed1", profile_image: nil)
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[new_owner])
 
       get "/alicerenamed1/embed/shader-playground",

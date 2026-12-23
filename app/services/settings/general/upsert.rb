@@ -5,6 +5,7 @@ module Settings
       TAG_PARAMS = %w[sidebar_tags suggested_tags].freeze
       AGENT_ROUTING_FASTLY_KEYS = %w[
         agent_pages_enabled
+        public_markdown_enabled
         agent_pages_enabled_user_agents
         agent_pages_custom_user_agents
         agent_pages_html_user_agents

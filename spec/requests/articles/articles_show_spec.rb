@@ -1,25 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesShow" do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user, published: true) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, published: true, with_tags: false, with_main_image: false)
+  end
+
   let(:doc) { Nokogiri::HTML(response.body) }
   let(:text) { doc.at('script[type="application/ld+json"]').text }
   let(:response_json) { JSON.parse(text) }
 
   def create(name, *traits, **options)
-    return super(:user, *traits, profile_image: nil, **options) if name == :user
-
     if name == :article
       options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
       options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
     end
-    super
-  end
-
-  def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
-
     super
   end
 
@@ -81,11 +81,15 @@ RSpec.describe "ArticlesShow" do
 
     [true, false].each do |with_main_image|
       it "generates matching social image meta tags once with_main_image=#{with_main_image}" do
-        article = create(:article, user: user, published: true, with_main_image: with_main_image)
-        expected_url = ApplicationController.helpers.article_social_image_url(article)
+        target_article = if with_main_image
+                           create(:article, user: user, published: true, with_main_image: true)
+                         else
+                           article
+                         end
+        expected_url = ApplicationController.helpers.article_social_image_url(target_article)
         allow(Articles::SocialImage).to receive(:new).and_call_original
 
-        get article.path
+        get target_article.path
 
         expect(response).to have_http_status(:ok)
         expect(doc.css('meta[property="og:image"]').pluck("content")).to eq([expected_url])
@@ -186,9 +190,11 @@ RSpec.describe "ArticlesShow" do
   end
 
   describe "GET /:username/:slug (scheduled)" do
-    let(:scheduled_article) { create(:article, user: user, published: true, published_at: Date.tomorrow) }
+    let(:scheduled_article) { article }
     let(:query_params) { "?preview=#{scheduled_article.password}" }
     let(:scheduled_article_path) { scheduled_article.path + query_params }
+
+    before { article.update_columns(published: true, published_at: Date.tomorrow) }
 
     it "renders a scheduled article only when given the article password", :aggregate_failures do
       expect { get scheduled_article.path }.to raise_error(ActiveRecord::RecordNotFound)
@@ -201,7 +207,6 @@ RSpec.describe "ArticlesShow" do
   end
 
   it "renders the proper organization for an article when one is present" do
-    organization = create(:organization)
     get organization.path
     expect(response_json).to include(
       {
@@ -277,9 +282,6 @@ RSpec.describe "ArticlesShow" do
 
   context "when rendering signed-out Article JSON-LD through ForemNative" do
     let(:html_sensitive) { %(Tom & "Jerry" </script><script>alert('x')</script> <b>bold</b>) }
-    let(:article) do
-      create(:article, user: user, published: true, title: "Escaping #{html_sensitive}")
-    end
 
     def json_ld_scripts
       Nokogiri::HTML(response.body).css('script[type="application/ld+json"]')
@@ -292,7 +294,8 @@ RSpec.describe "ArticlesShow" do
     before do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("DESYNC_TIMEZONE").and_return("true")
-      commenter = create(:user)
+      article.update_columns(title: "Escaping #{html_sensitive}")
+      commenter = other_user
       busy_root = create(:comment, score: 20, commentable: article, user: commenter,
                                    body_markdown: "Busy root #{html_sensitive}")
       quiet_root = create(:comment, score: 10, commentable: article, user: user, body_markdown: "Quiet root")
@@ -512,7 +515,8 @@ RSpec.describe "ArticlesShow" do
       xss_payload = '<img src=x onerror="alert(1)">'
       collection = create(:collection, user: user)
       second_article = create(:article, user: user, published: true)
-      co_author = create(:user, name: xss_payload)
+      other_user.update_column(:name, xss_payload)
+      co_author = other_user
       Article.where(id: [article.id, second_article.id]).update_all(collection_id: collection.id)
       article.update_columns(co_author_ids: [co_author.id])
 
@@ -542,10 +546,8 @@ RSpec.describe "ArticlesShow" do
     end
 
     it "still loads the collection owner when an organization collection belongs to another user" do
-      org = create(:organization)
-      other_owner = create(:user)
-      collection = create(:collection, user: other_owner, organization: org)
-      second_article = create(:article, user: other_owner, published: true)
+      collection = create(:collection, user: other_user, organization: organization)
+      second_article = create(:article, user: other_user, published: true)
       Article.where(id: [article.id, second_article.id]).update_all(collection_id: collection.id)
 
       get article.path

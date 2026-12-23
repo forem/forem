@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_23_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -192,6 +192,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
     t.integer "comments_count", default: 0, null: false
     t.float "compellingness_score", default: 0.0, null: false
     t.datetime "created_at", precision: nil, null: false
+    t.integer "created_via"
     t.datetime "crossposted_at", precision: nil
     t.string "description"
     t.integer "displayed_comments_count"
@@ -865,6 +866,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
     t.index ["notified_1_hour_before"], name: "index_event_signups_on_notified_1_hour_before"
     t.index ["user_id", "event_id"], name: "index_event_signups_on_user_id_and_event_id", unique: true
     t.index ["user_id"], name: "index_event_signups_on_user_id"
+  end
+
+  create_table "event_speakers", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "display_name", null: false
+    t.bigint "event_id", null: false
+    t.decimal "match_confidence", precision: 4, scale: 3
+    t.integer "position", default: 0, null: false
+    t.string "role"
+    t.string "source_speaker_key"
+    t.integer "status", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id"
+    t.index ["event_id", "position", "id"], name: "index_event_speakers_on_event_id_position_and_id"
+    t.index ["event_id", "user_id"], name: "index_event_speakers_on_event_id_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
+    t.index ["user_id", "status"], name: "index_event_speakers_on_user_id_and_status", where: "(user_id IS NOT NULL)"
+    t.check_constraint "\"position\" >= 0", name: "event_speakers_position_non_negative"
+    t.check_constraint "match_confidence IS NULL OR match_confidence >= 0::numeric AND match_confidence <= 1::numeric", name: "event_speakers_match_confidence_range"
   end
 
   create_table "events", force: :cascade do |t|
@@ -2455,6 +2474,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_150000) do
   add_foreign_key "event_memberships", "events", column: "parent_event_id", on_delete: :cascade
   add_foreign_key "event_signups", "events"
   add_foreign_key "event_signups", "users"
+  add_foreign_key "event_speakers", "events", on_delete: :cascade
+  add_foreign_key "event_speakers", "users", on_delete: :nullify
   add_foreign_key "events", "organizations"
   add_foreign_key "events", "pages", on_delete: :restrict
   add_foreign_key "events", "users"

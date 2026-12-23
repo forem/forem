@@ -361,6 +361,25 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
             },
             required: %w[title slug description template]
           },
+          UserEmbedPage: {
+            description: "Representation of a user-owned sandboxed embed_html page",
+            type: :object,
+            properties: {
+              id: { type: :integer, format: :int64 },
+              title: { type: :string, description: "Title of the embedded page" },
+              slug: { type: :string, description: "Full scoped slug in the form '{username}/embed/{slug_suffix}'" },
+              slug_suffix: { type: :string, description: "Normalized suffix segment after '{username}/embed/'" },
+              description: { type: :string, description: "Short description of the embedded page" },
+              template: { type: :string, enum: [Page::EMBED_HTML_TEMPLATE] },
+              body_html: { type: :string, description: "Raw HTML document rendered inside a sandboxed iframe" },
+              user_id: { type: :integer, format: :int64 },
+              embed_url: { type: :string, format: :uri, description: "Canonical URL to pass to {% embed ... %}" },
+              liquid_tag: { type: :string, description: "Ready-to-paste Liquid tag for articles" },
+              created_at: { type: :string, format: "date-time" },
+              updated_at: { type: :string, format: "date-time" }
+            },
+            required: %w[id title slug slug_suffix description template body_html user_id embed_url liquid_tag created_at updated_at]
+          },
           PodcastEpisodeIndex: {
             description: "Representation of a podcast episode returned in a list",
             type: :object,
@@ -1091,6 +1110,34 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
               parent_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
               sub_events: { type: :array, items: { "$ref": "#/components/schemas/EventSummary" } },
               schedule: { "$ref": "#/components/schemas/EventScheduleSummary" },
+              speakers: {
+                type: :array,
+                description: "Ordered event speakers; included on single-event responses.",
+                items: {
+                  type: :object,
+                  properties: {
+                    id: { type: :integer, format: :int64 },
+                    display_name: { type: :string },
+                    role: { type: :string, nullable: true },
+                    position: { type: :integer },
+                    status: { type: :string, enum: %w[unclaimed suggested claimed] },
+                    user_id: { type: :integer, format: :int64, nullable: true },
+                    match_confidence: { type: :number, nullable: true },
+                    source_speaker_key: { type: :string, nullable: true },
+                    user: {
+                      type: :object,
+                      nullable: true,
+                      properties: {
+                        id: { type: :integer, format: :int64 },
+                        name: { type: :string },
+                        username: { type: :string },
+                        profile_image_90: { type: :string, nullable: true }
+                      }
+                    }
+                  },
+                  required: %w[id display_name position status]
+                }
+              },
               pages_count: { type: :integer },
               billboards_count: { type: :integer },
               tagged_articles_count: { type: :integer },
@@ -1159,6 +1206,23 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                         featured: { type: :boolean }
                       },
                       required: %w[child_event_id]
+                    }
+                  },
+                  speakers: {
+                    type: :array,
+                    description: "Optional ordered speaker records synced atomically (max 25). Omit to leave existing speakers unchanged; pass [] to clear.",
+                    items: {
+                      type: :object,
+                      properties: {
+                        display_name: { type: :string },
+                        user_id: { type: :integer, format: :int64, nullable: true },
+                        role: { type: :string, nullable: true },
+                        position: { type: :integer },
+                        status: { type: :string, enum: %w[unclaimed suggested claimed] },
+                        match_confidence: { type: :number, nullable: true },
+                        source_speaker_key: { type: :string, nullable: true }
+                      },
+                      required: %w[display_name]
                     }
                   },
                   data: { type: :object, nullable: true }

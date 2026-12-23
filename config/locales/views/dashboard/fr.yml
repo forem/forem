@@ -77,6 +77,19 @@ fr:
         feed_imports: Importations de flux RSS
         for_org: Statistiques de %{org}
         upload: Charger une vidéo
+      personal_series:
+        heading: Séries personnelles
+        view_public: Voir les séries publiques
+        description: Seules les séries sans articles peuvent être supprimées. Les brouillons comptent comme des articles.
+        empty: Aucune série personnelle à afficher.
+        posts:
+          one: "%{count} article"
+          other: "%{count} articles"
+        delete: Supprimer la série
+        confirm: 'Supprimer définitivement la série « %{name} » ?'
+        confirm_button: Confirmer la suppression
+        deleted: Série supprimée.
+        not_empty: Cette série contient encore des articles et ne peut pas être supprimée.
       embed_pages:
         copied: "Copié"
         copy_error: "Copiez le code sélectionné manuellement."

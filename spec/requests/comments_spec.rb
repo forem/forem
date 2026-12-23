@@ -1,13 +1,27 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/comment_hide_or_unhide_request"
 
 RSpec.describe "Comments" do
-  let(:user) { create(:user) }
-  let(:admin) { create(:user, :admin) }
-  let(:article) { create(:article, user: user) }
-  let(:podcast) { create(:podcast) }
-  let(:podcast_episode) { create(:podcast_episode, podcast_id: podcast.id) }
-  let(:comment) { create(:comment, commentable: article, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:other_article, refind: true) do
+    create(:article, user: other_user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
+  let_it_be(:other_comment, refind: true) { create(:comment, commentable: other_article, user: other_user) }
+  let_it_be(:podcast, refind: true) { create(:podcast) }
+  let_it_be(:podcast_episode, refind: true) { create(:podcast_episode, podcast: podcast) }
+  let_it_be(:podcast_comment, refind: true) { create(:comment, commentable: podcast_episode, user: user) }
+
+  before do
+    # Prevent let_it_be(:user) from matching default Settings::Community.staff_user_id (1) on fresh CI DBs.
+    allow(Settings::Community).to receive(:staff_user_id).and_return(nil)
+  end
 
   def create(name, *traits, **options)
     return super(:user, *traits, profile_image: nil, **options) if name == :user
@@ -262,8 +276,7 @@ RSpec.describe "Comments" do
 
       it "preloads only id and username when the parent comment belongs to a different user", :aggregate_failures do
         allow(User).to receive(:staff_account).and_return(nil)
-        replier = create(:user)
-        reply = create(:comment, parent: comment, commentable: article, user: replier)
+        reply = create(:comment, parent: comment, commentable: article, user: other_user)
         parent_user_queries = []
         callback = lambda do |*, payload|
           next if payload[:name] == "SCHEMA"
@@ -401,8 +414,6 @@ RSpec.describe "Comments" do
     end
 
     context "when the comment is for a podcast's episode" do
-      let!(:podcast_comment) { create(:comment, commentable: podcast_episode, user: user) }
-
       it "renders permalink and episode index URL and raises 404 when low quality", :aggregate_failures do
         get podcast_comment.path
         expect(response).to have_http_status(:ok)
@@ -418,9 +429,7 @@ RSpec.describe "Comments" do
 
     context "when the article is unpublished" do
       before do
-        new_markdown = article.body_markdown.gsub("published: true", "published: false")
-        comment
-        article.update(body_markdown: new_markdown)
+        article.update_columns(published: false)
       end
 
       it "raises a Not Found error" do
@@ -451,10 +460,9 @@ RSpec.describe "Comments" do
 
     context "when the podcast episode is deleted" do
       it "renders deleted_commentable_comment view" do
-        podcast_comment = create(:comment, commentable: podcast_episode, user: user)
         podcast_episode.destroy
 
-        get podcast_comment.path
+        get podcast_comment.reload.path
         expect(response.body).to include("Comment from a deleted post")
       end
     end
@@ -499,7 +507,7 @@ RSpec.describe "Comments" do
       get path
       expect(response.body).to include("/notification_subscriptions/Article/#{article.id}")
 
-      sign_in create(:user)
+      sign_in other_user
       expect { get path }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
@@ -543,6 +551,11 @@ RSpec.describe "Comments" do
   end
 
   describe "POST /comments" do
+    before do
+      # Shared let_it_be comments would otherwise trip the new-user antispam creation limit.
+      user.update_column(:created_at, 1.week.ago)
+    end
+
     let(:base_comment_params) do
       {
         comment: {
@@ -589,8 +602,7 @@ RSpec.describe "Comments" do
 
       it "skips field test conversion and records feed events only for articles reached through a feed",
          :aggregate_failures do
-        user.update_column(:created_at, 1.week.ago)
-        create(:feed_event, category: :click, article: article, user: create(:user))
+        create(:feed_event, category: :click, article: article, user: other_user)
 
         expect { post "/comments", params: base_comment_params }.not_to change(FeedEvent, :count)
         expect(Users::RecordFieldTestEventWorker).not_to have_received(:perform_async)
@@ -616,14 +628,18 @@ RSpec.describe "Comments" do
   end
 
   describe "PATCH /comments/:comment_id/hide" do
-    include_examples "PATCH /comments/:comment_id/hide or unhide", path: "hide", hidden: "true"
+    it_behaves_like "PATCH /comments/:comment_id/hide or unhide", path: "hide", hidden: "true" do
+      let(:commentable_author) { other_user }
+      let(:article) { other_article }
+      let(:parent_comment) { other_comment }
+    end
 
     context "with notifications" do
-      let(:user2) { create(:user) }
-      let(:article) { create(:article, :with_notification_subscription, user: user, with_tags: false) }
+      let(:user2) { other_user }
       let(:comment) { create(:comment, commentable: article, user: user2) }
 
       before do
+        create(:notification_subscription, user: user, notifiable: article)
         sign_in user
         Notification.send_new_comment_notifications_without_delay(comment)
       end
@@ -644,9 +660,8 @@ RSpec.describe "Comments" do
     end
 
     context "with hiding child comments" do
-      let(:commentable_author) { create(:user) }
-      let(:article) { create(:article, user: commentable_author, with_tags: false) }
-      let(:parent_comment) { create(:comment, commentable: article, user: commentable_author) }
+      let(:commentable_author) { user }
+      let(:parent_comment) { comment }
       let!(:child_comment) { create(:comment, commentable: article, parent: parent_comment, user: commentable_author) }
 
       before do
@@ -667,9 +682,8 @@ RSpec.describe "Comments" do
     end
 
     context "with comment by staff account" do
-      let(:staff_account) { create(:user) }
-      let(:commentable_author) { create(:user) }
-      let(:article) { create(:article, user: commentable_author, with_tags: false) }
+      let(:staff_account) { other_user }
+      let(:commentable_author) { user }
       let(:comment) { create(:comment, commentable: article, user: staff_account) }
 
       before do
@@ -689,7 +703,15 @@ RSpec.describe "Comments" do
   end
 
   describe "PATCH /comments/:comment_id/unhide" do
-    include_examples "PATCH /comments/:comment_id/hide or unhide", path: "unhide", hidden: "false"
+    let(:commentable_author) { other_user }
+    let(:article) { other_article }
+    let(:parent_comment) { other_comment }
+
+    it_behaves_like "PATCH /comments/:comment_id/hide or unhide", path: "unhide", hidden: "false" do
+      let(:commentable_author) { other_user }
+      let(:article) { other_article }
+      let(:parent_comment) { other_comment }
+    end
 
     it "updates article any_comments_hidden when some vs all comments are unhidden", :aggregate_failures do
       sign_in commentable_author
@@ -717,11 +739,6 @@ RSpec.describe "Comments" do
   end
 
   describe "DELETE /comments/:comment_id" do
-    # we're using local article and comments, to avoid removing data used by other tests,
-    # which will incur in ordering issues
-    let!(:article) { create(:article, user: user, with_tags: false) }
-    let!(:comment) { create(:comment, commentable: article, user: user) }
-
     before { sign_in user }
 
     it "deletes comments when the article is present and after the article is deleted", :aggregate_failures do
@@ -741,8 +758,7 @@ RSpec.describe "Comments" do
   end
 
   describe "comment creation UI visibility when limit_comment_creation_to_admins is toggled" do
-    let!(:article) { create(:article, user: user, show_comments: true, with_tags: false, with_main_image: false) }
-    let!(:existing_comment) { create(:comment, commentable: article, user: user) }
+    let(:existing_comment) { comment }
 
     it "toggles comment creation UI visibility while leaving edit visible", :aggregate_failures do
       get article.path

@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesDestroy" do
-  let(:user) { create(:user, :org_admin) }
-  let(:article) { create(:article, user_id: user.id) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   before do
     sign_in user
@@ -38,7 +42,7 @@ RSpec.describe "ArticlesDestroy" do
     end
 
     it "doesn't destroy another person's article" do
-      article2 = create(:article, user_id: create(:user).id)
+      article2 = create(:article, user: other_user, with_tags: false, with_main_image: false)
       expect do
         delete "/articles/#{article2.id}"
       end.to raise_error(Pundit::NotAuthorizedError)
@@ -47,10 +51,7 @@ RSpec.describe "ArticlesDestroy" do
 
   describe "when GET /delete_confirm" do
     context "without an article" do
-      before { sign_in user }
-
       it "renders not_found" do
-        article = create(:article, user: user)
         expect do
           get "#{article.path}_1/delete_confirm"
         end.to raise_error(ActiveRecord::RecordNotFound)
@@ -58,34 +59,28 @@ RSpec.describe "ArticlesDestroy" do
     end
 
     context "with an article the current user wrote" do
-      before { sign_in user }
-
       it "renders success" do
-        article = create(:article, user: user)
         get "#{article.path}/delete_confirm"
         expect(response).to be_successful
       end
     end
 
     context "when an admin attempts to delete an article" do
-      let(:admin) { create(:user, :admin) }
-
-      before { sign_in admin }
+      before do
+        other_user.add_role(:admin)
+        sign_in other_user
+      end
 
       it "renders success" do
-        article = create(:article, user: user)
         get "#{article.path}/delete_confirm"
         expect(response).to be_successful
       end
     end
 
     context "when another user attempts to delete someone's article" do
-      let(:other_user) { create(:user) }
-
       before { sign_in other_user }
 
       it "raises a policy error" do
-        article = create(:article, user: user)
         expect do
           get "#{article.path}/delete_confirm"
         end.to raise_error(Pundit::NotAuthorizedError)

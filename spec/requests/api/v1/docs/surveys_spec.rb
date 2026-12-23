@@ -1,26 +1,26 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::Surveys" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
-
-  let(:draft_only_key) do
-    user.remove_role(:admin)
-    user.add_role(:single_resource_admin, Survey)
-    SubPermissions.update_grant(user: user, resource_type: "Survey",
+  let_it_be(:user) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:draft_user) do
+    u = create(:user, :without_profile, :single_resource_admin, resource: Survey, profile_image: nil)
+    SubPermissions.update_grant(user: u, resource_type: "Survey",
                                 sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
-    api_secret.secret
+    u
   end
+  let_it_be(:draft_api_secret) { create(:api_secret, user: draft_user) }
+  let_it_be(:voter) { create(:user, :without_profile, profile_image: nil) }
 
-  before do
-    FeatureFlag.enable(:survey_drafts)
-    user.add_role(:admin)
-  end
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
+  let(:draft_only_key) { draft_api_secret.secret }
+
+  before { FeatureFlag.enable(:survey_drafts) }
 
   describe "GET /api/surveys" do
     path "/api/surveys" do
@@ -69,8 +69,6 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   describe "GET /api/surveys/{id_or_slug}" do
     let(:survey) { create(:survey, title: "Test Survey") }
 
-    before { create(:poll, survey: survey, article: nil, prompt_markdown: "What do you think?") }
-
     path "/api/surveys/{id_or_slug}" do
       get "A survey with polls" do
         tags "surveys"
@@ -92,6 +90,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
         response "200", "A survey with nested polls and options" do
           let(:"api-key") { api_secret.secret }
           let(:id_or_slug) { survey.slug }
+
+          before { create(:poll, survey: survey, article: nil, prompt_markdown: "What do you think?") }
 
           schema "$ref": "#/components/schemas/SurveyWithPolls"
           add_examples
@@ -122,11 +122,6 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   describe "GET /api/surveys/{id_or_slug}/poll_votes" do
     let(:survey) { create(:survey) }
     let(:poll) { create(:poll, survey: survey, article: nil) }
-    let(:voter) { create(:user) }
-
-    before do
-      create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voter)
-    end
 
     path "/api/surveys/{id_or_slug}/poll_votes" do
       get "Survey poll votes" do
@@ -154,6 +149,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
         response "200", "Poll votes" do
           let(:"api-key") { api_secret.secret }
           let(:id_or_slug) { survey.id }
+
+          before { create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voter) }
 
           schema type: :array,
                  items: { "$ref": "#/components/schemas/PollVote" }
@@ -192,11 +189,6 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   describe "GET /api/surveys/{id_or_slug}/poll_text_responses" do
     let(:survey) { create(:survey) }
     let(:text_poll) { create(:poll, :text_input, survey: survey, article: nil) }
-    let(:voter) { create(:user) }
-
-    before do
-      create(:poll_text_response, poll: text_poll, user: voter, text_content: "Great survey!")
-    end
 
     path "/api/surveys/{id_or_slug}/poll_text_responses" do
       get "Survey poll text responses" do
@@ -224,6 +216,8 @@ RSpec.describe "Api::V1::Docs::Surveys" do
         response "200", "Poll text responses" do
           let(:"api-key") { api_secret.secret }
           let(:id_or_slug) { survey.id }
+
+          before { create(:poll_text_response, poll: text_poll, user: voter, text_content: "Great survey!") }
 
           schema type: :array,
                  items: { "$ref": "#/components/schemas/PollTextResponse" }
@@ -284,9 +278,9 @@ RSpec.describe "Api::V1::Docs::Surveys" do
                     type_of: "single_choice",
                     poll_options: [
                       { markdown: "Dog" },
-                      { markdown: "Cat" }
+                      { markdown: "Cat" },
                     ]
-                  }
+                  },
                 ]
               }
             }
@@ -350,7 +344,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
         end
 
         response "403", "Draft-only access cannot launch or configure distribution" do
-          let(:survey) { create(:survey, draft: true, draft_author: user) }
+          let(:survey) { create(:survey, draft: true, draft_author: draft_user) }
           let(:"api-key") { draft_only_key }
           let(:id_or_slug) { survey.id }
           let(:survey_input) { { survey: { active: true } } }
@@ -386,7 +380,7 @@ RSpec.describe "Api::V1::Docs::Surveys" do
   end
 
   describe "DELETE /api/surveys/{id_or_slug}" do
-    let!(:survey) { create(:survey) }
+    let(:survey) { create(:survey) }
 
     path "/api/surveys/{id_or_slug}" do
       delete "Delete a survey" do
@@ -426,11 +420,15 @@ RSpec.describe "Api::V1::Docs::Surveys" do
           let(:"api-key") { api_secret.secret }
           let(:id_or_slug) { survey.id }
           before do
-            allow_any_instance_of(Survey).to receive(:destroy) do |s|
-              s.errors.add(:base, "Could not delete")
+            relation = Survey.all
+            allow(Survey).to receive(:all).and_return(relation)
+            allow(relation).to receive(:find_by).with(id: survey.id.to_s).and_return(survey)
+            allow(survey).to receive(:destroy) do
+              survey.errors.add(:base, "Could not delete")
               false
             end
           end
+
           run_test!
         end
       end

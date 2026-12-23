@@ -171,6 +171,15 @@ class Article < ApplicationRecord
     fullscreen_embed: 2
   }
 
+  # How the article was first created; later edits don't change it. Nil when unknown: articles that
+  # predate the column, or created by the system (e.g. scheduled automations).
+  enum :created_via, {
+    web: 0,
+    api: 1, # personal API key
+    delegated_access: 2, # app acting for the user with a delegated bearer token
+    feed: 3
+  }, prefix: true
+
   # Feed cards only render processed_html for status (quickie) posts; avoid detoasting
   # full_post/fullscreen_embed HTML payloads on every feed query while preserving the attribute.
   STATUS_PROCESSED_HTML_SELECT = Arel.sql(
@@ -1168,15 +1177,10 @@ class Article < ApplicationRecord
   end
 
   def all_series
-    # all series names - includes user's personal collections and organization collections
-    # Returns array of hashes with slug and organization info for UI display
     return [] unless user
 
-    series_list = []
-
-    # Get user's personal collections (no organization)
-    user.collections.where(organization_id: nil).each do |collection|
-      series_list << {
+    personal_series = user.collections.personal.non_empty.map do |collection|
+      {
         slug: collection.slug,
         organization_id: nil,
         organization_name: nil,
@@ -1184,12 +1188,11 @@ class Article < ApplicationRecord
       }
     end
 
-    # Get collections from organizations the user is a member of
-    Collection.joins(organization: :organization_memberships)
+    organization_series = Collection.non_empty.joins(organization: :organization_memberships)
       .where(organization_memberships: { user_id: user.id })
       .includes(:organization)
-      .each do |collection|
-        series_list << {
+      .map do |collection|
+        {
           slug: collection.slug,
           organization_id: collection.organization_id,
           organization_name: collection.organization.name,
@@ -1197,9 +1200,7 @@ class Article < ApplicationRecord
         }
       end
 
-    # For backward compatibility, also support returning just slugs when called as array
-    # But when serialized to JSON, it will return the full hash
-    series_list
+    personal_series + organization_series
   end
 
   def update_score

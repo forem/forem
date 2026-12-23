@@ -346,14 +346,52 @@ RSpec.describe Homepage::ArticlesQuery, type: :query do
         expect(result).to eq([article1.id, article2.id])
       end
 
+      it "sorts by score for unscoped and tag feeds", :aggregate_failures do
+        article1 = create(:article, tag_list: "ruby")
+        article2 = create(:article, tag_list: "ruby")
+
+        article1.update_columns(score: 1, public_reactions_count: 50)
+        article2.update_columns(score: 20, public_reactions_count: 5)
+
+        result = described_class.call(sort_by: :score, sort_direction: :desc).ids
+        expect(result).to eq([article2.id, article1.id])
+
+        result = described_class.call(sort_by: :score, sort_direction: :asc).ids
+        expect(result).to eq([article1.id, article2.id])
+
+        result = described_class.call(tags: [:ruby], sort_by: :score, sort_direction: :desc).ids
+        expect(result).to eq([article2.id, article1.id])
+
+        result = described_class.call(user_id: "   ", organization_id: "", sort_by: :score, sort_direction: :desc).ids
+        expect(result).to eq([article2.id, article1.id])
+      end
+
+      it "does not sort by score for profile or organization feeds", :aggregate_failures do
+        author = create(:user)
+        org = create(:organization)
+
+        [
+          { user_id: author.id, sort_by: :score, sort_direction: :desc },
+          { user_id: author.id, sort_by: :score, sort_direction: :asc },
+          { organization_id: org.id, sort_by: :score, sort_direction: :desc },
+          { organization_id: org.id, sort_by: :score, sort_direction: :asc },
+          { user_id: author.id, tags: [:ruby], sort_by: :score, sort_direction: :desc },
+          { organization_id: org.id, tags: [:ruby], sort_by: :score, sort_direction: :desc },
+        ].each do |query_params|
+          relation = described_class.call(**query_params)
+          expect(relation.order_values).to be_empty
+          expect(relation.to_sql).not_to include("ORDER BY")
+        end
+      end
+
       it "breaks ties between equally ranked articles by id", :aggregate_failures do
         published_at = 1.day.ago
         articles = create_list(:article, 3)
         articles.each do |article|
-          article.update_columns(published_at: published_at, public_reactions_count: 5, hotness_score: 100)
+          article.update_columns(published_at: published_at, public_reactions_count: 5, hotness_score: 100, score: 10)
         end
 
-        %i[published_at public_reactions_count hotness_score].each do |sort_by|
+        %i[published_at public_reactions_count hotness_score score].each do |sort_by|
           result = described_class.call(sort_by: sort_by, sort_direction: :desc).ids
           expect(result).to eq(articles.map(&:id).sort.reverse)
 

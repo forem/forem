@@ -76,6 +76,12 @@ fr:
         options_label: Options avancées de l’article
         disclosure: Utilisation de l’IA
         ai_options: Options de déclaration de l’IA
+        disclosure_intro: Vous pouvez utiliser l’IA dans vos articles. Choisissez l’option qui décrit le mieux comment vous l’avez utilisée, pour que vos lecteurs sachent ce qu’ils lisent.
+        disclosure_required: Indiquez comment l’IA a été utilisée avant de publier.
+        disclosure_evidence: "Trouvé dans votre article :"
+        disclosure_suggested: Suggéré
+        not_disclosed: Non déclaré
+        not_disclosed_description: Vous préférez ne pas préciser comment l’IA a été utilisée pour cet article.
         scheduled: Planifié
         canonical: URL canonique
         title_tips:

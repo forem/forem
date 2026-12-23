@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserProfiles" do
-  let(:user) { create(:user) }
-  let(:organization) { create(:organization) }
-  let(:current_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:current_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def create(name, *traits, **options)
     if name == :user
@@ -163,25 +167,17 @@ RSpec.describe "UserProfiles" do
       expect(user.reload.profile).not_to be_nil
     end
 
-    context "when has comments" do
-      it "hides comments when signed out and displays only good standing comments when signed in",
-         :aggregate_failures do
-        article = create(:article, user: user)
-        create(:comment, user: user, commentable: article, body_markdown: "nice_comment")
-        create(:comment, user: user, commentable: article, score: -100, body_markdown: "low_comment")
-        create(:comment, user: user, commentable: article, score: -401, body_markdown: "bad_comment")
-
-        get user.path
-        expect(response.body).not_to include("nice_comment", "bad_comment")
-
-        sign_in current_user
-        get user.path
-        expect(response.body).to include("nice_comment")
-        expect(response.body).not_to include("low_comment", "bad_comment")
-      end
-    end
-
     context "when organization" do
+      it "exposes the organization for page view tracking on full and internal navigations", :aggregate_failures do
+        [organization.path, "#{organization.path}?i=i"].each do |path|
+          get path
+
+          page_content = Nokogiri::HTML(response.body).at_css("#page-content-inner")
+          expect(page_content["data-viewable-type"]).to eq("Organization")
+          expect(page_content["data-viewable-id"]).to eq(organization.id.to_s)
+        end
+      end
+
       it "renders a no-article organization with noindex, no feed link, sanitized fields, and sidebar users",
          :aggregate_failures do
         user_with_image = create(
@@ -242,14 +238,14 @@ RSpec.describe "UserProfiles" do
         expect(response).to have_http_status(:moved_permanently)
         expect(response).to redirect_to(URL.url(organization.slug, default_subforem))
 
-        create(:article, organization: organization, subforem: default_subforem)
+        create(:article, user: user, organization: organization, subforem: default_subforem)
         RequestStore.store[:default_subforem_id] = default_subforem.id
         RequestStore.store[:subforem_id] = other_subforem.id
         get organization.path, headers: { "Host" => other_subforem.domain }
         expect(response).to have_http_status(:moved_permanently)
         expect(response).to redirect_to(URL.url(organization.slug, default_subforem))
 
-        create(:article, organization: organization, subforem: other_subforem)
+        create(:article, user: user, organization: organization, subforem: other_subforem)
         RequestStore.store[:default_subforem_id] = default_subforem.id
         RequestStore.store[:subforem_id] = other_subforem.id
         get organization.path, headers: { "Host" => other_subforem.domain }
@@ -312,8 +308,8 @@ RSpec.describe "UserProfiles" do
     end
 
     describe "not found and no index behaviour" do
+      let_it_be(:admin_user, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
       let(:spam_user) { create(:user, :spam, profile_image: nil) }
-      let(:admin_user) { create(:user, :admin, :without_profile, profile_image: nil) }
 
       it "raises not found for banished and unregistered users", :aggregate_failures do
         user.update_column(:registered, false)

@@ -1,11 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesCreate" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+
   let(:user_org) do
-    org = create(:organization)
-    create(:organization_membership, user: user, organization: org, type_of_user: "member")
-    org
+    create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+    organization
   end
   let(:template) { file_fixture("article_published.txt").read }
   let(:new_title) { "NEW TITLE #{rand(100)}" }
@@ -19,6 +24,13 @@ RSpec.describe "ArticlesCreate" do
       article: { title: new_title, body_markdown: "Yo ho ho#{rand(100)}", tag_list: "yo" }
     }
     expect(Article.last.user_id).to eq(user.id)
+  end
+
+  it "records that the article was created on the web, whatever the client sends" do
+    post "/articles", params: {
+      article: { title: new_title, body_markdown: "Yo ho ho", tag_list: "yo", created_via: "api" }
+    }
+    expect(Article.last).to be_created_via_web
   end
 
   it "properly downcase tags" do
@@ -52,7 +64,7 @@ RSpec.describe "ArticlesCreate" do
 
   it "does not allow a non-org-admin to set co-authors from the editor" do
     organization = user_org
-    co_author = create(:user, :without_profile, profile_image: nil)
+    co_author = other_user
     create(:organization_membership, user: co_author, organization: organization)
 
     post "/articles", params: {
@@ -70,7 +82,7 @@ RSpec.describe "ArticlesCreate" do
   it "allows an org admin to set co-authors from the editor" do
     organization = user_org
     user.organization_memberships.find_by(organization: organization).update!(type_of_user: "admin")
-    co_author = create(:user, :without_profile, profile_image: nil)
+    co_author = other_user
     create(:organization_membership, user: co_author, organization: organization)
 
     post "/articles", params: {
@@ -86,7 +98,7 @@ RSpec.describe "ArticlesCreate" do
   end
 
   describe "co-author invitations" do
-    let(:follower) { create(:user, :without_profile, profile_image: nil) }
+    let(:follower) { other_user }
 
     before { follower.follow(user) }
 
@@ -123,7 +135,7 @@ RSpec.describe "ArticlesCreate" do
       end
 
       it "rejects the post when an invitee doesn't follow the author", :aggregate_failures do
-        stranger = create(:user)
+        stranger = create(:user, :without_profile, profile_image: nil)
 
         expect { post_article([stranger.id]) }.not_to change(Article, :count)
         expect(response).to have_http_status(:unprocessable_entity)

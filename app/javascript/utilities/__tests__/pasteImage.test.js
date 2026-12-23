@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/preact-hooks';
-import { fireEvent } from '@testing-library/preact';
+import { fireEvent, createEvent } from '@testing-library/preact';
 import { usePasteImage } from '../pasteImage';
 
 describe('usePasteImage', () => {
@@ -19,7 +19,7 @@ describe('usePasteImage', () => {
       setElement(element);
     });
 
-    fireEvent.paste(element, { clipboardData: {} });
+    fireEvent(element, createEvent.paste(element, { clipboardData: {} }));
     expect(handlePasteImage).toHaveBeenCalled();
   });
 });

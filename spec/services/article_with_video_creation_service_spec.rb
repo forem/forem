@@ -17,6 +17,7 @@ RSpec.describe ArticleWithVideoCreationService, type: :service do
       article = described_class.new(test, user).create!
       expect(article.body_markdown.inspect).to include("description: \\ntags: \\n")
       expect(article.video_state).to eq("PROGRESSING")
+      expect(article).to be_created_via_web
     end
   end
 end

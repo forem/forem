@@ -29,6 +29,43 @@ RSpec.describe "PageViews" do
         expect(PageView.last.counts_for_number_of_views).to eq(1)
       end
 
+      it "enqueues UpdatePageViewsWorker immediately via perform_async rather than delaying 2 minutes" do
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_async)
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_at)
+
+        post "/page_views", params: { article_id: article.id, referrer: "https://example.com/" }
+
+        expect(response).to have_http_status(:ok)
+        expect(Articles::UpdatePageViewsWorker).to have_received(:perform_async).with(
+          hash_including(
+            "article_id" => article.id.to_s,
+            "referrer" => "https://example.com/",
+            "user_id" => user.id,
+          ),
+        )
+        expect(Articles::UpdatePageViewsWorker).not_to have_received(:perform_at)
+      end
+
+      it "enqueues UpdatePageViewsWorker via PageViewsController#create when MetalTelemetryFastPath defers" do
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_async)
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_at)
+
+        # POST /page_views.json does not match MetalTelemetryFastPath's static "/page_views"
+        # route, exercising the Rails PageViewsController#create fallback path directly.
+        post "/page_views.json", params: { article_id: article.id, referrer: "https://example.com/" }
+
+        expect(response).to have_http_status(:ok)
+        expect(controller).to be_a(PageViewsController)
+        expect(Articles::UpdatePageViewsWorker).to have_received(:perform_async).with(
+          hash_including(
+            "article_id" => article.id.to_s,
+            "referrer" => "https://example.com/",
+            "user_id" => user.id,
+          ),
+        )
+        expect(Articles::UpdatePageViewsWorker).not_to have_received(:perform_at)
+      end
+
       it "sends referrer" do
         page_views_post(article_id: article.id, referrer: "test")
 
@@ -149,6 +186,24 @@ RSpec.describe "PageViews" do
         expect(article.reload.organic_page_views_past_month_count).to eq(10)
       end
 
+      it "enqueues UpdatePageViewsWorker immediately via perform_async for signed-out visitors" do
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_async)
+        allow(Articles::UpdatePageViewsWorker).to receive(:perform_at)
+
+        post "/page_views", params: { article_id: article.id, referrer: "https://example.com/" }
+
+        expect(response).to have_http_status(:ok)
+        expect(Articles::UpdatePageViewsWorker).to have_received(:perform_async).with(
+          hash_including(
+            "article_id" => article.id.to_s,
+            "referrer" => "https://example.com/",
+            "counts_for_number_of_views" =>
+              PageViewsController::VISITOR_IMPRESSIONS_AGGREGATE_COUNTS_FOR_NUMBER_OF_VIEWS,
+          ),
+        )
+        expect(Articles::UpdatePageViewsWorker).not_to have_received(:perform_at)
+      end
+
       it "sends referrer" do
         page_views_post(article_id: article.id, referrer: "test")
 
@@ -181,13 +236,27 @@ RSpec.describe "PageViews" do
         sign_in user
       end
 
-      it "updates a new page view time on page by 15" do
-        page_views_post(article_id: article.id)
+      it "updates a new page view time on page by 15 without duplicating or stripping the referrer" do
+        page_views_post(article_id: article.id, referrer: "https://example.com/feed")
 
-        put "/page_views/#{article.id}"
+        expect { put "/page_views/#{article.id}" }.not_to change(PageView, :count)
 
         expect(request.session_options[:skip]).to be(true)
-        expect(PageView.last.time_tracked_in_seconds).to eq(30)
+        page_view = PageView.last
+        expect(page_view.time_tracked_in_seconds).to eq(30)
+        expect(page_view.domain).to eq("example.com")
+      end
+
+      it "does not fabricate a nil-domain page view if PATCH arrives before UpdatePageViewsWorker runs" do
+        post "/page_views", params: { article_id: article.id, referrer: "https://example.com/feed" }
+
+        expect { patch "/page_views/#{article.id}" }.not_to change(PageView, :count)
+        expect(response).to have_http_status(:ok)
+
+        sidekiq_perform_enqueued_jobs(only: Articles::UpdatePageViewsWorker)
+
+        expect(article.reload.page_views.size).to eq(1)
+        expect(PageView.last.domain).to eq("example.com")
       end
 
       it "does not update an invalid page view" do

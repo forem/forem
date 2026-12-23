@@ -7,6 +7,7 @@ class Collection < ApplicationRecord
   validates :slug, presence: true
   validate :slug_uniqueness_within_scope
 
+  scope :personal, -> { where(organization_id: nil) }
   scope :non_empty, -> { joins(:articles).distinct }
 
   after_touch :touch_articles

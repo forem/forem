@@ -1,12 +1,18 @@
+require "test_prof/recipes/rspec/let_it_be"
+
 RSpec.shared_examples "Taggable" do
   let(:model) { described_class } # the class that includes the concern
   object = described_class.name.underscore.to_sym
 
+  let_it_be(:included) { create(object, tag_list: "includeme") }
+  let_it_be(:excluded) { create(object, tag_list: "lol, nope") }
+  let_it_be(:multi_included) { create(object, tag_list: "alltag, please, extra") }
+  let_it_be(:excluded_partial_match) { create(object, tag_list: "excluded, please") }
+  let_it_be(:included_partial_match) { create(object, tag_list: "alltag, extra2") }
+  let_it_be(:excluded_no_match) { create(object, tag_list: "excluded, extra2") }
+
   describe ".cached_tagged_with" do
     it "can search for a single tag" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       articles = described_class.cached_tagged_with("includeme")
 
       expect(articles).to include included
@@ -15,9 +21,6 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for a single tag when given a symbol" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       articles = described_class.cached_tagged_with(:includeme)
 
       expect(articles).to include(included)
@@ -26,9 +29,6 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for a single tag when given a Tag object" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       tag = Tag.find_by(name: :includeme)
 
       articles = described_class.cached_tagged_with(tag)
@@ -53,43 +53,31 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for multiple tags" do
-      included = create(object, tag_list: "includeme, please, lol")
-      excluded_partial_match = create(object, tag_list: "excluded, please")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
+      articles = described_class.cached_tagged_with(%w[alltag please])
 
-      articles = described_class.cached_tagged_with(%w[includeme please])
-
-      expect(articles).to include included
+      expect(articles).to include multi_included
       expect(articles).not_to include excluded_partial_match
       expect(articles).not_to include excluded_no_match
-      expect(articles.to_a).to eq described_class.tagged_with(%w[includeme please]).to_a
+      expect(articles.to_a).to eq described_class.tagged_with(%w[alltag please]).to_a
     end
 
     it "can search for multiple tags passed as an array of symbols" do
-      included = create(object, tag_list: "includeme, please, lol")
-      excluded_partial_match = create(object, tag_list: "excluded, please")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
+      articles = described_class.cached_tagged_with(%i[alltag please])
 
-      articles = described_class.cached_tagged_with(%i[includeme please])
-
-      expect(articles).to include(included)
+      expect(articles).to include(multi_included)
       expect(articles).not_to include(excluded_partial_match)
       expect(articles).not_to include(excluded_no_match)
-      expect(articles.to_a).to eq(described_class.tagged_with(%i[includeme please]).to_a)
+      expect(articles.to_a).to eq(described_class.tagged_with(%i[alltag please]).to_a)
     end
 
     it "can search for multiple tags passed as an array of Tag objects" do
-      included = create(object, tag_list: "includeme, please, lol")
-      excluded_partial_match = create(object, tag_list: "excluded, please")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
-
-      tags = Tag.where(name: %i[includeme please]).to_a
+      tags = Tag.where(name: %i[alltag please]).to_a
       articles = described_class.cached_tagged_with(tags)
 
-      expect(articles).to include(included)
+      expect(articles).to include(multi_included)
       expect(articles).not_to include(excluded_partial_match)
       expect(articles).not_to include(excluded_no_match)
-      expect(articles.to_a).to eq(described_class.tagged_with(%i[includeme please]).to_a)
+      expect(articles.to_a).to eq(described_class.tagged_with(%i[alltag please]).to_a)
     end
 
     it "treats regular expression characters in the tag as plain text" do
@@ -104,7 +92,7 @@ RSpec.shared_examples "Taggable" do
     it "uses native GIN bounds natively bridging array operations cleanly when OPTIMIZED_TAGGABLE_QUERY is enabled" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
-      
+
       sql = described_class.cached_tagged_with("ruby").to_sql
       expect(sql).to include("tags_array @>")
       expect(sql).to include("ruby")
@@ -114,9 +102,6 @@ RSpec.shared_examples "Taggable" do
 
   describe ".cached_tagged_with_any" do
     it "can search for a single tag" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       articles = described_class.cached_tagged_with_any("includeme")
 
       expect(articles).to include included
@@ -125,9 +110,6 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for a single tag when given a symbol" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       articles = described_class.cached_tagged_with_any(:includeme)
 
       expect(articles).to include(included)
@@ -136,9 +118,6 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for a single tag when given a Tag object" do
-      included = create(object, tag_list: "includeme")
-      excluded = create(object, tag_list: "lol, nope")
-
       tag = Tag.find_by(name: :includeme)
       articles = described_class.cached_tagged_with_any(tag)
 
@@ -163,14 +142,10 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for multiple tags" do
-      included = create(object, tag_list: "includeme, please, lol")
-      included_partial_match = create(object, tag_list: "includeme, omg")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
+      articles = described_class.cached_tagged_with_any(%w[alltag please])
+      expected = described_class.tagged_with(%w[alltag please], any: true).to_a
 
-      articles = described_class.cached_tagged_with_any(%w[includeme please])
-      expected = described_class.tagged_with(%w[includeme please], any: true).to_a
-
-      expect(articles).to include included
+      expect(articles).to include multi_included
       expect(articles).to include included_partial_match
       expect(articles).not_to include excluded_no_match
 
@@ -178,14 +153,10 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for multiple tags when given an array of symbols" do
-      included = create(object, tag_list: "includeme, please, lol")
-      included_partial_match = create(object, tag_list: "includeme, omg")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
+      articles = described_class.cached_tagged_with_any(%i[alltag please])
+      expected = described_class.tagged_with(%i[alltag please], any: true).to_a
 
-      articles = described_class.cached_tagged_with_any(%i[includeme please])
-      expected = described_class.tagged_with(%i[includeme please], any: true).to_a
-
-      expect(articles).to include(included)
+      expect(articles).to include(multi_included)
       expect(articles).to include(included_partial_match)
       expect(articles).not_to include(excluded_no_match)
 
@@ -193,26 +164,22 @@ RSpec.shared_examples "Taggable" do
     end
 
     it "can search for multiple tags when given an array of Tag objects" do
-      included = create(object, tag_list: "includeme, please, lol")
-      included_partial_match = create(object, tag_list: "includeme, omg")
-      excluded_no_match = create(object, tag_list: "excluded, omg")
-
-      tags = Tag.where(name: %i[includeme please]).to_a
+      tags = Tag.where(name: %i[alltag please]).to_a
       articles = described_class.cached_tagged_with_any(tags)
-      expected = described_class.tagged_with(%i[includeme please], any: true).to_a
+      expected = described_class.tagged_with(%i[alltag please], any: true).to_a
 
-      expect(articles).to include(included)
+      expect(articles).to include(multi_included)
       expect(articles).to include(included_partial_match)
       expect(articles).not_to include(excluded_no_match)
 
       expect(articles.to_a).to include(*expected)
     end
 
-    it "resolves multi-array matches via singular overlap interceptions unequivocally mapping organically when OPTIMIZED_TAGGABLE_QUERY is enabled" do
+    it "resolves multi-array matches via array overlap when OPTIMIZED_TAGGABLE_QUERY is enabled" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("OPTIMIZED_TAGGABLE_QUERY").and_return("true")
-      
-      sql = described_class.cached_tagged_with_any(["ruby", "rails"]).to_sql
+
+      sql = described_class.cached_tagged_with_any(%w[ruby rails]).to_sql
       expect(sql).to include("tags_array &&")
       %w[ruby rails].each { |tag| expect(sql).to include(tag) }
       expect(sql).not_to include("cached_tag_list ~")
@@ -221,7 +188,6 @@ RSpec.shared_examples "Taggable" do
 
   describe ".not_cached_tagged_with_any" do
     it "can exclude multiple tags when given an array of strings" do
-      included = create(object, tag_list: "includeme")
       excluded1 = create(object, tag_list: "includeme, lol")
       excluded2 = create(object, tag_list: "includeme, omg")
 
@@ -240,7 +206,7 @@ RSpec.shared_examples "Taggable" do
       record = described_class.new
       record.cached_tag_list = "ruby, rails"
       record.tags_array = []
-      
+
       record.sync_tags_array
       expect(record.tags_array).to eq(%w[ruby rails])
     end
@@ -249,12 +215,13 @@ RSpec.shared_examples "Taggable" do
       record = described_class.new
       record.cached_tag_list = "javascript"
       record.tags_array = ["javascript"]
-      
+
       record.clear_changes_information
-      
-      expect(record).not_to receive(:tag_list)
+      allow(record).to receive(:tag_list)
+
       record.sync_tags_array
-      
+
+      expect(record).not_to have_received(:tag_list)
       expect(record.tags_array).to eq(["javascript"])
     end
   end

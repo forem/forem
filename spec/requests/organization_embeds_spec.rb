@@ -39,6 +39,7 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
     it "never permits dangerous sandbox flags or session/cookie controller modules", :aggregate_failures do
       forbidden_flags = %w[
         allow-same-origin
+        allow-forms
         allow-top-navigation
         allow-top-navigation-by-user-activation
         allow-top-navigation-to-custom-protocols
@@ -139,6 +140,12 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
       csp = response.headers["Content-Security-Policy"]
       expect(csp).to include("sandbox #{OrganizationEmbedsController::SANDBOX_DIRECTIVE}")
       expect(csp).not_to include("allow-same-origin")
+      expect(csp).not_to include("allow-forms")
+      expect(csp).to include("script-src 'unsafe-inline';")
+      expect(csp).to include("style-src 'unsafe-inline' data: blob:;")
+      expect(csp).to include("connect-src 'none'")
+      expect(csp).not_to include("https: ")
+      expect(csp).not_to include("https:;")
       expect(csp).to include("frame-ancestors")
       expect(csp).to include("base-uri 'none'")
       expect(csp).to include("object-src 'none'")
@@ -234,6 +241,26 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
 
     it "returns 404 when the org_readme feature flag is disabled" do
       FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization])
+
+      get "/#{organization.slug}/embed/roi-calculator",
+          params: { mode: "embed" },
+          headers: { "Sec-Fetch-Dest" => "iframe" }
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.body).not_to include("ROI Calculator")
+    end
+
+    it "stops serving embeds and purges org caches when all active org members are suspended or spam",
+       :aggregate_failures do
+      member = create(:user)
+      create(:organization_membership, user: member, organization: organization, type_of_user: "admin")
+      allow(Organizations::BustCacheWorker).to receive(:perform_async)
+      allow(Pages::BustCacheWorker).to receive(:perform_async)
+
+      member.add_role(:suspended)
+
+      expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, organization.id)
 
       get "/#{organization.slug}/embed/roi-calculator",
           params: { mode: "embed" },

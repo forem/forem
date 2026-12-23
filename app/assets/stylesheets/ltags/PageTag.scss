@@ -197,7 +197,8 @@
   border: 0;
   border-radius: var(--radius, 6px);
   background: transparent;
-  color: var(--base-70, #575757);
+  color: var(--base-70, #575757) !important;
+  text-decoration: none !important;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 

@@ -1,24 +1,43 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Pages for organization embed_html pages" do
-  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:organization) { create(:organization) }
-  let(:other_organization) { create(:organization) }
-  let(:org_admin) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_organization, refind: true) { create(:organization) }
+  let_it_be(:org_admin, refind: true) do
     create(:user, :without_profile, profile_image: nil).tap do |user|
       create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
     end
   end
-  let(:resource_admin) do
+  let_it_be(:org_member, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+    end
+  end
+  let_it_be(:resource_admin, refind: true) do
     create(:user, :without_profile, :single_resource_admin, resource: OrganizationPageManagement, profile_image: nil)
   end
-  let(:page_admin) { create(:user, :without_profile, :single_resource_admin, resource: Page, profile_image: nil) }
-  let(:unrelated_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:page_admin, refind: true) do
+    create(:user, :without_profile, :single_resource_admin, resource: Page, profile_image: nil)
+  end
+  let_it_be(:unrelated_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secrets) do
+    [org_admin, org_member, resource_admin, page_admin, unrelated_user].to_h do |user|
+      [user.id, create(:api_secret, user: user).secret]
+    end
+  end
+  let_it_be(:embed_page, refind: true) do
+    create(:page, organization: organization, template: "embed_html", body_markdown: nil,
+                  body_html: "<p>widget</p>", slug: "#{organization.slug}/embed/widget")
+  end
+
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:showcase_page) do
     create(:page, organization: organization, slug: "#{organization.slug}/readme",
                   template: "full_within_layout", position: 0)
   end
-  let!(:embed_page) { create_embed_page(organization, "widget") }
   let(:embed_params) do
     { organization_id: organization.id, template: "embed_html", title: "Contributors",
       slug: "contributors", body_html: "<div id='contributors'><script>window.x = 1;</script></div>" }
@@ -39,7 +58,7 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
   end
 
   def headers_for(user)
-    v1_headers.merge("api-key" => create(:api_secret, user: user).secret)
+    v1_headers.merge("api-key" => api_secrets.fetch(user.id) { create(:api_secret, user: user).secret })
   end
 
   def list_embed_pages(org = organization)
@@ -414,14 +433,24 @@ RSpec.describe "Api::V1::Pages for organization embed_html pages" do
     end
 
     it "hides embed pages from non-admin members, unrelated users, and suspended org admins", :aggregate_failures do
-      org_member = create(:user, :without_profile, profile_image: nil)
-      create(:organization_membership, user: org_member, organization: organization, type_of_user: "member")
-
       expect_embed_pages_hidden(headers_for(org_member), write_status: :not_found)
       expect_embed_pages_hidden(headers_for(unrelated_user), write_status: :not_found)
 
       org_admin.add_role(:suspended)
       expect_embed_pages_hidden(headers_for(org_admin), write_status: :unauthorized)
+    end
+
+    it "forbids limited organization admins from creating or updating embed pages", :aggregate_failures do
+      org_admin.add_role(:limited)
+      limited_headers = headers_for(org_admin)
+
+      expect { post api_pages_path, params: embed_params.to_json, headers: limited_headers }
+        .not_to change(Page, :count)
+      expect(response).to have_http_status(:unauthorized)
+
+      put api_page_path(embed_page.id), params: { body_html: "<p>limited edit</p>" }.to_json, headers: limited_headers
+      expect(response).to have_http_status(:unauthorized)
+      expect(embed_page.reload.body_html).to eq("<p>widget</p>")
     end
 
     it "hides embed pages when unauthenticated and keeps them out of public listings", :aggregate_failures do
