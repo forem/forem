@@ -1,16 +1,16 @@
-function toggleTemplateTypeButton(form, e) {
-  const { targetType } = e.target.dataset;
-  const activeType = targetType === 'personal' ? 'moderator' : 'personal';
-  e.target.classList.toggle('active');
+function selectTemplateType(form, event) {
+  const { targetType } = event.currentTarget.dataset;
+  const otherType = targetType === 'personal' ? 'moderator' : 'personal';
+  event.currentTarget.classList.add('active');
   form
-    .getElementsByClassName(`${activeType}-template-button`)[0]
-    .classList.toggle('active');
+    .getElementsByClassName(`${otherType}-template-button`)[0]
+    .classList.remove('active');
   form
     .getElementsByClassName(`${targetType}-responses-container`)[0]
-    .classList.toggle('hidden');
+    .classList.remove('hidden');
   form
-    .getElementsByClassName(`${activeType}-responses-container`)[0]
-    .classList.toggle('hidden');
+    .getElementsByClassName(`${otherType}-responses-container`)[0]
+    .classList.add('hidden');
 }
 
 const HTML_ESCAPE_MAP = {
@@ -245,12 +245,12 @@ function prepareHeaderButtons(form) {
   )[0];
 
   personalTemplateButton.addEventListener('click', (e) => {
-    toggleTemplateTypeButton(form, e);
+    selectTemplateType(form, e);
   });
   personalTemplateButton.classList.remove('hidden');
 
   modTemplateButton.addEventListener('click', (e) => {
-    toggleTemplateTypeButton(form, e);
+    selectTemplateType(form, e);
   });
   modTemplateButton.classList.remove('hidden');
 }
