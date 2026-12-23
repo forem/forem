@@ -90,6 +90,22 @@ RSpec.describe Articles::Updater, type: :service do
       expect(collection.slug).to eq("other-org-series")
     end
 
+    [nil, ""].each do |organization_id|
+      it "selects a personal collection when organization_id is explicitly #{organization_id.inspect}",
+         :aggregate_failures do
+        personal_collection = create(:collection, user: org_member, slug: "shared-series")
+        org_collection = create(:collection, user: org_member, organization: organization, slug: "shared-series")
+        org_article.update_column(:collection_id, org_collection.id)
+
+        params = attributes.merge(organization_id: organization_id, series: personal_collection.slug)
+        result = described_class.call(org_member, org_article, params)
+
+        expect(result.success).to be(true)
+        expect(org_article.reload.organization_id).to be_nil
+        expect(org_article.collection).to eq(personal_collection)
+      end
+    end
+
     it "finds existing organization collection regardless of user_id" do
       # Create collection with one user
       original_user = create(:user)
