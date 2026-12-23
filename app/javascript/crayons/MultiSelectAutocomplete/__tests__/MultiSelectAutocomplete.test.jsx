@@ -301,6 +301,171 @@ describe('<MultiSelectAutocomplete />', () => {
     }
   });
 
+  it.each(['Tab', ',', ' '])(
+    'selects a known exact option with %s before the next debounced search',
+    async (key) => {
+      const mockDebounce = debounceAction.getMockImplementation();
+      debounceAction.mockImplementation(
+        jest.requireActual('@utilities/debounceAction').debounceAction,
+      );
+      jest.useFakeTimers();
+      const canada = { name: 'Canada', code: 'CA' };
+      const fetchSuggestions = jest.fn(async () => [canada]);
+      const onSelectionsChanged = jest.fn();
+      try {
+        const { getByLabelText, getByRole, queryByRole } = render(
+          <MultiSelectAutocomplete
+            labelText="Countries"
+            fetchSuggestions={fetchSuggestions}
+            onSelectionsChanged={onSelectionsChanged}
+          />,
+        );
+        const input = getByLabelText('Countries');
+        input.focus();
+        fireEvent.input(input, { target: { value: 'Can' } });
+        await act(async () => jest.advanceTimersByTime(200));
+        expect(getByRole('option', { name: 'Canada' })).toBeInTheDocument();
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+
+        fireEvent.input(input, { target: { value: 'Canada' } });
+        expect(queryByRole('option')).not.toBeInTheDocument();
+        expect(input).not.toHaveAttribute('aria-activedescendant');
+        fireEvent.keyDown(input, { key: 'ArrowDown' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onSelectionsChanged).not.toHaveBeenCalled();
+
+        if (key === 'Tab') {
+          const user = userEvent.setup({
+            advanceTimers: jest.advanceTimersByTime,
+          });
+          await user.tab();
+        } else {
+          input.setSelectionRange(6, 6);
+          fireEvent.keyDown(input, { key });
+        }
+        expect(onSelectionsChanged).toHaveBeenCalledWith([canada]);
+        expect(
+          getByRole('button', { name: 'Edit Canada' }),
+        ).toBeInTheDocument();
+        await act(async () => jest.advanceTimersByTime(200));
+        expect(fetchSuggestions).toHaveBeenCalledTimes(1);
+        expect(fetchSuggestions).toHaveBeenCalledWith('Can');
+      } finally {
+        jest.useRealTimers();
+        debounceAction.mockImplementation(mockDebounce);
+      }
+    },
+  );
+
+  it('does not retain a known exact match across cleared input', async () => {
+    const pending = deferred();
+    const fetchSuggestions = jest
+      .fn()
+      .mockResolvedValueOnce([{ name: 'Canada', code: 'CA' }])
+      .mockReturnValueOnce(pending.promise);
+    const onSelectionsChanged = jest.fn();
+    const { getByLabelText, getByRole, queryByRole } = render(
+      <MultiSelectAutocomplete
+        labelText="Countries"
+        fetchSuggestions={fetchSuggestions}
+        onSelectionsChanged={onSelectionsChanged}
+      />,
+    );
+    const input = getByLabelText('Countries');
+    input.focus();
+    fireEvent.input(input, { target: { value: 'Can' } });
+    await waitFor(() => expect(getByRole('option')).toBeInTheDocument());
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.input(input, { target: { value: 'Canada' } });
+    input.blur();
+    expect(onSelectionsChanged).not.toHaveBeenCalled();
+    await act(async () => pending.resolve([{ name: 'Canada', code: 'CA' }]));
+    expect(queryByRole('option')).not.toBeInTheDocument();
+  });
+
+  it('replaces known options when the current query completes with no results', async () => {
+    const pending = deferred();
+    const fetchSuggestions = jest
+      .fn()
+      .mockResolvedValueOnce([{ name: 'Canada', code: 'CA' }])
+      .mockReturnValueOnce(pending.promise);
+    const onSelectionsChanged = jest.fn();
+    const { getByLabelText, getByRole, queryByRole } = render(
+      <MultiSelectAutocomplete
+        labelText="Countries"
+        fetchSuggestions={fetchSuggestions}
+        onSelectionsChanged={onSelectionsChanged}
+      />,
+    );
+    const input = getByLabelText('Countries');
+    input.focus();
+    fireEvent.input(input, { target: { value: 'Can' } });
+    await waitFor(() => expect(getByRole('option')).toBeInTheDocument());
+    fireEvent.input(input, { target: { value: 'Canada' } });
+    expect(fetchSuggestions).toHaveBeenCalledTimes(2);
+    expect(fetchSuggestions).toHaveBeenLastCalledWith('Canada');
+    await act(async () => pending.resolve([]));
+    expect(queryByRole('option')).not.toBeInTheDocument();
+    input.blur();
+    expect(onSelectionsChanged).not.toHaveBeenCalled();
+  });
+
+  it('does not select unreturned text or a known option from a replaced suggestion source', async () => {
+    const fetchSuggestions = jest
+      .fn()
+      .mockResolvedValueOnce([{ name: 'Canada', code: 'CA' }])
+      .mockReturnValue(new Promise(() => {}));
+    const onSelectionsChanged = jest.fn();
+    const { getByLabelText, getByRole, rerender } = render(
+      <MultiSelectAutocomplete
+        labelText="Countries"
+        fetchSuggestions={fetchSuggestions}
+        onSelectionsChanged={onSelectionsChanged}
+      />,
+    );
+    const input = getByLabelText('Countries');
+    input.focus();
+    fireEvent.input(input, { target: { value: 'Can' } });
+    await waitFor(() => expect(getByRole('option')).toBeInTheDocument());
+    fireEvent.input(input, { target: { value: 'Canadia' } });
+    input.setSelectionRange(7, 7);
+    fireEvent.keyDown(input, { key: ',' });
+    expect(onSelectionsChanged).not.toHaveBeenCalled();
+
+    rerender(
+      <MultiSelectAutocomplete
+        labelText="Countries"
+        fetchSuggestions={() => new Promise(() => {})}
+        onSelectionsChanged={onSelectionsChanged}
+      />,
+    );
+    fireEvent.input(input, { target: { value: 'Canada' } });
+    input.blur();
+    expect(onSelectionsChanged).not.toHaveBeenCalled();
+  });
+
+  it('retains a known static option for exact text completion while searching', async () => {
+    const canada = { name: 'Canada', code: 'CA' };
+    const onSelectionsChanged = jest.fn();
+    const { getByLabelText, getByRole, queryByRole } = render(
+      <MultiSelectAutocomplete
+        labelText="Countries"
+        staticSuggestions={[canada]}
+        fetchSuggestions={() => new Promise(() => {})}
+        onSelectionsChanged={onSelectionsChanged}
+      />,
+    );
+    const input = getByLabelText('Countries');
+    input.focus();
+    await waitFor(() =>
+      expect(getByRole('option', { name: 'Canada' })).toBeInTheDocument(),
+    );
+    fireEvent.input(input, { target: { value: 'Canada' } });
+    expect(queryByRole('option')).not.toBeInTheDocument();
+    input.blur();
+    expect(onSelectionsChanged).toHaveBeenCalledWith([canada]);
+  });
+
   it('recovers from a failed suggestion request without adding an unconfirmed custom option', async () => {
     const error = new Error('Network error');
     const consoleError = jest

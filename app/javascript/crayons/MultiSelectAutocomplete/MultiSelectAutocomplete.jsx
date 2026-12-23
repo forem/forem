@@ -121,6 +121,7 @@ export const MultiSelectAutocomplete = ({
   const popoverRef = useRef(null);
   const requestVersion = useRef(0);
   const suggestionContext = useRef();
+  const knownSuggestions = useRef(null);
 
   const allowSelections =
     !maxSelections || selectedItems.length < maxSelections;
@@ -157,6 +158,7 @@ export const MultiSelectAutocomplete = ({
       selectByText({ textValue: currentValue, keepSelecting: false });
       return;
     }
+    knownSuggestions.current = null;
     if (!ignoreBlur) {
       // Clear the suggestions if a genuine blur event
       dispatch({ type: 'setSuggestions', payload: [] });
@@ -218,9 +220,18 @@ export const MultiSelectAutocomplete = ({
     nextInputValue = '',
     keepSelecting = true,
   }) => {
-    const matchingSuggestion = suggestions.find(
-      (suggestion) => suggestion.name === textValue,
-    );
+    // A returned option can match the text before the next search resolves.
+    // Keep these options separate from the keyboard-accessible dropdown.
+    const known = knownSuggestions.current;
+    const options =
+      known &&
+      (known.source === fetchSuggestions || known.source === staticSuggestions)
+        ? known.options
+        : [];
+    const matchingSuggestion =
+      suggestions.find((suggestion) => suggestion.name === textValue) ||
+      options.find((suggestion) => suggestion.name === textValue);
+    if (!keepSelecting) knownSuggestions.current = null;
 
     if (matchingSuggestion) {
       selectItem({
@@ -250,6 +261,7 @@ export const MultiSelectAutocomplete = ({
 
   const enterEditState = (editItem, editItemIndex) => {
     cancelPendingSuggestions();
+    knownSuggestions.current = null;
     inputSizerRef.current.innerText = editItem.name;
     deselectItem(editItem);
     dispatch({ type: 'setSuggestions', payload: [] });
@@ -304,14 +316,11 @@ export const MultiSelectAutocomplete = ({
 
     // If we have static suggestions, and no search term, show the static suggestions
     if (staticSuggestions.length > 0 && inputRef.current?.value === '') {
+      const options = getEmptyInputSuggestions({});
+      knownSuggestions.current = { source: staticSuggestions, options };
       dispatch({
         type: 'setSuggestions',
-        payload: staticSuggestions.filter(
-          (item) =>
-            !selectedItems.some(
-              (selectedItem) => selectedItem.name === item.name,
-            ),
-        ),
+        payload: options,
       });
     }
   };
@@ -328,10 +337,10 @@ export const MultiSelectAutocomplete = ({
         if (!isCurrentRequest()) return;
 
         try {
+          const { fetchSuggestions, staticSuggestions } =
+            suggestionContext.current;
           const results =
-            value === ''
-              ? suggestionContext.current.staticSuggestions
-              : await suggestionContext.current.fetchSuggestions(value);
+            value === '' ? staticSuggestions : await fetchSuggestions(value);
           if (!isCurrentRequest()) return;
 
           const { selectedItems, allowUserDefinedSelections } =
@@ -340,18 +349,22 @@ export const MultiSelectAutocomplete = ({
             allowUserDefinedSelections && results.length === 0 && value !== ''
               ? [{ name: value }]
               : results;
+          const availableOptions = options.filter(
+            (item) =>
+              !selectedItems.some((selection) => selection.name === item.name),
+          );
+          knownSuggestions.current = {
+            source: value === '' ? staticSuggestions : fetchSuggestions,
+            options: results.length > 0 ? availableOptions : [],
+          };
           dispatch({
             type: 'setSuggestions',
-            payload: options.filter(
-              (item) =>
-                !selectedItems.some(
-                  (selection) => selection.name === item.name,
-                ),
-            ),
+            payload: availableOptions,
           });
         } catch (error) {
           if (isCurrentRequest()) {
             console.error('Error fetching autocomplete suggestions:', error);
+            knownSuggestions.current = null;
             dispatch({ type: 'setSuggestions', payload: [] });
           }
         }
@@ -368,12 +381,14 @@ export const MultiSelectAutocomplete = ({
     () => () => {
       requestVersion.current += 1;
       updateSuggestion.cancel?.();
+      knownSuggestions.current = null;
     },
     [updateSuggestion],
   );
 
   const handleInputChange = ({ target: { value } }) => {
     cancelPendingSuggestions();
+    if (value === '') knownSuggestions.current = null;
     dispatch({ type: 'setSuggestions', payload: [] });
     // When the input appears inline in "edit" mode, we need to dynamically calculate the width to ensure it occupies the right space
     // (an input cannot resize based on its text content). We use a hidden <span> to track the size.
@@ -389,6 +404,7 @@ export const MultiSelectAutocomplete = ({
 
   const clearInput = () => {
     cancelPendingSuggestions();
+    knownSuggestions.current = null;
     inputRef.current.value = '';
     dispatch({ type: 'setSuggestions', payload: [] });
   };
@@ -518,15 +534,17 @@ export const MultiSelectAutocomplete = ({
 
     exitEditState({ nextInputValue, keepSelecting });
 
+    const nextSuggestions = keepSelecting
+      ? getEmptyInputSuggestions({ currentSelections: newSelections })
+      : [];
+    knownSuggestions.current = keepSelecting
+      ? { source: staticSuggestions, options: nextSuggestions }
+      : null;
     dispatch({
       type: 'setSelectedItems',
       payload: {
         selectedItems: newSelections,
-        suggestions: keepSelecting
-          ? getEmptyInputSuggestions({
-              currentSelections: newSelections,
-            })
-          : [],
+        suggestions: nextSuggestions,
       },
     });
 
