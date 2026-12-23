@@ -192,6 +192,25 @@ RSpec.describe Ai::AppealAssessor do
 
         expect(prompt).to include("Canonical URLs count: 2+")
       end
+
+      it "includes email domain, profile summary, website URL, and prior automated blocks count" do
+        user.update_columns(email: "spammer@burner-domain.example")
+        user.profile.update_columns(summary: "Buy bulk backlinks", website_url: "https://promo.example")
+        AuditLog.create!(
+          category: "spam.automatic_block",
+          slug: "automatic_spam",
+          data: { target_user_id: user.id, reason: "profile_moderation" },
+        )
+
+        prompt = captured_prompt { assessor.evaluate }
+
+        expect(prompt).to include("Email domain: burner-domain.example")
+        expect(prompt).to include("Profile summary: Buy bulk backlinks")
+        expect(prompt).to include("Website URL: https://promo.example")
+        expect(prompt).to include(
+          "Automated spam block log entries (90d; one restriction can write multiple entries): 1",
+        )
+      end
     end
 
     describe "when the target no longer exists" do
