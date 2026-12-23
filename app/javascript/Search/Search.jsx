@@ -73,14 +73,13 @@ export class Search extends Component {
   };
 
   submit = (event) => {
-    event.preventDefault();
-
     const { value: searchTerm } = this.searchInputRef.current;
     const { searchTerm: currentSearchTerm } = this.props;
 
     this.enableSearchPageChecker = false;
 
     if (hasInstantClick() && searchTerm !== currentSearchTerm) {
+      event.preventDefault();
       const { setSearchTerm } = this.props;
       setSearchTerm(searchTerm);
 
