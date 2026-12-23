@@ -28,6 +28,44 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].text).toBe('Hi there');
   });
 
+  it.each(['token_count', 'agent_message'])(
+    'preserves assistant content before %s events',
+    (eventType) => {
+      const input = [
+        makeRecord('event_msg', {
+          type: 'user_message',
+          message: 'First question',
+        }),
+        makeRecord('response_item', {
+          role: 'assistant',
+          type: 'message',
+          content: [{ type: 'output_text', text: 'First answer' }],
+        }),
+        makeRecord('event_msg', {
+          type: eventType,
+          ...(eventType === 'token_count'
+            ? { info: null }
+            : { message: 'First answer' }),
+        }),
+        makeRecord('event_msg', {
+          type: 'user_message',
+          message: 'Next question',
+        }),
+      ].join('\n');
+
+      const result = parse(input);
+      expect(result.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(result.messages[1].content).toEqual([
+        { type: 'text', text: 'First answer' },
+      ]);
+      expect(result.messages[2].content[0].text).toBe('Next question');
+    },
+  );
+
   it('parses function_call from response_item', () => {
     const input = makeRecord('response_item', {
       type: 'function_call',
