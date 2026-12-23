@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_23_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -192,6 +192,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
     t.integer "comments_count", default: 0, null: false
     t.float "compellingness_score", default: 0.0, null: false
     t.datetime "created_at", precision: nil, null: false
+    t.integer "created_via"
     t.datetime "crossposted_at", precision: nil
     t.string "description"
     t.integer "displayed_comments_count"

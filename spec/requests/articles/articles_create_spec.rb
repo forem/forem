@@ -26,6 +26,13 @@ RSpec.describe "ArticlesCreate" do
     expect(Article.last.user_id).to eq(user.id)
   end
 
+  it "records that the article was created on the web, whatever the client sends" do
+    post "/articles", params: {
+      article: { title: new_title, body_markdown: "Yo ho ho", tag_list: "yo", created_via: "api" }
+    }
+    expect(Article.last).to be_created_via_web
+  end
+
   it "properly downcase tags" do
     post "/articles", params: {
       article: { title: new_title, body_markdown: "Yo ho ho#{rand(100)}", tag_list: "What" }
