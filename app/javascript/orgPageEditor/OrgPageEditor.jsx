@@ -23,7 +23,10 @@ export const OrgPageEditor = ({
   const containerRef = useRef(null);
   const headerRef = useRef(null);
   const previewContainerRef = useRef(null);
+  const previewRequestRef = useRef(null);
   const [fixedStyle, setFixedStyle] = useState(null);
+
+  useEffect(() => () => previewRequestRef.current?.abort(), []);
 
   useEffect(() => {
     if (!previewShowing || previewLoading || previewError || !previewHTML) return;
@@ -75,11 +78,18 @@ export const OrgPageEditor = ({
   };
 
   const togglePreview = () => {
+    previewRequestRef.current?.abort();
+    previewRequestRef.current = null;
     if (previewShowing) {
       setPreviewShowing(false);
       scrollToEditor();
       return;
     }
+
+    const textarea = containerRef.current?.querySelector(`#${TEXTAREA_ID}`);
+    bodyRef.current = textarea?.value ?? bodyRef.current;
+    const controller = new AbortController();
+    previewRequestRef.current = controller;
 
     setPreviewShowing(true);
     setPreviewLoading(true);
@@ -95,9 +105,11 @@ export const OrgPageEditor = ({
       },
       body: JSON.stringify({ body_markdown: bodyRef.current }),
       credentials: 'same-origin',
+      signal: controller.signal,
     })
       .then((res) => res.json())
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data.error) {
           setPreviewError(data.error);
         } else {
@@ -106,6 +118,7 @@ export const OrgPageEditor = ({
         setPreviewLoading(false);
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         setPreviewError('Failed to load preview');
         setPreviewLoading(false);
       });
