@@ -50,6 +50,8 @@ fr:
     follow_back: Suivre aussi
     following: Abonné
     image_upload_server_error: Une erreur de serveur s'est produite !
+    reading_list_load_error: Impossible de charger votre liste de lecture.
+    retry: Réessayer
     like: Aime
     loading: Chargement en cours...
     reaction: Réaction

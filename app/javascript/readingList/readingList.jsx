@@ -19,6 +19,7 @@ import { BREAKPOINTS } from '@components/useMediaQuery';
 import { debounceAction } from '@utilities/debounceAction';
 import { ButtonNew as Button, Link } from '@crayons';
 import { request } from '@utilities/http';
+import { locale } from '@utilities/locale';
 
 const NO_RESULTS_WITH_FILTER_MESSAGE = 'Nothing with this filter 🤔';
 const STATUS_VIEW_VALID = 'valid,confirmed';
@@ -52,6 +53,7 @@ export class ReadingList extends Component {
       hitsPerPage: 80,
       items: [],
       itemsLoaded: false,
+      loading: true,
       itemsTotal: 0,
       availableTags: [],
       selectedTag: '',
@@ -70,12 +72,20 @@ export class ReadingList extends Component {
     this.clearSelectedTags = clearSelectedTags.bind(this);
   }
 
-  async componentDidMount() {
+  componentDidMount() {
+    this.loadInitialItems();
+  }
+
+  loadInitialItems = async () => {
     const { statusView } = this.state;
 
-    await this.performInitialSearch({
-      searchOptions: { status: `${statusView}` },
-    });
+    try {
+      await this.performInitialSearch({
+        searchOptions: { status: `${statusView}` },
+      });
+    } catch {
+      return;
+    }
 
     const persistedAvailableTag = checkForPersistedTag(this.state.availableTags);
     if (persistedAvailableTag) {
@@ -87,7 +97,7 @@ export class ReadingList extends Component {
         preventDefault(){},
       });
     }
-  }
+  };
 
   toggleStatusView = (event) => {
     event.preventDefault();
@@ -147,7 +157,18 @@ export class ReadingList extends Component {
     const { itemsLoaded, selectedTag = '', query } = this.state;
     const showMessage = selectedTag.length === 0 && query.length === 0;
 
-    if (itemsLoaded && this.statusViewValid()) {
+    if (!itemsLoaded) {
+      return (
+        <div className="align-center p-9 py-10 color-base-80">
+          <p role="alert" className="fw-bold fs-l mb-4">
+            {locale('core.reading_list_load_error')}
+          </p>
+          <Button onClick={this.loadInitialItems}>{locale('core.retry')}</Button>
+        </div>
+      );
+    }
+
+    if (this.statusViewValid()) {
       return (
         <section className="align-center p-9 py-10 color-base-80">
           <h2 className="fw-bold fs-l">
@@ -193,7 +214,7 @@ export class ReadingList extends Component {
       availableTags,
       selectedTag = '',
       showLoadMoreButton,
-      loading = false,
+      loading,
     } = this.state;
 
     const isStatusViewValid = this.statusViewValid();
