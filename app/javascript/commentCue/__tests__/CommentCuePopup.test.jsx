@@ -47,6 +47,27 @@ describe('CommentCuePopup', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('dismisses without an animation when reduced motion is enabled', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    try {
+      const { getByLabelText, onDismiss } = renderPopup();
+      fireEvent.click(getByLabelText('Dismiss'));
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('dismisses once when the leave animation is cancelled', () => {
+    const { getByLabelText, container, onDismiss } = renderPopup();
+    fireEvent.click(getByLabelText('Dismiss'));
+    const popup = container.querySelector('.comment-cue-popup--leaving');
+    fireEvent(popup, new Event('animationcancel'));
+    finishLeaveAnimation(container);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onDismiss after the leave animation when Escape is pressed', () => {
     const { container, onDismiss } = renderPopup();
     fireEvent.keyDown(document, { key: 'Escape' });

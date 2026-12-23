@@ -1,11 +1,17 @@
 import { h } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
 export function CommentCuePopup({ message, closeLabel, onDismiss }) {
   const [leaving, setLeaving] = useState(false);
   const popupRef = useRef(null);
 
-  const beginDismiss = () => setLeaving(true);
+  const beginDismiss = useCallback(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      onDismiss();
+      return;
+    }
+    setLeaving(true);
+  }, [onDismiss]);
 
   useEffect(() => {
     if (leaving) return undefined;
@@ -24,15 +30,24 @@ export function CommentCuePopup({ message, closeLabel, onDismiss }) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onClick);
     };
-  }, [leaving]);
+  }, [leaving, beginDismiss]);
 
   useEffect(() => {
     if (!leaving) return undefined;
 
-    const finish = () => onDismiss();
-    popupRef.current.addEventListener('animationend', finish, { once: true });
+    const popup = popupRef.current;
+    const cleanup = () => {
+      popup.removeEventListener('animationend', finish);
+      popup.removeEventListener('animationcancel', finish);
+    };
+    const finish = () => {
+      cleanup();
+      onDismiss();
+    };
+    popup.addEventListener('animationend', finish);
+    popup.addEventListener('animationcancel', finish);
 
-    return () => popupRef.current.removeEventListener('animationend', finish);
+    return cleanup;
   }, [leaving, onDismiss]);
 
   return (
