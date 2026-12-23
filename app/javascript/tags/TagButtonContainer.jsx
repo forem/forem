@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import PropTypes from 'prop-types';
 import { addSnackbarItem } from '../Snackbar';
 
@@ -17,30 +17,19 @@ import { addSnackbarItem } from '../Snackbar';
 export const Tag = ({ id, name, isFollowing, isHidden }) => {
   const [following, setFollowing] = useState(isFollowing);
   const [hidden, setHidden] = useState(isHidden);
+  const [pending, setPending] = useState(false);
+  const requestPending = useRef(false);
 
   let followingButton;
 
   const toggleFollowButton = () => {
     const updatedFollowState = !following;
 
-    postFollowItem({
-      following: updatedFollowState,
-      hidden,
-    }).then((response) => {
-      if (response.ok) {
-        updateItem(
-          null,
-          updatedFollowState,
-          `You have ${following ? 'un' : ''}followed ${name}.`,
-        );
-        return;
-      }
-
-      addSnackbarItem({
-        message: `An error has occurred.`,
-        addCloseButton: true,
-      });
-    });
+    submitTagChange(
+      { following: updatedFollowState, hidden },
+      null,
+      `You have ${following ? 'un' : ''}followed ${name}.`,
+    );
   };
 
   const toggleHideButton = () => {
@@ -49,24 +38,32 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
     const updatedHiddenState = !hidden;
     const updatedFollowState = updatedHiddenState;
 
-    postFollowItem({
-      hidden: updatedHiddenState,
-      following: updatedFollowState,
-    }).then((response) => {
-      if (response.ok) {
-        updateItem(
-          updatedHiddenState,
-          updatedFollowState,
-          `You have ${hidden ? 'un' : ''}hidden ${name}.`,
-        );
-        return;
-      }
+    submitTagChange(
+      { hidden: updatedHiddenState, following: updatedFollowState },
+      updatedHiddenState,
+      `You have ${hidden ? 'un' : ''}hidden ${name}.`,
+    );
+  };
 
+  const submitTagChange = async (changes, updatedHiddenState, message) => {
+    if (requestPending.current) return;
+    requestPending.current = true;
+    setPending(true);
+
+    try {
+      const response = await postFollowItem(changes);
+      if (!response.ok || response.redirected)
+        throw new Error('Unable to update tag');
+      updateItem(updatedHiddenState, changes.following, message);
+    } catch {
       addSnackbarItem({
         message: `An error has occurred.`,
         addCloseButton: true,
       });
-    });
+    } finally {
+      requestPending.current = false;
+      setPending(false);
+    }
   };
 
   const updateItem = (updatedHiddenState, updatedFollowState, message) => {
@@ -107,6 +104,7 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
     followingButton = (
       <button
         onClick={toggleFollowButton}
+        disabled={pending}
         className={`${
           following
             ? 'crayons-btn crayons-btn--outlined'
@@ -125,6 +123,7 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
       {followingButton}
       <button
         onClick={toggleHideButton}
+        disabled={pending}
         className={`c-btn ${hidden ? 'c-btn--primary c-btn--destructive' : ''}`}
         aria-label={`${hideButtonLabel} tag: ${name}`}
       >
