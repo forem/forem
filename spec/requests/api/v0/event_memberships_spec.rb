@@ -264,11 +264,13 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
       "a boolean position" => ->(id) { { child_event_id: id, position: true } },
       "a false position" => ->(id) { { child_event_id: id, position: false } },
       "a negative position" => ->(id) { { child_event_id: id, position: -1 } },
+      "an out-of-range position" => ->(id) { { child_event_id: id, position: 2_147_483_648 } },
       "an array position" => ->(id) { { child_event_id: id, position: [3] } },
       "an empty array position" => ->(id) { { child_event_id: id, position: [] } },
       "an object position" => ->(id) { { child_event_id: id, position: { value: 3 } } },
       "a missing child ID" => ->(_id) { { position: 3 } },
       "an object child ID" => ->(id) { { child_event_id: { id: id } } },
+      "an out-of-range child ID" => ->(_id) { { child_event_id: 9_223_372_036_854_775_808 } },
       "an array role" => ->(id) { { child_event_id: id, role: ["Workshop"] } },
       "an object featured flag" => ->(id) { { child_event_id: id, featured: { enabled: true } } },
       "an array entry" => ->(id) { [id] }
@@ -299,6 +301,92 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
       end
     end
 
+    hierarchy_keys = %i[parent_event_ids sub_event_ids sub_event_memberships]
+    {
+      "null" => ->(_id) {},
+      "an array with null" => ->(_id) { [nil] },
+      "a blank string" => ->(_id) { "" },
+      "an array with a blank string" => ->(_id) { [""] },
+      "a scalar ID" => ->(id) { id },
+      "an array with a null and an ID" => ->(id) { [nil, id] }
+    }.each do |description, list_builder|
+      hierarchy_keys.each do |key|
+        it "rejects #{description} for #{key} without changing the hierarchy", :aggregate_failures do
+          parent = create(:event)
+          create(:event_membership, parent_event: parent, child_event: conference)
+          original_title = conference.title
+          id = key == :parent_event_ids ? parent.id : upcoming_stream.id
+          event_params = { title: "New title" }
+          event_params[key] = list_builder.call(id)
+
+          patch "/api/events/#{conference.id}",
+                params: { event: event_params }.to_json,
+                headers: admin_headers
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(conference.reload.title).to eq(original_title)
+          expect(conference.parent_events.ids).to eq([parent.id])
+          expect(conference.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+        end
+      end
+    end
+
+    it "rejects an object in place of a sub-event membership array", :aggregate_failures do
+      patch "/api/events/#{conference.id}",
+            params: { event: { sub_event_memberships: { child_event_id: upcoming_stream.id } } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(conference.reload.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+    end
+
+    it "rejects a null entry alongside a valid sub-event membership", :aggregate_failures do
+      patch "/api/events/#{conference.id}",
+            params: { event: { sub_event_memberships: [nil, { child_event_id: upcoming_stream.id }] } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(conference.reload.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+    end
+
+    it "rejects an invalid child ID list even when memberships are also supplied", :aggregate_failures do
+      patch "/api/events/#{conference.id}",
+            params: {
+              event: { sub_event_memberships: [{ child_event_id: upcoming_stream.id }], sub_event_ids: nil }
+            }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(conference.reload.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+    end
+
+    %i[parent_event_ids sub_event_ids].each do |key|
+      it "rejects out-of-range IDs in #{key}", :aggregate_failures do
+        parent = create(:event)
+        create(:event_membership, parent_event: parent, child_event: conference)
+        patch "/api/events/#{conference.id}",
+              params: { event: { key => [9_223_372_036_854_775_808] } }.to_json,
+              headers: admin_headers
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"]).to include(
+          I18n.t("models.event_membership.invalid_event_id", value: "9223372036854775808"),
+        )
+        expect(conference.reload.parent_events.ids).to eq([parent.id])
+        expect(conference.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+      end
+    end
+
+    it "accepts the largest stored membership position", :aggregate_failures do
+      entries = [{ child_event_id: upcoming_stream.id, position: EventMembership::MAX_POSITION }]
+      patch "/api/events/#{conference.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(conference.reload.child_event_memberships.first.position).to eq(EventMembership::MAX_POSITION)
+    end
+
     it "rejects structured IDs in parent_event_ids and sub_event_ids", :aggregate_failures do
       parent = create(:event)
       create(:event_membership, parent_event: parent, child_event: conference)
@@ -319,7 +407,7 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
       patch "/api/events/#{conference.id}",
             params: {
               event: {
-                parent_event_ids: ["", parent.id.to_s],
+                parent_event_ids: [parent.id.to_s],
                 sub_event_memberships: [
                   { event_id: upcoming_stream.id.to_s, position: "3" },
                   live_stream.id.to_s,
@@ -347,6 +435,36 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
       expect(response).to have_http_status(:ok)
       expect(conference.reload.parent_events).to be_empty
       expect(conference.sub_events).to be_empty
+    end
+
+    it "preserves blank parent ID placeholders in form submissions", :aggregate_failures do
+      parent = create(:event)
+      patch "/api/events/#{conference.id}",
+            params: { event: { parent_event_ids: ["", parent.id.to_s] } },
+            headers: admin_headers.except("content-type")
+
+      expect(response).to have_http_status(:ok)
+      expect(conference.reload.parent_events.ids).to eq([parent.id])
+    end
+
+    it "rejects an explicit null list when creating an event", :aggregate_failures do
+      expect do
+        post "/api/events",
+             params: {
+               event: {
+                 title: "Invalid conference",
+                 event_name_slug: "invalid-conference",
+                 event_variation_slug: "2026",
+                 start_time: 1.hour.from_now.iso8601,
+                 end_time: 2.hours.from_now.iso8601,
+                 parent_event_ids: [conference.id],
+                 sub_event_memberships: nil
+               }
+             }.to_json,
+             headers: admin_headers
+      end.not_to change { [Event.count, EventMembership.count] }
+
+      expect(response).to have_http_status(:unprocessable_entity)
     end
 
     it "rolls back event creation if a sub-event membership omits its child ID", :aggregate_failures do

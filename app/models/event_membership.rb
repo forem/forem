@@ -1,6 +1,7 @@
 class EventMembership < ApplicationRecord
   MAX_DEPTH = 5
   MAX_ROLE_LENGTH = 64
+  MAX_POSITION = 2_147_483_647
   # Fixed transaction-scoped advisory lock key to serialize DAG cycle/depth checks
   # across concurrent writers so two simultaneous requests cannot introduce a cycle.
   HIERARCHY_LOCK_KEY = 2_147_483_001
@@ -19,7 +20,12 @@ class EventMembership < ApplicationRecord
               scope: :parent_event_id,
               message: ->(_object, _data) { I18n.t("models.event_membership.already_member") }
             }
-  validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+  validates :position,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: 0,
+              less_than_or_equal_to: MAX_POSITION
+            }
   validates :role, length: { maximum: MAX_ROLE_LENGTH }, allow_blank: true
   validates :featured, inclusion: { in: [true, false] }
 

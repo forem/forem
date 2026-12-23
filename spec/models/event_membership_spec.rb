@@ -84,6 +84,12 @@ RSpec.describe EventMembership do
       neg_pos = build(:event_membership, parent_event: conference, child_event: livestream, position: -1)
       expect(neg_pos).not_to be_valid
 
+      large_pos = build(:event_membership, parent_event: conference, child_event: livestream, position: 2_147_483_648)
+      expect(large_pos).not_to be_valid
+
+      max_pos = build(:event_membership, parent_event: conference, child_event: livestream, position: 2_147_483_647)
+      expect(max_pos).to be_valid
+
       long_role = build(:event_membership, parent_event: conference, child_event: livestream, role: "a" * 65)
       expect(long_role).not_to be_valid
     end

@@ -1,11 +1,19 @@
 module Events
   class MembershipParams
+    UNSPECIFIED = Object.new.freeze
+    MAX_EVENT_ID = 9_223_372_036_854_775_807
+
     attr_reader :parent_ids, :child_entries, :errors
 
-    def initialize(parent_ids: nil, child_entries: nil)
+    def initialize(parent_ids: UNSPECIFIED, child_entries: UNSPECIFIED, child_ids: UNSPECIFIED, strict_json: false)
       @errors = []
-      @parent_ids = normalize_ids(parent_ids) unless parent_ids.nil?
-      @child_entries = normalize_child_entries(child_entries) unless child_entries.nil?
+      @strict_json = strict_json
+      @parent_ids = normalize_ids(parent_ids) if supplied?(parent_ids)
+      @child_entries = normalize_child_entries(child_entries) if supplied?(child_entries)
+      return unless supplied?(child_ids)
+
+      normalized_child_ids = normalize_child_entries(child_ids, ids_only: true)
+      @child_entries ||= normalized_child_ids
     end
 
     def valid?
@@ -18,16 +26,29 @@ module Events
 
     private
 
-    def normalize_ids(raw_ids)
-      Array.wrap(raw_ids).filter_map { |id| parse_id(id) unless blank_scalar?(id) }.uniq
+    def supplied?(value)
+      !value.equal?(UNSPECIFIED) && (@strict_json || !value.nil?)
     end
 
-    def normalize_child_entries(raw_entries)
+    def normalize_list(raw)
+      if @strict_json && !raw.is_a?(Array)
+        errors << I18n.t("models.event_membership.invalid_list")
+        return []
+      end
+
+      Array.wrap(raw)
+    end
+
+    def normalize_ids(raw_ids)
+      normalize_list(raw_ids).filter_map { |id| parse_id(id) unless blank_list_entry?(id) }.uniq
+    end
+
+    def normalize_child_entries(raw_entries, ids_only: false)
       seen = Set.new
-      entries = Array.wrap(raw_entries).each_with_index.filter_map do |item, index|
-        entry = if item.is_a?(Hash)
+      entries = normalize_list(raw_entries).each_with_index.filter_map do |item, index|
+        entry = if !ids_only && item.is_a?(Hash)
                   normalize_hash_entry(item.with_indifferent_access)
-                elsif !blank_scalar?(item)
+                elsif !blank_list_entry?(item)
                   child_id = parse_id(item)
                   { child_event_id: child_id, position: index } if child_id
                 end
@@ -65,8 +86,15 @@ module Events
       value.nil? || (value.is_a?(String) && value.strip.empty?)
     end
 
+    def blank_list_entry?(value)
+      !@strict_json && blank_scalar?(value)
+    end
+
     def parse_id(value)
-      parse_integer(value)
+      id = parse_integer(value)
+      raise ArgumentError unless id.between?(1, MAX_EVENT_ID)
+
+      id
     rescue ArgumentError
       errors << I18n.t("models.event_membership.invalid_event_id", value: value.to_s.strip)
       nil
@@ -74,7 +102,7 @@ module Events
 
     def parse_position(value)
       position = parse_integer(value)
-      raise ArgumentError if position.negative?
+      raise ArgumentError unless position.between?(0, EventMembership::MAX_POSITION)
 
       position
     rescue ArgumentError

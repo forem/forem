@@ -228,6 +228,26 @@ RSpec.describe "Api::V1::Events" do
       )
     end
 
+    it "rejects explicit null parent overrides instead of dropping inherited parents", :aggregate_failures do
+      expect do
+        post "/api/events/#{source_event.id}/fork",
+             params: { event: { parent_event_ids: nil } }.to_json,
+             headers: admin_headers
+      end.not_to change { [Event.count, EventMembership.count] }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(source_event.reload.parent_events.ids).to contain_exactly(draft_parent.id, published_parent.id)
+    end
+
+    it "accepts an explicit empty parent list instead of inheriting parents", :aggregate_failures do
+      post "/api/events/#{source_event.id}/fork",
+           params: { event: { parent_event_ids: [] } }.to_json,
+           headers: admin_headers
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["parent_event_ids"]).to be_empty
+    end
+
     it "strips privileged source fields for restricted admins and enforces explicit overrides", :aggregate_failures do
       restricted_headers = api_headers_for(restricted_event_admin)
 

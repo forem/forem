@@ -4374,7 +4374,7 @@
         "tags": [
           "events"
         ],
-        "description": "Create a new event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\nInvalid hierarchy parameters return 422 without creating the event or its memberships.\n\nRestricted Event resource admins can create unpublished drafts by default. Privileged attributes require the corresponding sub-permissions: `publish`, `elevate`, `broadcast`, or `manage_embed_pages`.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
+        "description": "Create a new event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.\nSupplied JSON hierarchy lists must be arrays, without null or blank entries.\nInvalid hierarchy parameters return 422 without creating the event or its memberships.\n\nRestricted Event resource admins can create unpublished drafts by default. Privileged attributes require the corresponding sub-permissions: `publish`, `elevate`, `broadcast`, or `manage_embed_pages`.\n\nSuccessful writes log `api_event_create` with the actor and target ids in the admin API audit log.",
         "operationId": "createEvent",
         "parameters": [
 
@@ -4467,7 +4467,7 @@
         "tags": [
           "events"
         ],
-        "description": "Update an existing event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically, or `remove_cover_image` / `remove_banner_image` to clear uploaded media.\nOmit a hierarchy list to leave the corresponding memberships unchanged, or pass `[]` to clear it. Invalid hierarchy parameters return 422 without saving event or membership changes.\n\nRestricted Event resource admins can edit unpublished drafts and unpublish live events (`published: false` with no other edits); publishing, editing published events, enabling elevation, configuring or editing active broadcasts, and setting page delegation require the matching sub-permissions (`publish`, `elevate`, `broadcast`, `manage_embed_pages`).\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
+        "description": "Update an existing event. Requires administrator or Event resource admin privileges.\nOptionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically, or `remove_cover_image` / `remove_banner_image` to clear uploaded media.\nOmit a hierarchy list to leave the corresponding memberships unchanged, or pass `[]` to clear it. Invalid hierarchy parameters return 422 without saving event or membership changes.\nSupplied JSON hierarchy lists must be arrays, without null or blank entries.\n\nRestricted Event resource admins can edit unpublished drafts and unpublish live events (`published: false` with no other edits); publishing, editing published events, enabling elevation, configuring or editing active broadcasts, and setting page delegation require the matching sub-permissions (`publish`, `elevate`, `broadcast`, `manage_embed_pages`).\n\nSuccessful writes log `api_event_update` with the actor and target ids in the admin API audit log.",
         "operationId": "updateEvent",
         "parameters": [
           {
@@ -4555,7 +4555,7 @@
         "tags": [
           "events"
         ],
-        "description": "Clone an existing event (including tags and parent memberships) into a new draft event. Optionally pass `event` overrides in the request body.\nPrivileged fields from the source event are cleared automatically when the caller lacks the corresponding sub-permissions.\nInvalid hierarchy overrides return 422 without creating the forked event or its memberships.\n\nSuccessful writes log `api_event_fork` in the admin API audit log.",
+        "description": "Clone an existing event (including tags and parent memberships) into a new draft event. Optionally pass `event` overrides in the request body.\nPrivileged fields from the source event are cleared automatically when the caller lacks the corresponding sub-permissions.\nInvalid hierarchy overrides return 422 without creating the forked event or its memberships.\nOmit `parent_event_ids` to inherit parent memberships, or pass `[]` to omit them. Supplied JSON hierarchy lists must be arrays, without null or blank entries.\n\nSuccessful writes log `api_event_fork` in the admin API audit log.",
         "operationId": "forkEvent",
         "parameters": [
           {
@@ -4848,6 +4848,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventMembership"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid event membership position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
                 }
               }
             }
@@ -12950,6 +12971,8 @@
               },
               "position": {
                 "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647,
                 "description": "Ordering index within the parent event. On POST, omitting position appends after existing sub-events; on PATCH, omitting position preserves the existing order."
               },
               "role": {
@@ -13415,14 +13438,18 @@
                 "type": "array",
                 "items": {
                   "type": "integer",
-                  "format": "int64"
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 9223372036854775807
                 }
               },
               "sub_event_ids": {
                 "type": "array",
                 "items": {
                   "type": "integer",
-                  "format": "int64"
+                  "format": "int64",
+                  "minimum": 1,
+                  "maximum": 9223372036854775807
                 }
               },
               "sub_event_memberships": {
@@ -13433,11 +13460,14 @@
                   "properties": {
                     "child_event_id": {
                       "type": "integer",
-                      "format": "int64"
+                      "format": "int64",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
                     },
                     "position": {
                       "type": "integer",
-                      "minimum": 0
+                      "minimum": 0,
+                      "maximum": 2147483647
                     },
                     "role": {
                       "type": "string",

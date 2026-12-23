@@ -113,6 +113,7 @@ fr:
       child_id_required: "Une relation de sous-événement nécessite un ID d'événement enfant"
       invalid_position: "Position de sous-événement invalide : %{value}"
       invalid_field: "Champ de sous-événement invalide : %{field}"
+      invalid_list: "Les listes de la hiérarchie d'événements doivent être des tableaux"
     feedback_message:
       reported: "(vous) avez déjà signalé cette URL."
     github_issue:

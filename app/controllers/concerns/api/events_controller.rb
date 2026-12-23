@@ -59,13 +59,13 @@ module Api
 
     def create
       authorize Event
-      parent_ids, child_entries = extract_hierarchy_params
+      membership_params = Events::MembershipParams.new(**extract_hierarchy_params)
       speaker_entries = extract_speaker_params
       @event = Event.new(event_params.except(:user_id))
       @event.user_id = @user.id if @event.user_id.blank?
 
       saved, missing = save_new_event_with_memberships(
-        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+        membership_params: membership_params, speaker_entries: speaker_entries,
       )
       return render_missing_sub_permissions(missing) if missing.any?
 
@@ -79,11 +79,11 @@ module Api
 
     def update
       authorize @event
-      parent_ids, child_entries = extract_hierarchy_params
+      membership_params = Events::MembershipParams.new(**extract_hierarchy_params)
       speaker_entries = extract_speaker_params
 
       saved, missing = update_event_with_memberships(
-        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+        membership_params: membership_params, speaker_entries: speaker_entries,
       )
       return render_missing_sub_permissions(missing) if missing.any?
 
@@ -112,12 +112,11 @@ module Api
 
     def fork_event
       authorize @event, :fork?
-      forked, parent_ids, child_entries = build_forked_event
+      forked, membership_params = build_forked_event
       speaker_entries = extract_speaker_params
       saved, missing = save_event_record_with_memberships(
         forked,
-        parent_ids: parent_ids,
-        child_entries: child_entries,
+        membership_params: membership_params,
         speaker_entries: speaker_entries,
       )
       return render_missing_sub_permissions(missing) if missing.any?
@@ -290,24 +289,46 @@ module Api
     end
 
     def extract_hierarchy_params
+      if request.content_mime_type&.json? && request.raw_post.present? && raw_json_event_hash?
+        return extract_raw_json_hierarchy_params
+      end
+
       event_hash = params[:event]
-      return [nil, nil] unless event_hash.is_a?(ActionController::Parameters)
+      return {} unless event_hash.is_a?(ActionController::Parameters)
 
       parent_ids = event_hash.key?(:parent_event_ids) ? Array.wrap(event_hash[:parent_event_ids]) : nil
       child_entries = if event_hash.key?(:sub_event_memberships)
-                        Array.wrap(event_hash[:sub_event_memberships]).map do |entry|
-                          if entry.is_a?(ActionController::Parameters)
-                            MEMBERSHIP_ALLOWED_KEYS.each_with_object({}) do |key, hash|
-                              hash[key] = entry[key] if entry.key?(key)
-                            end
-                          else
-                            entry
-                          end
-                        end
-                      elsif event_hash.key?(:sub_event_ids)
-                        Array.wrap(event_hash[:sub_event_ids])
+                        sanitize_membership_entries(Array.wrap(event_hash[:sub_event_memberships]))
                       end
-      [parent_ids, child_entries]
+      child_ids = Array.wrap(event_hash[:sub_event_ids]) if child_entries.nil? && event_hash.key?(:sub_event_ids)
+      { parent_ids: parent_ids, child_entries: child_entries, child_ids: child_ids }
+    end
+
+    def extract_raw_json_hierarchy_params
+      event_json = parsed_raw_json_body["event"]
+      unspecified = Events::MembershipParams::UNSPECIFIED
+      {
+        parent_ids: event_json.fetch("parent_event_ids", unspecified),
+        child_entries: sanitize_membership_entries(event_json.fetch("sub_event_memberships", unspecified)),
+        child_ids: event_json.fetch("sub_event_ids", unspecified),
+        strict_json: true
+      }
+    end
+
+    def sanitize_membership_entries(raw)
+      return raw unless raw.is_a?(Array)
+
+      raw.map do |entry|
+        if entry.is_a?(ActionController::Parameters)
+          MEMBERSHIP_ALLOWED_KEYS.each_with_object({}) do |key, hash|
+            hash[key] = entry[key] if entry.key?(key)
+          end
+        elsif entry.is_a?(Hash)
+          entry.stringify_keys.slice(*MEMBERSHIP_ALLOWED_KEYS)
+        else
+          entry
+        end
+      end
     end
 
     def extract_speaker_params
@@ -363,18 +384,17 @@ module Api
       end
     end
 
-    def save_new_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
+    def save_new_event_with_memberships(membership_params:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       save_event_record_with_memberships(
-        @event, parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries
+        @event, membership_params: membership_params, speaker_entries: speaker_entries
       )
     end
 
     def save_event_record_with_memberships(
-      record, parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED
+      record, membership_params:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED
     )
       success = false
       missing = []
-      membership_params = Events::MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
       Event.transaction do
         hierarchy_context = EventPolicy.hierarchy_context_for(record, membership_params: membership_params)
         missing = event_policy(record).missing_sub_permissions(
@@ -396,10 +416,9 @@ module Api
       [success, missing]
     end
 
-    def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
+    def update_event_with_memberships(membership_params:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       success = false
       missing = []
-      membership_params = Events::MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
       @event.with_lock do
         # Prevents arbitrary user hijacking via parameters:
         @event.assign_attributes(event_params.except(:user_id))
@@ -441,17 +460,20 @@ module Api
         )
       end
 
-      parent_ids, child_entries = extract_hierarchy_params
-      if parent_ids.nil?
+      hierarchy_params = extract_hierarchy_params
+      parent_ids = hierarchy_params[:parent_ids]
+      parents_omitted = parent_ids.equal?(Events::MembershipParams::UNSPECIFIED) ||
+        (!hierarchy_params[:strict_json] && parent_ids.nil?)
+      if parents_omitted
         original_parent_ids = @event.parent_event_memberships.pluck(:parent_event_id)
-        parent_ids = if policy.can_publish?
-                       original_parent_ids
-                     else
-                       Event.where(id: original_parent_ids, published: false).ids
-                     end
+        hierarchy_params[:parent_ids] = if policy.can_publish?
+                                          original_parent_ids
+                                        else
+                                          Event.where(id: original_parent_ids, published: false).ids
+                                        end
       end
 
-      [forked, parent_ids, child_entries]
+      [forked, Events::MembershipParams.new(**hierarchy_params)]
     end
 
     def clear_restricted_fork_fields(forked, policy)
