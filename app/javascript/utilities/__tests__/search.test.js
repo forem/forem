@@ -5,6 +5,7 @@ import {
   hasInstantClick,
   displaySearchResults,
   fetchSearch,
+  subscribeToSearchNavigation,
 } from '../search';
 import '../../../assets/javascripts/lib/xss';
 
@@ -147,18 +148,48 @@ describe('Search utilities', () => {
   });
 
   describe('hasInstantClick', () => {
-    describe('When instant click exists', () => {
-      it('should return true', () => {
-        global.instantClick = {};
-        expect(hasInstantClick()).toEqual(true);
-        delete global.instantClick;
-      });
+    afterEach(() => {
+      delete global.InstantClick;
     });
 
-    describe('When instant click does not exist', () => {
-      it('should return false', () => {
-        expect(hasInstantClick()).toEqual(false);
-      });
+    it('returns true when InstantClick supports the browser', () => {
+      global.InstantClick = { supported: true };
+      expect(hasInstantClick()).toBe(true);
+    });
+
+    it('returns false when InstantClick does not support the browser', () => {
+      global.InstantClick = { supported: false };
+      expect(hasInstantClick()).toBe(false);
+    });
+
+    it('returns false when InstantClick is absent', () => {
+      expect(hasInstantClick()).toBe(false);
+    });
+  });
+
+  describe('subscribeToSearchNavigation', () => {
+    afterEach(() => {
+      delete global.InstantClick;
+    });
+
+    it('shares a listener and only invokes active subscribers', () => {
+      global.InstantClick = { on: jest.fn() };
+      const first = jest.fn();
+      const second = jest.fn();
+      const unsubscribeFirst = subscribeToSearchNavigation(first);
+      const unsubscribeSecond = subscribeToSearchNavigation(second);
+      expect(global.InstantClick.on).toHaveBeenCalledTimes(1);
+      const [event, listener] = global.InstantClick.on.mock.calls[0];
+      expect(event).toBe('change');
+
+      unsubscribeFirst();
+      listener();
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+
+      unsubscribeSecond();
+      listener();
+      expect(second).toHaveBeenCalledTimes(1);
     });
   });
 

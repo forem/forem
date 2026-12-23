@@ -31,6 +31,10 @@ describe('header typeahead requests', () => {
     mockSearch.mockReset();
     mockRecommend.mockReset();
   });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
   it('ignores older results after a newer search completes', async () => {
     const older = deferred();
     const newer = deferred();
@@ -143,9 +147,111 @@ describe('header typeahead requests', () => {
       expect.objectContaining({ type: 'submit' }),
     );
   });
+
+  it('ignores an in-flight search when keyboard focus leaves the form', async () => {
+    const pending = deferred();
+    mockSearch.mockReturnValueOnce(pending.promise);
+    const { getByRole, queryByText, findByText } = render(
+      <div>
+        <SearchForm
+          ref={createRef()}
+          searchTerm=""
+          onSubmitSearch={jest.fn()}
+          algoliaId="test"
+          algoliaSearchKey="test"
+          branding="default"
+        />
+        <button>Outside</button>
+      </div>,
+    );
+    const textbox = getByRole('textbox', { name: /search term/i });
+    act(() => textbox.focus());
+    fireEvent.change(textbox, { target: { value: 'ruby' } });
+    await waitFor(() => expect(mockSearch).toHaveBeenCalledTimes(1));
+
+    act(() => getByRole('button', { name: 'Outside' }).focus());
+    await act(async () => pending.resolve(result('stale-result')));
+    expect(queryByText('stale-result')).not.toBeInTheDocument();
+
+    mockSearch.mockResolvedValueOnce(result('fresh-result'));
+    act(() => textbox.focus());
+    await findByText('fresh-result');
+  });
+
+  it('ignores pending article recommendations after focus leaves the form', async () => {
+    const article = document.createElement('div');
+    article.id = 'article-show-container';
+    article.dataset.articleId = '1';
+    document.body.appendChild(article);
+    const pending = deferred();
+    mockRecommend.mockReturnValueOnce(pending.promise);
+
+    try {
+      const { getByRole, queryByText, findByText } = render(
+        <div>
+          <SearchForm
+            ref={createRef()}
+            searchTerm=""
+            onSubmitSearch={jest.fn()}
+            algoliaId="test"
+            algoliaSearchKey="test"
+            branding="default"
+          />
+          <button>Outside</button>
+        </div>,
+      );
+      const textbox = getByRole('textbox', { name: /search term/i });
+      act(() => textbox.focus());
+      await waitFor(() => expect(mockRecommend).toHaveBeenCalledTimes(1));
+
+      act(() => getByRole('button', { name: 'Outside' }).focus());
+      await act(async () =>
+        pending.resolve({
+          results: [{ hits: result('stale-recommendation').hits }],
+        }),
+      );
+      expect(queryByText('stale-recommendation')).not.toBeInTheDocument();
+
+      mockRecommend.mockResolvedValueOnce({
+        results: [{ hits: result('fresh-recommendation').hits }],
+      });
+      act(() => textbox.focus());
+      await findByText('fresh-recommendation');
+
+      // The link should remain mounted when a click moves focus out of the input.
+      fireEvent.focusOut(textbox, { relatedTarget: null });
+      expect(queryByText('fresh-recommendation')).toBeInTheDocument();
+    } finally {
+      article.remove();
+    }
+  });
+
+  it('does not add navigation listeners each time a form is remounted', () => {
+    const originalInstantClick = global.InstantClick;
+    global.InstantClick = { on: jest.fn() };
+    const form = () => (
+      <SearchForm
+        ref={createRef()}
+        searchTerm=""
+        onSubmitSearch={jest.fn()}
+        branding="default"
+      />
+    );
+    try {
+      const first = render(form());
+      first.unmount();
+      const second = render(form());
+      second.unmount();
+
+      expect(global.InstantClick.on).toHaveBeenCalledTimes(1);
+    } finally {
+      global.InstantClick = originalInstantClick;
+    }
+  });
+
   it('refreshes suggestions for the current article after InstantClick navigation', async () => {
     const originalInstantClick = global.InstantClick;
-    global.InstantClick = { on: jest.fn(), off: jest.fn() };
+    global.InstantClick = { on: jest.fn() };
     const article = document.createElement('div');
     article.id = 'article-show-container';
     article.dataset.articleId = '1';
@@ -192,10 +298,6 @@ describe('header typeahead requests', () => {
         mockRecommend.mock.calls.map(([requests]) => requests[0].objectID),
       ).toEqual(['1', '2']);
       unmount();
-      expect(global.InstantClick.off).toHaveBeenCalledWith(
-        'change',
-        changeListener,
-      );
     } finally {
       article.remove();
       nextArticle.remove();
@@ -204,8 +306,10 @@ describe('header typeahead requests', () => {
   });
 
   it('retries a failed search when keyboard focus leaves and returns', async () => {
+    const error = new Error('Network error');
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
     mockSearch
-      .mockRejectedValueOnce(new Error('Network error'))
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(result('retry-result'));
     const { getByRole, findByText } = render(
       <div>
@@ -229,5 +333,52 @@ describe('header typeahead requests', () => {
     act(() => textbox.focus());
     await findByText('retry-result');
     expect(mockSearch).toHaveBeenCalledTimes(2);
+    expect(logError).toHaveBeenCalledWith(
+      'Error fetching search suggestions:',
+      error,
+    );
+  });
+
+  it('retries failed recommendations when keyboard focus leaves and returns', async () => {
+    const article = document.createElement('div');
+    article.id = 'article-show-container';
+    article.dataset.articleId = '1';
+    document.body.appendChild(article);
+    const error = new Error('Network error');
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockRecommend.mockRejectedValueOnce(error).mockResolvedValueOnce({
+      results: [{ hits: result('retry-recommendation').hits }],
+    });
+
+    try {
+      const { getByRole, findByText } = render(
+        <div>
+          <SearchForm
+            ref={createRef()}
+            searchTerm=""
+            onSubmitSearch={jest.fn()}
+            algoliaId="test"
+            algoliaSearchKey="test"
+            branding="default"
+          />
+          <button>Outside</button>
+        </div>,
+      );
+      const textbox = getByRole('textbox', { name: /search term/i });
+      act(() => textbox.focus());
+      await waitFor(() =>
+        expect(logError).toHaveBeenCalledWith(
+          'Error fetching article recommendations:',
+          error,
+        ),
+      );
+
+      act(() => getByRole('button', { name: 'Outside' }).focus());
+      act(() => textbox.focus());
+      await findByText('retry-recommendation');
+      expect(mockRecommend).toHaveBeenCalledTimes(2);
+    } finally {
+      article.remove();
+    }
   });
 });

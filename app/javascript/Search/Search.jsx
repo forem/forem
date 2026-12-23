@@ -5,6 +5,7 @@ import {
   getSearchTermFromUrl,
   hasInstantClick,
   preloadSearchResults,
+  subscribeToSearchNavigation,
 } from '../utilities/search';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
 import { SearchForm } from './SearchForm';
@@ -59,7 +60,9 @@ export class Search extends Component {
   }
 
   componentDidMount() {
-    InstantClick.on('change', this.enableSearchPageListener);
+    this.unsubscribeSearchNavigation = subscribeToSearchNavigation(
+      this.enableSearchPageListener,
+    );
 
     window.addEventListener('popstate', this.syncSearchUrlWithInput);
   }
@@ -91,8 +94,7 @@ export class Search extends Component {
   componentWillUnmount() {
     document.removeEventListener('keydown', this.globalKeysListener);
     window.removeEventListener('popstate', this.syncSearchUrlWithInput);
-    InstantClick.off &&
-      InstantClick.off('change', this.enableSearchPageListener);
+    this.unsubscribeSearchNavigation();
   }
 
   minimizeHeader = (event) => {

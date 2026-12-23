@@ -46,7 +46,31 @@ function getSortParameters(url) {
  * @returns True if InstantClick is enabled, otherwise false.
  */
 export function hasInstantClick() {
-  return typeof instantClick !== 'undefined';
+  return window.InstantClick?.supported === true;
+}
+
+const navigationSubscribers = new WeakMap();
+
+export function subscribeToSearchNavigation(callback) {
+  const instantClick = window.InstantClick;
+  if (typeof instantClick?.on !== 'function') return () => {};
+
+  let subscribers = navigationSubscribers.get(instantClick);
+  if (!subscribers) {
+    // InstantClick has no unsubscribe API, so keep a single removable subscriber set.
+    subscribers = new Set();
+    navigationSubscribers.set(instantClick, subscribers);
+    instantClick.on('change', () => {
+      Array.from(subscribers).forEach((subscriber) => {
+        if (subscribers.has(subscriber)) subscriber();
+      });
+    });
+  }
+
+  subscribers.add(callback);
+  return () => {
+    subscribers.delete(callback);
+  };
 }
 
 function fixedEncodeURIComponent(value) {
@@ -73,22 +97,17 @@ function createSearchUrl(dataHash) {
   return searchParams.toString();
 }
 
-/**
- *
- * @param {*} param0
- */
-export function displaySearchResults({
-  searchTerm,
-  location = window.location,
-}) {
+function getSearchResultsUrl({ searchTerm, location = window.location }) {
   const baseUrl = location.origin;
   const sanitizedQuery = fixedEncodeURIComponent(searchTerm);
   const filterParameters = getFilterParameters(location.href);
   const sortParameters = getSortParameters(location.href);
 
-  InstantClick.display(
-    `${baseUrl}/search?q=${sanitizedQuery}${filterParameters}${sortParameters}`,
-  );
+  return `${baseUrl}/search?q=${sanitizedQuery}${filterParameters}${sortParameters}`;
+}
+
+export function displaySearchResults(params) {
+  InstantClick.display(getSearchResultsUrl(params));
 }
 
 /**
@@ -116,17 +135,8 @@ export function getSearchTermFromUrl(querystring) {
  * @param {Location} location[window.location] The location (URL) of the object it is linked to.
  * By default it is linked to the Window object.
  */
-export function preloadSearchResults({
-  searchTerm,
-  location = window.location,
-}) {
-  const encodedQuery = fixedEncodeURIComponent(
-    searchTerm.replace(/^[ ]+|[ ]+$/g, ''),
-  );
-  const searchUrl = `${
-    location.origin
-  }/search?q=${encodedQuery}${getFilterParameters(location.href)}`;
-  InstantClick.preload(searchUrl);
+export function preloadSearchResults(params) {
+  InstantClick.preload(getSearchResultsUrl(params));
 }
 
 /**

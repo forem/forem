@@ -6,6 +6,7 @@ import { ButtonNew as Button } from '@crayons';
 import SearchIcon from '@images/search.svg';
 import AlgoliaIcon from '@images/algolia.svg';
 import { debounceAction } from '@utilities/debounceAction';
+import { subscribeToSearchNavigation } from '../utilities/search';
 
 export const SearchForm = forwardRef(
   (
@@ -78,11 +79,10 @@ export const SearchForm = forwardRef(
       setShowSuggestions(false);
     }, [clearSuggestions]);
 
-    useEffect(() => {
-      if (typeof InstantClick === 'undefined' || !InstantClick.on) return;
-      InstantClick.on('change', closeSuggestions);
-      return () => InstantClick.off?.('change', closeSuggestions);
-    }, [closeSuggestions]);
+    useEffect(
+      () => subscribeToSearchNavigation(closeSuggestions),
+      [closeSuggestions],
+    );
 
     const handleFocusOut = useCallback(
       (event) => {
@@ -91,6 +91,7 @@ export const SearchForm = forwardRef(
           !suggestionsRef.current?.contains(event.relatedTarget)
         ) {
           dropdownOpen.current = false;
+          requestVersion.current += 1;
         }
       },
       [ref],
@@ -110,7 +111,8 @@ export const SearchForm = forwardRef(
             setSuggestions(hits.map((hit) => ({ ...hit, queryID })));
             setActiveSuggestionIndex(-1);
           })
-          .catch(() => {
+          .catch((error) => {
+            console.error('Error fetching search suggestions:', error);
             if (version === requestVersion.current) setSuggestions([]);
           });
       }, { time: 200 }),
@@ -146,7 +148,8 @@ export const SearchForm = forwardRef(
             setSuggestions(results[0].hits.map((hit) => ({ ...hit, queryID })));
             setActiveSuggestionIndex(-1);
           })
-          .catch(() => {
+          .catch((error) => {
+            console.error('Error fetching article recommendations:', error);
             if (version === requestVersion.current) setSuggestions([]);
           });
       }
@@ -272,7 +275,6 @@ export const SearchForm = forwardRef(
     // On submit, run onSubmitSearch, then hide suggestions
     const handleSubmit = useCallback(
       (e) => {
-        // e.preventDefault();
         closeSuggestions();
         onSubmitSearch(e);
       },
