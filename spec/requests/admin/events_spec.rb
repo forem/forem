@@ -1,8 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/event_super_admin"
 
 RSpec.describe "Admin::Events" do
-  let(:regular_user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
 
   describe "GET /admin/content_manager/events" do
     context "when logged in as an admin" do
@@ -94,7 +103,7 @@ RSpec.describe "Admin::Events" do
   end
 
   describe "GET /admin/content_manager/events/:id" do
-    let(:event) { create(:event) }
+    let_it_be(:event, refind: true) { create(:event) }
 
     context "when logged in as an admin" do
       include_context "with a signed-in super admin for events"
@@ -248,13 +257,14 @@ RSpec.describe "Admin::Events" do
       }
     end
 
-    it "creates a new Event" do
-      expect do
-        post admin_events_path, params: { event: valid_attributes }
-      end.to change(Event, :count).by(1)
+    it "creates a new Event with permitted hex color and allow_articles", :aggregate_failures do
+      attrs = valid_attributes.merge(bg_color_hex: "#7C3AED", allow_articles: true)
+      expect { post admin_events_path, params: { event: attrs } }.to change(Event, :count).by(1)
 
       expect(response).to redirect_to(admin_events_path)
-      expect(Event.last.event_name_slug).to eq("test-admin")
+      expect(Event.last).to have_attributes(
+        event_name_slug: "test-admin", allow_articles: true, bg_color_hex: "#7C3AED",
+      )
     end
 
     context "with invalid parameters" do
@@ -338,30 +348,10 @@ RSpec.describe "Admin::Events" do
         expect(Event.last.full_details).to eq("Comprehensive agenda and agent context notes")
       end
     end
-
-    context "with bg_color_hex" do
-      let(:attributes_with_hex) { valid_attributes.merge(bg_color_hex: "#7C3AED") }
-
-      it "permits and sets the bg_color_hex" do
-        post admin_events_path, params: { event: attributes_with_hex }
-        expect(Event.last.bg_color_hex).to eq("#7C3AED")
-      end
-    end
-
-    context "with allow_articles toggle" do
-      let(:attributes_with_toggles) do
-        valid_attributes.merge(allow_articles: true)
-      end
-
-      it "permits and sets allow_articles" do
-        post admin_events_path, params: { event: attributes_with_toggles }
-        expect(Event.last.allow_articles).to be(true)
-      end
-    end
   end
 
   describe "PATCH /admin/content_manager/events/:id" do
-    let(:event) { create(:event) }
+    let_it_be(:event, refind: true) { create(:event) }
 
     context "when logged in as an admin" do
       include_context "with a signed-in super admin for events"
@@ -505,7 +495,7 @@ RSpec.describe "Admin::Events" do
 
   describe "fine-grained Event sub-permissions" do
     def create_restricted_event_admin(*clauses)
-      create(:user).tap do |u|
+      (clauses.empty? ? regular_user : create(:user)).tap do |u|
         u.add_role(:single_resource_admin, Event)
         SubPermissions.update_grant(
           user: u,
