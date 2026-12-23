@@ -1197,11 +1197,12 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   sub_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
                   sub_event_memberships: {
                     type: :array,
+                    description: "Replacement sub-event memberships. Omit to leave memberships unchanged; pass [] to clear.",
                     items: {
                       type: :object,
                       properties: {
                         child_event_id: { type: :integer, format: :int64 },
-                        position: { type: :integer },
+                        position: { type: :integer, minimum: 0 },
                         role: { type: :string, nullable: true },
                         featured: { type: :boolean }
                       },

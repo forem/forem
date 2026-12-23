@@ -117,6 +117,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         description(<<~DESCRIBE.strip)
           Create a new event. Requires administrator or Event resource admin privileges.
           Optionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to link hierarchy relationships atomically.
+          Invalid hierarchy parameters return 422 without creating the event or its memberships.
 
           Restricted Event resource admins can create unpublished drafts by default. Privileged attributes require the corresponding sub-permissions: `publish`, `elevate`, `broadcast`, or `manage_embed_pages`.
 
@@ -179,6 +180,26 @@ RSpec.describe "Api::V1::Docs::Events" do
 
           run_test!
         end
+
+        response "422", "Invalid event hierarchy parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:event_params) do
+            {
+              event: {
+                title: "Community Conference",
+                event_name_slug: "community-conference",
+                event_variation_slug: "2026",
+                start_time: 1.day.from_now.iso8601,
+                end_time: 2.days.from_now.iso8601,
+                sub_event_memberships: [{}]
+              }
+            }
+          end
+          schema type: :object, properties: { error: { type: :array, items: { type: :string } } }, required: %w[error]
+          add_examples
+
+          run_test!
+        end
       end
     end
   end
@@ -215,6 +236,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         description(<<~DESCRIBE.strip)
           Update an existing event. Requires administrator or Event resource admin privileges.
           Optionally pass `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships` to synchronize hierarchy relationships atomically, or `remove_cover_image` / `remove_banner_image` to clear uploaded media.
+          Omit a hierarchy list to leave the corresponding memberships unchanged, or pass `[]` to clear it. Invalid hierarchy parameters return 422 without saving event or membership changes.
 
           Restricted Event resource admins can edit unpublished drafts and unpublish live events (`published: false` with no other edits); publishing, editing published events, enabling elevation, configuring or editing active broadcasts, and setting page delegation require the matching sub-permissions (`publish`, `elevate`, `broadcast`, `manage_embed_pages`).
 
@@ -242,6 +264,16 @@ RSpec.describe "Api::V1::Docs::Events" do
             }
           end
           schema "$ref": "#/components/schemas/Event"
+          add_examples
+
+          run_test!
+        end
+
+        response "422", "Invalid event hierarchy parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:id) { event.id }
+          let(:event_params) { { event: { sub_event_memberships: [{}] } } }
+          schema type: :object, properties: { error: { type: :array, items: { type: :string } } }, required: %w[error]
           add_examples
 
           run_test!
@@ -278,6 +310,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         description(<<~DESCRIBE.strip)
           Clone an existing event (including tags and parent memberships) into a new draft event. Optionally pass `event` overrides in the request body.
           Privileged fields from the source event are cleared automatically when the caller lacks the corresponding sub-permissions.
+          Invalid hierarchy overrides return 422 without creating the forked event or its memberships.
 
           Successful writes log `api_event_fork` in the admin API audit log.
         DESCRIBE
@@ -303,6 +336,16 @@ RSpec.describe "Api::V1::Docs::Events" do
           run_test! do |response|
             expect(response.parsed_body).to include("title" => "Forked Challenge", "published" => false)
           end
+        end
+
+        response "422", "Invalid event hierarchy parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:id) { event.id }
+          let(:event_params) { { event: { sub_event_memberships: [{}] } } }
+          schema type: :object, properties: { error: { type: :array, items: { type: :string } } }, required: %w[error]
+          add_examples
+
+          run_test!
         end
       end
     end

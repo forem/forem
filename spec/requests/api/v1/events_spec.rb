@@ -367,6 +367,34 @@ RSpec.describe "Api::V1::Events" do
       expect(live_event.reload.published).to be(false)
     end
 
+    it "requires publish permission when the normalized hierarchy actually changes", :aggregate_failures do
+      live_event = create(:event, published: true)
+      first = create(:event_membership, parent_event: live_event, position: 0)
+      second = create(:event_membership, parent_event: live_event, position: 1)
+      restricted_headers = api_headers_for(restricted_event_admin)
+      entries = [{ child_event_id: first.child_event_id.to_s }, { child_event_id: first.child_event_id },
+                 { child_event_id: second.child_event_id }]
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(second.reload.position).to eq(1)
+
+      entries.last[:position] = "2"
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(second.reload.position).to eq(1)
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: api_headers_for(restricted_event_admin("publish"))
+      expect(response).to have_http_status(:ok)
+      expect(second.reload.position).to eq(2)
+    end
+
     it "blocks missing clauses with 403 and no audit entry, and allows once granted", :aggregate_failures do
       restricted_headers = api_headers_for(restricted_event_admin)
       page = create(:page)

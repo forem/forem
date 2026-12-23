@@ -4,6 +4,7 @@ module Api
 
     DEFAULT_PER_PAGE = 50
     SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
+    MEMBERSHIP_ALLOWED_KEYS = %w[child_event_id event_id id position role featured].freeze
     SPEAKER_ALLOWED_KEYS = %w[
       display_name name user_id role position status match_confidence source_speaker_key
     ].freeze
@@ -292,17 +293,19 @@ module Api
       event_hash = params[:event]
       return [nil, nil] unless event_hash.is_a?(ActionController::Parameters)
 
-      parent_ids = event_hash.key?(:parent_event_ids) ? Array(event_hash[:parent_event_ids]) : nil
+      parent_ids = event_hash.key?(:parent_event_ids) ? Array.wrap(event_hash[:parent_event_ids]) : nil
       child_entries = if event_hash.key?(:sub_event_memberships)
-                        Array(event_hash[:sub_event_memberships]).map do |entry|
+                        Array.wrap(event_hash[:sub_event_memberships]).map do |entry|
                           if entry.is_a?(ActionController::Parameters)
-                            entry.permit(:child_event_id, :event_id, :id, :position, :role, :featured).to_h
+                            MEMBERSHIP_ALLOWED_KEYS.each_with_object({}) do |key, hash|
+                              hash[key] = entry[key] if entry.key?(key)
+                            end
                           else
                             entry
                           end
                         end
                       elsif event_hash.key?(:sub_event_ids)
-                        Array(event_hash[:sub_event_ids])
+                        Array.wrap(event_hash[:sub_event_ids])
                       end
       [parent_ids, child_entries]
     end
@@ -371,17 +374,19 @@ module Api
     )
       success = false
       missing = []
+      membership_params = Events::MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
       Event.transaction do
-        hierarchy_context = EventPolicy.hierarchy_context_for(
-          record, parent_ids: parent_ids, child_entries: child_entries
-        )
+        hierarchy_context = EventPolicy.hierarchy_context_for(record, membership_params: membership_params)
         missing = event_policy(record).missing_sub_permissions(
           :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
         )
         raise ActiveRecord::Rollback if missing.any?
+
+        membership_params.add_errors_to(record)
+        raise ActiveRecord::Rollback unless membership_params.valid?
         raise ActiveRecord::Rollback unless record.save
 
-        unless Events::SyncMemberships.sync_both(record, parent_ids: parent_ids, child_entries: child_entries)
+        unless Events::SyncMemberships.sync_both(record, membership_params: membership_params)
           raise ActiveRecord::Rollback
         end
         raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(record, speaker_entries)
@@ -394,19 +399,21 @@ module Api
     def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       success = false
       missing = []
+      membership_params = Events::MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
       @event.with_lock do
         # Prevents arbitrary user hijacking via parameters:
         @event.assign_attributes(event_params.except(:user_id))
-        hierarchy_context = EventPolicy.hierarchy_context_for(
-          @event, parent_ids: parent_ids, child_entries: child_entries
-        )
+        hierarchy_context = EventPolicy.hierarchy_context_for(@event, membership_params: membership_params)
         missing = event_policy(@event).missing_sub_permissions(
           :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
         )
         raise ActiveRecord::Rollback if missing.any?
+
+        membership_params.add_errors_to(@event)
+        raise ActiveRecord::Rollback unless membership_params.valid?
         raise ActiveRecord::Rollback unless @event.save
 
-        unless Events::SyncMemberships.sync_both(@event, parent_ids: parent_ids, child_entries: child_entries)
+        unless Events::SyncMemberships.sync_both(@event, membership_params: membership_params)
           raise ActiveRecord::Rollback
         end
         raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(@event, speaker_entries)

@@ -110,6 +110,9 @@ fr:
       parent_not_found: "Événement parent introuvable (IDs : %{ids})"
       child_not_found: "Sous-événement introuvable (IDs : %{ids})"
       invalid_event_id: "ID d'événement invalide : %{value}"
+      child_id_required: "Une relation de sous-événement nécessite un ID d'événement enfant"
+      invalid_position: "Position de sous-événement invalide : %{value}"
+      invalid_field: "Champ de sous-événement invalide : %{field}"
     feedback_message:
       reported: "(vous) avez déjà signalé cette URL."
     github_issue:

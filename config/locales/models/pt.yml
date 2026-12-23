@@ -110,6 +110,9 @@ pt:
       parent_not_found: "Evento pai não encontrado (IDs: %{ids})"
       child_not_found: "Subevento não encontrado (IDs: %{ids})"
       invalid_event_id: "ID de evento inválido: %{value}"
+      child_id_required: "Uma associação de subevento exige um ID de evento filho"
+      invalid_position: "Posição de subevento inválida: %{value}"
+      invalid_field: "Campo de associação de subevento inválido: %{field}"
     feedback_message:
       reported: '(você) reportou esta URL anteriormente.'
     github_issue:

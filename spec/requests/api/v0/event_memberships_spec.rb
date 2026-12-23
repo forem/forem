@@ -258,6 +258,117 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
       expect(upcoming_stream.reload.sub_events).to be_empty
     end
 
+    {
+      "a nonnumeric position" => ->(id) { { child_event_id: id, position: "not-an-integer" } },
+      "a fractional position" => ->(id) { { child_event_id: id, position: 1.5 } },
+      "a boolean position" => ->(id) { { child_event_id: id, position: true } },
+      "a false position" => ->(id) { { child_event_id: id, position: false } },
+      "a negative position" => ->(id) { { child_event_id: id, position: -1 } },
+      "an array position" => ->(id) { { child_event_id: id, position: [3] } },
+      "an empty array position" => ->(id) { { child_event_id: id, position: [] } },
+      "an object position" => ->(id) { { child_event_id: id, position: { value: 3 } } },
+      "a missing child ID" => ->(_id) { { position: 3 } },
+      "an object child ID" => ->(id) { { child_event_id: { id: id } } },
+      "an array role" => ->(id) { { child_event_id: id, role: ["Workshop"] } },
+      "an object featured flag" => ->(id) { { child_event_id: id, featured: { enabled: true } } },
+      "an array entry" => ->(id) { [id] }
+    }.each do |description, entry_builder|
+      it "rejects #{description} without changing the existing hierarchy", :aggregate_failures do
+        parent = create(:event)
+        create(:event_membership, parent_event: parent, child_event: conference)
+        original_title = conference.title
+        original_memberships = conference.child_event_memberships.ordered.pluck(:id, :child_event_id, :position, :role,
+                                                                                :featured)
+
+        patch "/api/events/#{conference.id}",
+              params: {
+                event: {
+                  title: "New title",
+                  parent_event_ids: [],
+                  sub_event_memberships: [entry_builder.call(upcoming_stream.id)]
+                }
+              }.to_json,
+              headers: admin_headers
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"]).to be_present
+        expect(conference.reload.title).to eq(original_title)
+        expect(conference.parent_events.ids).to eq([parent.id])
+        expect(conference.child_event_memberships.ordered.pluck(:id, :child_event_id, :position, :role, :featured))
+          .to eq(original_memberships)
+      end
+    end
+
+    it "rejects structured IDs in parent_event_ids and sub_event_ids", :aggregate_failures do
+      parent = create(:event)
+      create(:event_membership, parent_event: parent, child_event: conference)
+      %i[parent_event_ids sub_event_ids].each do |key|
+        patch "/api/events/#{conference.id}",
+              params: { event: { key => [{ id: parent.id }] } }.to_json,
+              headers: admin_headers
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(conference.reload.parent_events.ids).to eq([parent.id])
+        expect(conference.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+      end
+    end
+
+    it "preserves valid ID forms, default positions, omitted lists, and explicit clearing", :aggregate_failures do
+      parent = create(:event)
+      create(:event_membership, parent_event: parent, child_event: conference)
+      patch "/api/events/#{conference.id}",
+            params: {
+              event: {
+                parent_event_ids: ["", parent.id.to_s],
+                sub_event_memberships: [
+                  { event_id: upcoming_stream.id.to_s, position: "3" },
+                  live_stream.id.to_s,
+                  { id: draft_stream.id.to_s, position: "" },
+                ]
+              }
+            }.to_json,
+            headers: admin_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(conference.reload.parent_events.ids).to eq([parent.id])
+      expect(conference.child_event_memberships.ordered.pluck(:child_event_id, :position))
+        .to eq([[live_stream.id, 1], [draft_stream.id, 2], [upcoming_stream.id, 3]])
+
+      patch "/api/events/#{conference.id}",
+            params: { event: { title: "Updated title" } }.to_json,
+            headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(conference.reload.parent_events.ids).to eq([parent.id])
+      expect(conference.sub_events.ids).to contain_exactly(live_stream.id, upcoming_stream.id, draft_stream.id)
+
+      patch "/api/events/#{conference.id}",
+            params: { event: { parent_event_ids: [], sub_event_memberships: [] } }.to_json,
+            headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(conference.reload.parent_events).to be_empty
+      expect(conference.sub_events).to be_empty
+    end
+
+    it "rolls back event creation if a sub-event membership omits its child ID", :aggregate_failures do
+      expect do
+        post "/api/events",
+             params: {
+               event: {
+                 title: "Invalid conference",
+                 event_name_slug: "invalid-conference",
+                 event_variation_slug: "2026",
+                 start_time: 1.hour.from_now.iso8601,
+                 end_time: 2.hours.from_now.iso8601,
+                 parent_event_ids: [conference.id],
+                 sub_event_memberships: [{ position: 1 }]
+               }
+             }.to_json,
+             headers: admin_headers
+      end.not_to change { [Event.count, EventMembership.count] }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
     it "allows reversing a parent-child relationship atomically in a single update" do
       parent = create(:event, title: "Event E", published: true)
       child = create(:event, title: "Event C", published: true)
