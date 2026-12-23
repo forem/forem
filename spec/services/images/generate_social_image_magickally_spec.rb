@@ -1,17 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
-  let(:user) { create(:user, profile_image: nil) }
-  let(:default_subforem) { create(:subforem, domain: "default.test") }
-  let(:custom_subforem) { create(:subforem, domain: "custom.test") }
-  let(:article) { create(:article, user_id: user.id, with_main_image: false, subforem: default_subforem) }
-  let(:article_with_custom_subforem) do
-    create(:article, user_id: user.id, with_main_image: false, subforem: custom_subforem)
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
   end
-  let(:article_without_subforem) { create(:article, user_id: user.id, with_main_image: false, subforem: nil) }
-  let(:organization) { create(:organization) }
-  let(:second_article) do
-    create(:article, user_id: user.id, organization_id: organization.id, with_main_image: false,
+  let_it_be(:default_subforem) { create(:subforem, domain: "default.test") }
+  let_it_be(:custom_subforem) { create(:subforem, domain: "custom.test") }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:article, refind: true) do
+    create(:article, user_id: user.id, with_main_image: false, with_tags: false, subforem: default_subforem)
+  end
+  let_it_be(:article_with_custom_subforem, refind: true) do
+    create(:article, user_id: user.id, with_main_image: false, with_tags: false, subforem: custom_subforem)
+  end
+  let_it_be(:article_without_subforem, refind: true) do
+    create(:article, user_id: user.id, with_main_image: false, with_tags: false, subforem: nil)
+  end
+  let_it_be(:second_article, refind: true) do
+    create(:article, user_id: user.id, organization_id: organization.id, with_main_image: false, with_tags: false,
                      subforem: custom_subforem)
   end
   let(:default_logo_url) { "https://example.com/default_logo.png" }
@@ -140,10 +148,6 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
       let(:generator) { described_class.new(user) }
 
       before do
-        article
-        article_with_custom_subforem
-        article_without_subforem
-        second_article
         allow(described_class).to receive(:new).and_return(generator)
         allow(generator).to receive(:generate_image).and_return(generated_image)
         allow(EdgeCache::BustUser).to receive(:call)
@@ -163,7 +167,7 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
       end
 
       it "skips articles with a video thumbnail, which is shared instead" do
-        video_article = create(:article, user_id: user.id, with_main_image: false,
+        video_article = create(:article, user_id: user.id, with_main_image: false, with_tags: false,
                                          video_thumbnail_url: "https://image.mux.com/abc123/thumbnail.webp")
         described_class.call(user)
         expect(generator).not_to have_received(:generate_image).with(video_article, anything)
@@ -180,7 +184,6 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
 
       it "generates only the user profile image without regenerating their articles" do
         allow(EdgeCache::BustUser).to receive(:call)
-        article
         described_class.call(user.profile)
         expect(generator).to have_received(:generate_image).with(user, user.setting.brand_color1).once
         expect(generator).not_to have_received(:generate_image).with(article, anything)
@@ -193,7 +196,6 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
       let(:generator) { described_class.new(organization) }
 
       before do
-        second_article
         allow(described_class).to receive(:new).and_return(generator)
         allow(generator).to receive(:generate_image).and_return(generated_image)
         allow(EdgeCache::BustOrganization).to receive(:call)
@@ -210,7 +212,8 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
       end
 
       it "skips articles with a video thumbnail, which is shared instead" do
-        video_article = create(:article, user_id: user.id, organization_id: organization.id, with_main_image: false,
+        video_article = create(:article, user_id: user.id, organization_id: organization.id,
+                                         with_main_image: false, with_tags: false,
                                          video_thumbnail_url: "https://image.mux.com/abc123/thumbnail.webp")
         described_class.call(organization)
         expect(generator).not_to have_received(:generate_image).with(video_article, anything)
@@ -220,12 +223,11 @@ RSpec.describe Images::GenerateSocialImageMagickally, type: :model do
     context "caching optimization" do
       let(:image) { double(destroy!: nil) }
 
+      before_all do
+        create(:article, user_id: user.id, with_main_image: false, with_tags: false, subforem: default_subforem)
+      end
+
       before do
-        article
-        article_with_custom_subforem
-        article_without_subforem
-        second_article
-        create(:article, user_id: user.id, with_main_image: false, subforem: default_subforem)
         RSpec::Mocks.space.proxy_for(Settings::General).reset
         allow(Settings::General).to receive(:resized_logo).and_return(nil)
         allow(Subforem).to receive(:cached_default_id).and_return(default_subforem.id)

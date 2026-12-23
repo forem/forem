@@ -44,14 +44,19 @@ class StoriesController < ApplicationController
     "EXISTS (SELECT 1 FROM context_notes WHERE context_notes.article_id = articles.id)",
     retryable: true,
   ).as("has_context_notes")
-  # Project the authoritative spam-role check onto the article lookup so public access
-  # control never depends on cached_role_names while still avoiding eager-loading roles.
-  AUTHOR_IS_SPAM_PROJECTION = Arel.sql(
-    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
-    "WHERE users_roles.user_id = articles.user_id AND roles.name = 'spam' " \
-    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+  ROLE_ENTRIES_SUBQUERY =
+    "SELECT DISTINCT CASE WHEN roles.name IS NULL THEN NULL " \
+    "WHEN roles.resource_type IS NULL AND roles.resource_id IS NULL THEN 'g:' || roles.name " \
+    "ELSE 's:' || roles.name END " \
+    "FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id".freeze
+  private_constant :ROLE_ENTRIES_SUBQUERY
+  # Project author role entries (global `g:` vs resource-scoped `s:`) in one `users_roles`
+  # index scan so article show enforces authoritative spam checks and preloads
+  # `cached_role_names` without a separate Redis `user-<id>/role_names` round-trip.
+  AUTHOR_ROLE_ENTRIES_PROJECTION = Arel.sql(
+    "ARRAY(#{ROLE_ENTRIES_SUBQUERY} WHERE users_roles.user_id = articles.user_id)",
     retryable: true,
-  ).as("author_is_spam")
+  ).as("author_role_entries")
   # Project the author's brand_color1 onto the article lookup so _sticky_nav can compute
   # sidebar colors without eager-loading the full users_settings row on every article show.
   AUTHOR_BRAND_COLOR_PROJECTION = Arel.sql(
@@ -63,25 +68,17 @@ class StoriesController < ApplicationController
     LONG_MARKDOWN_PROJECTION,
     HAS_DISCUSSION_LOCK_PROJECTION,
     HAS_CONTEXT_NOTES_PROJECTION,
-    AUTHOR_IS_SPAM_PROJECTION,
+    AUTHOR_ROLE_ENTRIES_PROJECTION,
     AUTHOR_BRAND_COLOR_PROJECTION,
     BillboardsController::ADJACENT_SPONSORS_PERMITTED,
   ].freeze
-  # Project the authoritative spam/suspended role checks onto the user profile lookup so
-  # access control and robots meta tags avoid eager-loading users_roles/roles on every view,
-  # while users_settings loads lazily only on the ~4% header fragment cache miss.
-  USER_PROFILE_IS_SPAM_PROJECTION = Arel.sql(
-    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
-    "WHERE users_roles.user_id = users.id AND roles.name = 'spam' " \
-    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
+  # Project user role entries in one `users_roles` index scan (replacing separate spam and
+  # suspended EXISTS subqueries) so profile views enforce authoritative spam/suspension
+  # checks and preload `cached_role_names` without a Redis round-trip on header renders.
+  USER_PROFILE_ROLE_ENTRIES_PROJECTION = Arel.sql(
+    "ARRAY(#{ROLE_ENTRIES_SUBQUERY} WHERE users_roles.user_id = users.id)",
     retryable: true,
-  ).as("user_is_spam")
-  USER_PROFILE_IS_SUSPENDED_PROJECTION = Arel.sql(
-    "EXISTS (SELECT 1 FROM users_roles INNER JOIN roles ON roles.id = users_roles.role_id " \
-    "WHERE users_roles.user_id = users.id AND roles.name = 'suspended' " \
-    "AND roles.resource_type IS NULL AND roles.resource_id IS NULL)",
-    retryable: true,
-  ).as("user_is_suspended")
+  ).as("user_role_entries")
   UNRENDERED_COMMENT_COLUMNS = %w[body_markdown semantic_embedding].freeze
 
   before_action :authenticate_user!, except: %i[index show custom_domain_index custom_domain_show]
@@ -318,6 +315,7 @@ class StoriesController < ApplicationController
                               stale_while_revalidate: 60,
                               stale_if_error: 86_400)
 
+    self.formats = [:html] if params[:format].blank? && !request.format.json?
     render template: "articles/index"
   end
 
@@ -468,8 +466,7 @@ class StoriesController < ApplicationController
     not_found if @user.username.include?("spam_") && @user.decorate.fully_banished?
     not_found unless @user.registered
 
-    @user_is_spam = resolve_user_profile_role(@user, :user_is_spam, :spam?)
-    @user_is_suspended = resolve_user_profile_role(@user, :user_is_suspended, :suspended?)
+    @user_is_spam, @user_is_suspended = resolve_user_profile_roles(@user)
     @user_is_spam_or_suspended = @user_is_spam || @user_is_suspended
     check_admin_access if @user_is_spam
 
@@ -650,7 +647,7 @@ class StoriesController < ApplicationController
 
     not_found unless @article.user
 
-    @user_is_spam = resolve_author_is_spam(@article)
+    @user_is_spam = resolve_author_roles(@article)
     check_admin_access if @user_is_spam
 
     @pinned_article_id = PinnedArticle.id
@@ -1149,7 +1146,10 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{query_string}",
+    if request.path_parameters[:format] == "md"
+      markdown_path = params[:page_suffix].present? ? "p/#{params[:page_suffix]}.md" : "index.md"
+    end
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{markdown_path}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end
@@ -1162,7 +1162,8 @@ class StoriesController < ApplicationController
     return unless FeatureFlag.enabled?(:org_custom_domain, FeatureFlag::Actor.new(@organization))
 
     query_string = request.query_string.present? ? "?#{request.query_string}" : ""
-    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{query_string}",
+    suffix = ".md" if request.path_parameters[:format] == "md"
+    redirect_to "#{request.protocol}#{@organization.custom_domain}/#{@article.slug}#{suffix}#{query_string}",
                 allow_other_host: true,
                 status: :found
   end
@@ -1195,23 +1196,49 @@ class StoriesController < ApplicationController
     article.article_notices.display_order.includes(:owner).to_a
   end
 
-  def resolve_author_is_spam(article)
+  def resolve_author_roles(article)
     record = article.object
-    return ActiveModel::Type::Boolean.new.cast(record[:author_is_spam]) if record.has_attribute?(:author_is_spam)
+    return article.user.spam? unless record.has_attribute?(:author_role_entries)
 
-    article.user.spam?
+    entries = parse_role_entries(record[:author_role_entries])
+    preload_user_role_names(article.user, entries)
+    entries.include?("g:spam")
   end
 
   def find_profile_user(username)
     User.includes(:profile)
-      .select(User.arel_table[Arel.star], USER_PROFILE_IS_SPAM_PROJECTION, USER_PROFILE_IS_SUSPENDED_PROJECTION)
+      .select(User.arel_table[Arel.star], USER_PROFILE_ROLE_ENTRIES_PROJECTION)
       .find_by(username: username.tr("@", ""))
   end
 
-  def resolve_user_profile_role(user, attribute, fallback_predicate)
-    return ActiveModel::Type::Boolean.new.cast(user[attribute]) if user.has_attribute?(attribute)
+  def resolve_user_profile_roles(user)
+    return [user.spam?, user.suspended?] unless user.has_attribute?(:user_role_entries)
 
-    user.public_send(fallback_predicate)
+    entries = parse_role_entries(user[:user_role_entries])
+    preload_user_role_names(user, entries)
+    [entries.include?("g:spam"), entries.include?("g:suspended")]
+  end
+
+  def parse_role_entries(raw)
+    case raw
+    when Array
+      raw
+    when String
+      ActiveRecord::ConnectionAdapters::PostgreSQL::OID::Array
+        .new(ActiveRecord::Type::String.new)
+        .deserialize(raw)
+    else
+      []
+    end
+  end
+
+  def preload_user_role_names(user, entries)
+    return unless user
+
+    target = user.respond_to?(:object) ? user.object : user
+    return if target.association(:roles).loaded?
+
+    target.instance_variable_set(:@preloaded_cached_role_names, entries.map { |entry| entry&.byteslice(2..) }.uniq)
   end
 
   def resolve_article_actor_colors(article)

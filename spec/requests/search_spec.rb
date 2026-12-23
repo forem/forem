@@ -286,6 +286,62 @@ RSpec.describe "Search", :proper_status do
           positive_article.id, untagged_global_match.id
         )
       end
+
+      it "allows score sorting for Top pagination but not for profile or organization feeds", :aggregate_failures do
+        negative_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: -50)
+        negative_article.update_columns(score: -50, public_reactions_count: 0, published_at: 3.days.ago)
+        high_score_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: 50)
+        high_score_article.update_columns(score: 50, public_reactions_count: 1, published_at: 2.days.ago)
+        low_score_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: 5)
+        low_score_article.update_columns(score: 5, public_reactions_count: 100, published_at: 1.day.ago)
+
+        executed_queries = []
+        allow(Homepage::ArticlesQuery).to receive(:call).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap do |relation|
+            executed_queries << { order_values: relation.order_values, sql: relation.to_sql }
+          end
+        end
+
+        top_params = {
+          class_name: "Article",
+          sort_by: "score",
+          sort_direction: "desc",
+          published_at: { gte: 1.week.ago.iso8601 }
+        }
+
+        [top_params, top_params.merge(tag_names: ["ruby"])].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to eq([high_score_article.id, low_score_article.id])
+          expect(executed_queries.last[:order_values]).not_to be_empty
+        end
+
+        [
+          { class_name: "Article", user_id: authorized_user.id, sort_by: "score", sort_direction: "desc" },
+          { class_name: "Article", user_id: authorized_user.id, sort_by: "score", sort_direction: "asc" },
+          { class_name: "Article", organization_id: org.id, sort_by: "score", sort_direction: "desc" },
+          { class_name: "Article", organization_id: org.id, sort_by: "score", sort_direction: "asc" },
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+            negative_article.id, low_score_article.id, high_score_article.id
+          )
+          expect(executed_queries.last[:order_values]).to be_empty
+          expect(executed_queries.last[:sql]).not_to include("ORDER BY")
+        end
+
+        [
+          homepage_params.merge(user_id: authorized_user.id),
+          homepage_params.merge(organization_id: org.id),
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to eq(
+            [low_score_article.id, high_score_article.id, negative_article.id],
+          )
+        end
+      end
     end
 
     context "when searching for articles" do

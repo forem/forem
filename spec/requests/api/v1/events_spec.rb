@@ -1,33 +1,47 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Events" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: super_admin) }
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: regular_user) }
+  let_it_be(:restricted_admin) do
+    create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:single_resource_admin, Event) }
+  end
+  let_it_be(:restricted_admin_secret) { create(:api_secret, user: restricted_admin) }
+
   let(:v1_accept) { "application/vnd.forem.api-v1+json" }
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
   let(:admin_headers) { api_headers_for(super_admin) }
-  let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
   let(:user_headers) { api_headers_for(regular_user) }
 
   def api_headers_for(user, json: true)
-    secret = create(:api_secret, user: user).secret
+    secret = case user
+             when super_admin then admin_api_secret.secret
+             when regular_user then user_api_secret.secret
+             when restricted_admin then restricted_admin_secret.secret
+             else create(:api_secret, user: user).secret
+             end
     headers = { "Accept" => v1_accept, "api-key" => secret }
     headers["Content-Type"] = "application/json" if json
     headers
   end
 
+  # Mutates the shared restricted_admin grant in place; do not interleave headers from multiple calls.
   def restricted_event_admin(*clauses)
-    create(:user, :without_profile, profile_image: nil).tap do |u|
-      u.add_role(:single_resource_admin, Event)
-      SubPermissions.update_grant(
-        user: u,
-        resource_type: "Event",
-        sub_permissions: SubPermissions.build(allow: clauses),
-      )
-    end
+    SubPermissions.update_grant(
+      user: restricted_admin,
+      resource_type: "Event",
+      sub_permissions: SubPermissions.build(allow: clauses),
+    )
+    restricted_admin
   end
 
   describe "V1 routing, filtering, pagination, and admin show fields" do
-    let!(:org) { create(:organization) }
-    let!(:published_event) do
+    let_it_be(:org) { create(:organization) }
+    let_it_be(:published_event) do
       create(
         :event,
         title: "AI Summit London",
@@ -40,7 +54,7 @@ RSpec.describe "Api::V1::Events" do
         body_markdown: "## Full Schedule\n\nDetails here.",
       )
     end
-    let!(:draft_event) do
+    let_it_be(:draft_event) do
       create(
         :event,
         title: "Hidden Workshop",
@@ -69,6 +83,59 @@ RSpec.describe "Api::V1::Events" do
 
       get "/api/events", params: { page: 1, per_page: 1 }, headers: admin_headers
       expect(response.parsed_body.size).to eq(1)
+    end
+
+    it "caps unpaginated V0, V1, and admin lists at 50 rows and supports explicit pagination",
+       :aggregate_failures do
+      expect(Api::EventsController::DEFAULT_PER_PAGE).to eq(50)
+      stub_const("Api::EventsController::DEFAULT_PER_PAGE", 3)
+
+      now = Time.current
+      rows = Array.new(4) do |i|
+        {
+          title: "Bulk Event #{i}",
+          event_name_slug: "bulk-event-#{i}",
+          event_variation_slug: "2026",
+          published: true,
+          start_time: now + 1.day,
+          end_time: now + 2.days,
+          type_of: Event.type_ofs.fetch("conference"),
+          created_at: now + i.seconds,
+          updated_at: now + i.seconds
+        }
+      end
+      Event.insert_all!(rows)
+
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response).to have_http_status(:ok)
+      page_one_ids = response.parsed_body.pluck("id")
+      expect(page_one_ids.size).to eq(3)
+
+      get "/api/events", params: { page: "", per_page: "" }, headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.pluck("id")).to eq(page_one_ids)
+
+      get "/api/events", headers: { "Accept" => "application/json" }
+      expect(response.parsed_body.pluck("id")).to eq(page_one_ids)
+
+      get "/api/events", headers: admin_headers
+      expect(response.parsed_body.size).to eq(3)
+
+      get "/api/events", params: { page: 2 }, headers: { "Accept" => v1_accept }
+      page_two_ids = response.parsed_body.pluck("id")
+      expect(page_two_ids.size).to eq(2) # 4 bulk + 1 published_event from outer let_it_be
+      expect(page_one_ids & page_two_ids).to be_empty
+
+      get "/api/events", params: { per_page: 10 }, headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(5)
+
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return("2")
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(2)
+
+      allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return("")
+      get "/api/events", headers: { "Accept" => v1_accept }
+      expect(response.parsed_body.size).to eq(3)
     end
 
     it "returns body_markdown and admin counts to admins, omitting signups_count without view_signups",
@@ -117,9 +184,9 @@ RSpec.describe "Api::V1::Events" do
   end
 
   describe "POST /api/events/:id/fork" do
-    let!(:draft_parent) { create(:event, published: false, type_of: :conference) }
-    let!(:published_parent) { create(:event, published: true, type_of: :conference) }
-    let!(:source_event) do
+    let_it_be(:draft_parent) { create(:event, published: false, type_of: :conference) }
+    let_it_be(:published_parent) { create(:event, published: true, type_of: :conference) }
+    let_it_be(:source_event) do
       create(
         :event,
         title: "Global Summit 2026",
@@ -134,11 +201,12 @@ RSpec.describe "Api::V1::Events" do
       )
     end
 
-    before do
+    before_all do
       create(:event_membership, parent_event: draft_parent, child_event: source_event)
       create(:event_membership, parent_event: published_parent, child_event: source_event)
-      Audit::Subscribe.listen :admin_api
     end
+
+    before { Audit::Subscribe.listen :admin_api }
 
     after { Audit::Subscribe.forget :admin_api }
 
@@ -207,7 +275,10 @@ RSpec.describe "Api::V1::Events" do
 
   describe "GET /api/events/:id/signups" do
     let(:event) { create(:event, published: true) }
-    let!(:attendee) { create(:user, name: "Jane Doe", username: "janedoe", email: "private-jane@example.com") }
+    let!(:attendee) do
+      create(:user, :without_profile, profile_image: nil, name: "Jane Doe", username: "janedoe",
+                                      email: "private-jane@example.com")
+    end
 
     before { create(:event_signup, event: event, user: attendee) }
 
@@ -345,6 +416,120 @@ RSpec.describe "Api::V1::Events" do
             headers: embed_headers
       expect(response).to have_http_status(:ok)
       expect(plain_draft.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
+    end
+  end
+
+  describe "event speakers API sync and serialization" do
+    let_it_be(:speaker_user) do
+      create(:user, :without_profile, profile_image: nil, name: "Aaron Patterson", username: "tenderlove")
+    end
+    let_it_be(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
+
+    it "creates, serializes, updates, and clears normalized speakers with admin/public field scoping",
+       :aggregate_failures do
+      payload = {
+        event: {
+          title: "RailsConf Keynote",
+          event_name_slug: "railsconf-keynote",
+          event_variation_slug: "2026",
+          start_time: 1.day.from_now.iso8601,
+          end_time: 2.days.from_now.iso8601,
+          type_of: "conference",
+          published: true,
+          speakers: [
+            {
+              display_name: "Aaron Patterson",
+              user_id: speaker_user.id,
+              role: "Keynote",
+              match_confidence: 0.985,
+              source_speaker_key: "talks:speaker:1"
+            },
+            { display_name: "Guest Speaker", user_id: spam_user.id },
+            { name: "Unlinked Speaker" },
+          ]
+        }
+      }
+
+      post "/api/events", params: payload.to_json, headers: admin_headers
+      expect(response).to have_http_status(:created)
+      event_id = response.parsed_body["id"]
+      admin_speakers = response.parsed_body["speakers"]
+      expect(admin_speakers.map { |s| [s["display_name"], s["status"], s["position"]] }).to eq(
+        [
+          ["Aaron Patterson", "suggested", 0],
+          ["Guest Speaker", "suggested", 1],
+          ["Unlinked Speaker", "unclaimed", 2],
+        ],
+      )
+      expect(admin_speakers.first["match_confidence"]).to eq(0.985)
+      expect(admin_speakers.first["source_speaker_key"]).to eq("talks:speaker:1")
+
+      # Public show includes active user profile, hides spam user and internal match metadata
+      get "/api/events/#{event_id}", headers: { "Accept" => "application/vnd.forem.api-v1+json" }
+      expect(response).to have_http_status(:ok)
+      public_speakers = response.parsed_body["speakers"]
+      expect(public_speakers.first["user"]).to include("id" => speaker_user.id, "username" => "tenderlove")
+      expect(public_speakers.first).not_to have_key("match_confidence")
+      expect(public_speakers.first).not_to have_key("source_speaker_key")
+      expect(public_speakers[1]["user"]).to be_nil
+      expect(public_speakers[1]["user_id"]).to be_nil
+      expect(public_speakers[1]["status"]).to eq("unclaimed")
+
+      # Omitting speakers leaves existing speakers intact
+      patch "/api/events/#{event_id}", params: { event: { title: "Updated Keynote" } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(3)
+
+      # Passing empty array clears speakers
+      patch "/api/events/#{event_id}", params: { event: { speakers: [] } }.to_json, headers: admin_headers
+      expect(response).to have_http_status(:ok)
+      expect(Event.find(event_id).event_speakers.count).to eq(0)
+    end
+
+    it "rolls back preserving existing speakers on invalid payloads and enforces publish/broadcast clauses",
+       :aggregate_failures do
+      live_event = create(:event, title: "Live Talk", published: true)
+      create(:event_speaker, event: live_event, display_name: "Existing Speaker")
+      restricted_headers = api_headers_for(restricted_event_admin)
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { published: false, speakers: [{ display_name: "Sneak" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(live_event.reload.published).to be(true)
+      expect(live_event.event_speakers.pluck(:display_name)).to eq(["Existing Speaker"])
+
+      broadcast_event = create(:event, title: "Broadcast Talk", published: false, broadcast_config: :global_broadcast)
+      create(:event_speaker, event: broadcast_event, display_name: "Host Speaker")
+      patch "/api/events/#{broadcast_event.id}",
+            params: { event: { speakers: [{ display_name: "Changed" }] } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(broadcast_event.event_speakers.reload.pluck(:display_name)).to eq(["Host Speaker"])
+
+      # Representative raw-JSON & transaction-rollback cases; full scalar/type matrix lives in event_speaker_spec.rb.
+      [
+        { title: "Rollback Missing User", speakers: [{ display_name: "Missing", user_id: 999_999 }] },
+        { title: "Rollback Mixed Null Entry", speakers: [nil, { display_name: "Ada" }] },
+        { title: "Rollback Null Roster", speakers: nil },
+        { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
+        {
+          title: "Rollback Non-Scalar Fields",
+          speakers: [{ display_name: "Ada", user_id: { id: 42 }, position: [2] }]
+        },
+      ].each do |bad_event|
+        patch "/api/events/#{live_event.id}", params: { event: bad_event }.to_json, headers: admin_headers
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(live_event.reload.title).to eq("Live Talk")
+        expect(live_event.event_speakers.reload.pluck(:display_name)).to eq(["Existing Speaker"])
+      end
+      expect(response.parsed_body["error"].join).to include("Invalid speaker user_id", "Invalid speaker position")
+
+      post "/api/events/#{live_event.id}/fork",
+           params: { event: { event_variation_slug: "2027", speakers: [{ display_name: "Fork Speaker" }] } }.to_json,
+           headers: admin_headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["speakers"].pluck("display_name")).to eq(["Fork Speaker"])
     end
   end
 end

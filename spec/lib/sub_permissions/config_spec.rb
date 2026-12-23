@@ -11,14 +11,16 @@ RSpec.describe SubPermissions::Config do
     expect(config(valid)).to be_valid
   end
 
-  it "accepts an empty allow list, which allows no clause" do
+  it "accepts an empty allow list, which allows no clause", :aggregate_failures do
     empty = config({ "version" => 1, "allow" => [] })
 
     expect(empty).to be_valid
+    expect(empty.allows_any?).to be(false)
     SubPermissions.clauses_for("Billboard").each { |clause| expect(empty.allows?(clause)).to be(false) }
   end
 
   it "allows only the clauses it lists", :aggregate_failures do
+    expect(config(valid).allows_any?).to be(true)
     expect(config(valid).allows?("approve")).to be(true)
     expect(config(valid).allows?(:approve)).to be(true)
     expect(config(valid).allows?("publish")).to be(false)
@@ -53,6 +55,7 @@ RSpec.describe SubPermissions::Config do
 
       expect(parsed).not_to be_valid
       expect(parsed.errors).to be_present
+      expect(parsed.allows_any?).to be(false)
       SubPermissions.clauses_for("Billboard").each { |clause| expect(parsed.allows?(clause)).to be(false) }
     end
   end

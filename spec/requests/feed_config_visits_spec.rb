@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Feed config visibility visits" do
-  let(:user) { create(:user) }
-  let(:config) { create(:feed_config, feed_impression_users_count: 2) }
-  let(:assignment) do
+  # Group setup runs before the per-example subforem reset. Re-fetch shared records
+  # after rollback so mutations, expirations, and deletions stay isolated per example.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:config, refind: true) { create(:feed_config, feed_impression_users_count: 2) }
+  let_it_be(:assignment, refind: true) do
     create(:feed_config_assignment, user: user, feed_config: config, last_rewarded_at: 1.hour.ago)
   end
   let(:token) { assignment.visit_token(host: "forem.test") }
@@ -95,7 +102,7 @@ RSpec.describe "Feed config visibility visits" do
 
   it "rejects another account's proof without reserving its event ID" do
     token
-    sign_in create(:user)
+    sign_in other_user
     expect { post feed_config_visits_path, params: params }.not_to change(FeedEventReceipt, :count)
     expect(response).to have_http_status(:no_content)
     expect(config.reload.feed_repeat_visits_count).to eq(0)
@@ -238,16 +245,21 @@ RSpec.describe "Feed config visibility visits" do
     expect(response).to have_http_status(:bad_request)
   end
 
-  it "bounds admission per authenticated user" do
+  it "bounds admission per authenticated user", :aggregate_failures do
+    expect(FeedConfigVisitsController::REQUESTS_PER_MINUTE).to eq(60)
+    stub_const("FeedConfigVisitsController::REQUESTS_PER_MINUTE", 2)
     allow(Feeds::RecordConfigVisit).to receive(:call).and_return(30.minutes.from_now)
     # Keep every request in the same Rack::Attack fixed minute window.
     Timecop.freeze do
-      60.times { post feed_config_visits_path, params: params }
+      2.times do
+        post feed_config_visits_path, params: params
+        expect(response).to have_http_status(:ok)
+      end
       post feed_config_visits_path, params: params
     end
     expect(response).to have_http_status(:too_many_requests)
     expect(response.headers["Retry-After"]).to eq("60")
-    expect(Feeds::RecordConfigVisit).to have_received(:call).exactly(60).times
+    expect(Feeds::RecordConfigVisit).to have_received(:call).exactly(2).times
   end
 
   it "rolls back receipts and cooldowns if scoring fails" do

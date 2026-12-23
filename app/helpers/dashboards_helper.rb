@@ -5,7 +5,7 @@ module DashboardsHelper
     @dashboard_navigation ||= begin
       links = [
         [:posts, dashboard_path, "post"],
-        [:series, user_series_path(current_user.username), "stack-line"],
+        [:series, dashboard_series_path, "stack-line"],
         [:followers, "/dashboard/user_followers", "group-2-line"],
         [:following_tags, dashboard_following_tags_path, "tag"],
         [:following_users, dashboard_following_users_path, "user-line"],
@@ -28,7 +28,7 @@ module DashboardsHelper
   def desktop_dashboard_navigation
     return dashboard_navigation if policy(Article).has_existing_articles_or_can_create_new_ones?
 
-    publishing_links = %i[posts series followers analytics]
+    publishing_links = %i[posts followers analytics]
     dashboard_navigation.reject { |key,| publishing_links.include?(key) }
   end
 

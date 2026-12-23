@@ -14,6 +14,10 @@ let ga4Configured = false;
 let ga4LoadFailed = false;
 let activeGa4Interval = null;
 let activeFallbackCsrfInterval = null;
+let activeImpressionTimeout = null;
+let activeTimeOnSiteInterval = null;
+let pageViewAttemptCounter = 0;
+let latestTrackingAttemptByElement = new WeakMap();
 
 function getCookieStatus() {
   try {
@@ -53,6 +57,103 @@ function clearPendingGa4Timers() {
     clearInterval(activeFallbackCsrfInterval);
     activeFallbackCsrfInterval = null;
   }
+}
+
+function minimizeInternalReferrer(url) {
+  if (!url) {
+    return '';
+  }
+
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch (_error) {
+    return '';
+  }
+}
+
+function clearPendingImpressionTimers() {
+  if (activeImpressionTimeout !== null) {
+    clearTimeout(activeImpressionTimeout);
+    activeImpressionTimeout = null;
+  }
+  if (activeTimeOnSiteInterval !== null) {
+    clearInterval(activeTimeOnSiteInterval);
+    activeTimeOnSiteInterval = null;
+  }
+}
+
+function getArticleElement() {
+  return (
+    document.getElementById('article-body') ||
+    document.getElementById('comment-article-indicator')
+  );
+}
+
+function getViewableTrackingElement() {
+  const pageContentInner = document.getElementById('page-content-inner');
+  if (
+    pageContentInner &&
+    pageContentInner.dataset.viewableType &&
+    pageContentInner.dataset.viewableId
+  ) {
+    return pageContentInner;
+  }
+  return null;
+}
+
+function resetTrackingElementVisitState() {
+  const articleElement = getArticleElement();
+  const viewableElement = getViewableTrackingElement();
+  [articleElement, viewableElement].forEach((element) => {
+    if (!element) {
+      return;
+    }
+    delete element.dataset.pageViewTracked;
+    delete element.dataset.pageViewReferrer;
+    delete element.dataset.timeOnSiteCounter;
+    latestTrackingAttemptByElement.delete(element);
+  });
+}
+
+function startTimeOnSiteInterval(articleId, csrfToken) {
+  if (!articleId || !csrfToken || !checkUserLoggedIn()) {
+    return;
+  }
+
+  const initialArticleElement = getArticleElement();
+  let timeOnSiteCounter =
+    Number(
+      initialArticleElement && initialArticleElement.dataset.timeOnSiteCounter,
+    ) || 0;
+  if (timeOnSiteCounter > 118) {
+    return;
+  }
+
+  if (activeTimeOnSiteInterval !== null) {
+    clearInterval(activeTimeOnSiteInterval);
+    activeTimeOnSiteInterval = null;
+  }
+
+  activeTimeOnSiteInterval = setInterval(() => {
+    timeOnSiteCounter += 1;
+    const currentArticleElement = getArticleElement();
+    if (currentArticleElement && checkUserLoggedIn()) {
+      const currentArticleId = currentArticleElement.dataset.articleId;
+      if (currentArticleId && currentArticleId === articleId) {
+        currentArticleElement.dataset.timeOnSiteCounter =
+          String(timeOnSiteCounter);
+        trackFifteenSecondsOnPage(currentArticleId, csrfToken);
+      } else {
+        clearPendingImpressionTimers();
+      }
+    } else {
+      clearPendingImpressionTimers();
+    }
+    if (timeOnSiteCounter > 118) {
+      clearPendingImpressionTimers();
+    }
+  }, 15000);
 }
 
 export function initializeBaseTracking() {
@@ -106,7 +207,7 @@ export function trackGoogleAnalytics4() {
   let wait = 0;
   let fallbackTriggered = false;
   const triggerFallback = () => {
-    if (fallbackTriggered) {
+    if (fallbackTriggered || ga4LoadFailed || ga4Configured) {
       return;
     }
     fallbackTriggered = true;
@@ -217,66 +318,108 @@ function checkUserLoggedIn() {
 }
 
 function trackCustomImpressions() {
-  setTimeout(()=> {
-    const tokenMeta = document.querySelector("meta[name='csrf-token']")
+  clearPendingImpressionTimers();
+
+  const initialArticleElement = getArticleElement();
+  const initialArticleId = initialArticleElement
+    ? initialArticleElement.dataset.articleId
+    : null;
+  const initialTrackingElement =
+    (initialArticleId && initialArticleElement) || getViewableTrackingElement();
+  if (
+    initialTrackingElement &&
+    initialTrackingElement.dataset.pageViewReferrer === undefined
+  ) {
+    initialTrackingElement.dataset.pageViewReferrer = currentReferrer;
+  }
+
+  activeImpressionTimeout = setTimeout(() => {
+    activeImpressionTimeout = null;
+    const tokenMeta = document.querySelector("meta[name='csrf-token']");
+    const csrfToken = tokenMeta && tokenMeta.getAttribute('content');
     const isBot = isBotUserAgent(navigator.userAgent);
     // eslint-disable-next-line no-unused-vars
-    const windowBigEnough =  window.innerWidth > 1023
+    const windowBigEnough = window.innerWidth > 1023;
 
     // page view
-    if (tokenMeta && !isBot) {
+    if (csrfToken && !isBot) {
+      const ArticleElement = getArticleElement();
+      const articleId = ArticleElement
+        ? ArticleElement.dataset.articleId
+        : null;
+      const pageContentInner = getViewableTrackingElement();
+      const viewableType = pageContentInner
+        ? pageContentInner.dataset.viewableType
+        : null;
+      const viewableId = pageContentInner
+        ? pageContentInner.dataset.viewableId
+        : null;
+
+      if (!articleId && !(viewableType && viewableId)) {
+        return;
+      }
+
+      const trackingElement = (articleId && ArticleElement) || pageContentInner;
+      let trackingAttemptId = null;
+      if (trackingElement) {
+        pageViewAttemptCounter += 1;
+        trackingAttemptId = pageViewAttemptCounter;
+        trackingElement.dataset.pageViewTracked = 'true';
+        latestTrackingAttemptByElement.set(trackingElement, trackingAttemptId);
+      }
+
       // See https://github.com/forem/forem/blob/main/app/controllers/page_views_controller.rb
       //
       // If you change the 10, you should look at the PageViewsController as well.
       const randomNumber = Math.floor(Math.random() * 10); // 1 in 10; Only track 1 in 10 impressions
-      if (!checkUserLoggedIn() && randomNumber != 1) {
+      if (!checkUserLoggedIn() && randomNumber !== 1) {
         return;
       }
-      
-      const ArticleElement = document.getElementById('article-body') || document.getElementById('comment-article-indicator');
-      const articleId = ArticleElement ? ArticleElement.dataset.articleId : null;
-      const pageContentInner = document.getElementById('page-content-inner');
-      const viewableType = (pageContentInner && pageContentInner.dataset.viewableType) || null;
-      const viewableId = (pageContentInner && pageContentInner.dataset.viewableId) || null;
+
+      const pageViewReferrer =
+        trackingElement && trackingElement.dataset.pageViewReferrer !== undefined
+          ? trackingElement.dataset.pageViewReferrer
+          : currentReferrer;
 
       const dataBody = {
         article_id: articleId,
-        referrer: currentReferrer,
+        referrer: pageViewReferrer,
         user_agent: navigator.userAgent,
       };
       if (viewableType && viewableId) {
         dataBody.viewable_type = viewableType;
         dataBody.viewable_id = viewableId;
       }
-      
-      if (!articleId && !(viewableType && viewableId)) {
-        return;
-      }
-      
-      const csrfToken = tokenMeta.getAttribute('content');
-      trackPageView(dataBody, csrfToken);
-      
-      if (articleId) {
-        let timeOnSiteCounter = 0;
-        const timeOnSiteInterval = setInterval(()=> {
-          timeOnSiteCounter++
-          const CurrentArticleElement = document.getElementById('article-body') || document.getElementById('comment-article-indicator');
-          if (CurrentArticleElement && checkUserLoggedIn()) {
-            const currentArticleId = CurrentArticleElement.dataset.articleId;
-            if (currentArticleId) {
-              trackFifteenSecondsOnPage(currentArticleId, csrfToken);
+
+      const clearFailedTrackingMarker = () => {
+        if (
+          trackingElement &&
+          latestTrackingAttemptByElement.get(trackingElement) ===
+            trackingAttemptId
+        ) {
+          delete trackingElement.dataset.pageViewTracked;
+          latestTrackingAttemptByElement.delete(trackingElement);
+        }
+      };
+
+      const request = trackPageView(dataBody, csrfToken);
+      if (request && typeof request.then === 'function') {
+        request
+          .then((response) => {
+            if (response && response.ok === false) {
+              clearFailedTrackingMarker();
             }
-          } else {
-            clearInterval(timeOnSiteInterval);
-          }
-          if ( timeOnSiteCounter > 118 ) {
-            clearInterval(timeOnSiteInterval);
-          }
-        }, 15000)
+          })
+          .catch(() => {
+            clearFailedTrackingMarker();
+          });
+      }
+
+      if (articleId) {
+        startTimeOnSiteInterval(articleId, csrfToken);
       }
     }
-
-  }, 1800)
+  }, 1800);
 }
 
 function trackEmailClicks() {
@@ -392,7 +535,7 @@ function shouldShowCookieBanner() {
 }
 
 function trackPageView(dataBody, csrfToken) {
-  window.fetch('/page_views', {
+  return window.fetch('/page_views', {
     method: 'POST',
     headers: {
       'X-CSRF-Token': csrfToken,
@@ -400,7 +543,7 @@ function trackPageView(dataBody, csrfToken) {
     },
     body: JSON.stringify(dataBody),
     credentials: 'same-origin',
-  })
+  });
 }
 
 function trackFifteenSecondsOnPage(articleId, csrfToken) {
@@ -414,24 +557,70 @@ function trackFifteenSecondsOnPage(articleId, csrfToken) {
   }).catch((error) => console.error(error))
 }
 
-export function handleInstantClickChange() {
-  currentReferrer = currentUrl;
+export function handleInstantClickChange(isInitialLoad) {
+  clearPendingImpressionTimers();
+  if (!isInitialLoad) {
+    currentReferrer = minimizeInternalReferrer(currentUrl);
+  }
   currentUrl = window.location.href;
+  resetTrackingElementVisitState();
   initializeBaseTracking();
+}
+
+export function handleInstantClickRestore() {
+  const hasPendingGa4Work =
+    activeGa4Interval !== null || activeFallbackCsrfInterval !== null;
+  clearPendingImpressionTimers();
+  const previousUrl = currentUrl;
+  currentUrl = window.location.href;
+  currentReferrer = minimizeInternalReferrer(previousUrl);
+
+  if (hasPendingGa4Work) {
+    trackGoogleAnalytics4();
+  }
+
+  const articleElement = getArticleElement();
+  const articleId = articleElement ? articleElement.dataset.articleId : null;
+  const trackingElement =
+    (articleId && articleElement) || getViewableTrackingElement();
+
+  if (!trackingElement) {
+    return;
+  }
+
+  if (trackingElement.dataset.pageViewTracked === 'true') {
+    if (articleId) {
+      const tokenMeta = document.querySelector("meta[name='csrf-token']");
+      const csrfToken = tokenMeta && tokenMeta.getAttribute('content');
+      if (csrfToken && !isBotUserAgent(navigator.userAgent)) {
+        startTimeOnSiteInterval(articleId, csrfToken);
+      }
+    }
+    return;
+  }
+
+  trackCustomImpressions();
 }
 
 export function resetTrackingStateForTests(options = {}) {
   clearPendingGa4Timers();
+  clearPendingImpressionTimers();
   currentReferrer = options.referrer !== undefined ? options.referrer : document.referrer;
   currentUrl = options.url !== undefined ? options.url : window.location.href;
   ga4ScriptInjected = false;
   ga4Configured = false;
   ga4LoadFailed = false;
+  pageViewAttemptCounter = 0;
+  latestTrackingAttemptByElement = new WeakMap();
 }
 
 if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
-  if (window.InstantClick) {
-    window.InstantClick.on('change', handleInstantClickChange);
+  if (!window._baseTrackingListenersRegistered) {
+    window._baseTrackingListenersRegistered = true;
+    if (window.InstantClick) {
+      window.InstantClick.on('change', handleInstantClickChange);
+      window.InstantClick.on('restore', handleInstantClickRestore);
+    }
   }
   initializeBaseTracking();
 }

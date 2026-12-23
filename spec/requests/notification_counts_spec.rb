@@ -1,8 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "NotificationCounts" do
-  let(:user) { create(:user) }
-  let(:following_user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:following_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: following_user, with_tags: false, with_main_image: false)
+  end
+
+  def create(name, *traits, **options)
+    options = { notifiable: article }.merge(options) if name == :notification
+    super
+  end
 
   describe "GET /notifications/counts" do
     it "returns count if signed in without hydrating the full users row" do

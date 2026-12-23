@@ -1,7 +1,9 @@
 import {
+  initializeBaseTracking,
   trackGoogleAnalytics4,
   fallbackActivityRecording,
   handleInstantClickChange,
+  handleInstantClickRestore,
   hasAnalyticsConsent,
   resetTrackingStateForTests,
 } from '../packs/baseTracking';
@@ -57,7 +59,7 @@ describe('baseTracking GA4 and fallback Measurement Protocol', () => {
     originalFetch = global.fetch;
     originalUserAgent = window.navigator.userAgent;
     originalScreen = window.screen;
-    global.fetch = jest.fn(() => Promise.resolve({}));
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true }));
     global.isTouchDevice = () => false;
     window.localStorage.clear();
     delete window.google_tag_manager;
@@ -182,6 +184,238 @@ describe('baseTracking GA4 and fallback Measurement Protocol', () => {
       document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
     ).toHaveLength(1);
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('restarts GA4 readiness polling on InstantClick restore while gtag.js is still loading', () => {
+    trackGoogleAnalytics4();
+    expect(
+      document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
+    ).toHaveLength(1);
+
+    // Navigate forward while gtag.js is still loading
+    window.history.replaceState({}, '', '/author/first-post');
+    document.title = 'First Post - DEV Community';
+    handleInstantClickChange(false);
+
+    // Press Back before gtag.js finishes loading
+    window.history.replaceState({}, '', '/');
+    document.title = 'Trends - DEV Community';
+    handleInstantClickRestore();
+
+    expect(
+      document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
+    ).toHaveLength(1);
+
+    window.google_tag_manager = {};
+    jest.advanceTimersByTime(25);
+
+    expect(window.dataLayer.map((args) => args[0])).toEqual([
+      'consent',
+      'js',
+      'config',
+    ]);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('triggers fallback once for the restored page if gtag.js times out after InstantClick restore', () => {
+    trackGoogleAnalytics4();
+    const script = document.head.querySelector('script[src*="googletagmanager.com/gtag/js"]');
+
+    window.history.replaceState({}, '', '/author/first-post');
+    document.title = 'First Post - DEV Community';
+    handleInstantClickChange(false);
+
+    window.history.replaceState({}, '', '/');
+    document.title = 'Trends - DEV Community';
+    handleInstantClickRestore();
+
+    // Advance past the 85 * 25ms GA4 wait timeout
+    jest.advanceTimersByTime(3000);
+    // A late script.onerror must not double-fire fallback
+    script.onerror();
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe('/fallback_activity_recorder');
+    expect(JSON.parse(options.body)).toEqual(
+      expect.objectContaining({
+        document_title: 'Trends - DEV Community',
+        document_path: 'http://localhost/',
+        referrer: 'http://localhost/author/first-post',
+      }),
+    );
+  });
+
+  it('restarts fallback CSRF polling for the restored page on InstantClick restore', () => {
+    setupDom({ csrfToken: null });
+    resetTrackingStateForTests({
+      referrer: 'https://www.google.com/',
+      url: 'http://localhost/',
+    });
+
+    trackGoogleAnalytics4();
+    document.head.querySelector('script').onerror();
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    // Navigate forward while fallback is waiting for async csrf-token
+    window.history.replaceState({}, '', '/author/first-post');
+    document.title = 'First Post - DEV Community';
+    handleInstantClickChange(false);
+
+    // Press Back before csrf-token arrives
+    window.history.replaceState({}, '', '/');
+    document.title = 'Trends - DEV Community';
+    handleInstantClickRestore();
+
+    jest.advanceTimersByTime(100);
+    setCsrfToken('restored-csrf-token');
+    jest.advanceTimersByTime(50);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe('/fallback_activity_recorder');
+    expect(options.headers['X-CSRF-Token']).toBe('restored-csrf-token');
+    expect(JSON.parse(options.body)).toEqual(
+      expect.objectContaining({
+        document_title: 'Trends - DEV Community',
+        document_path: 'http://localhost/',
+        referrer: 'http://localhost/author/first-post',
+      }),
+    );
+  });
+
+  it('does not emit a fresh GA4 pageview or replay an external referrer on InstantClick restore once GA4 is already configured', () => {
+    window.history.replaceState({}, '', '/author/first-post');
+    const articleBody = document.createElement('div');
+    articleBody.id = 'article-body';
+    articleBody.dataset.articleId = '101';
+    document.body.appendChild(articleBody);
+    document.title = 'First Post - DEV Community';
+    resetTrackingStateForTests({
+      referrer: 'https://www.google.com/',
+      url: 'http://localhost/author/first-post',
+    });
+
+    initializeBaseTracking();
+    window.google_tag_manager = {};
+    jest.advanceTimersByTime(25);
+    jest.advanceTimersByTime(1800);
+
+    // Navigate forward to a second page
+    window.history.replaceState({}, '', '/author/second-post');
+    document.body.replaceChildren();
+    document.title = 'Second Post - DEV Community';
+    handleInstantClickChange(false);
+
+    const dataLayerLengthBeforeRestore = window.dataLayer.length;
+
+    // Press Back to restore the cached article page
+    window.history.replaceState({}, '', '/author/first-post');
+    document.body.replaceChildren(articleBody);
+    document.title = 'First Post - DEV Community';
+    handleInstantClickRestore();
+
+    expect(window.dataLayer).toHaveLength(dataLayerLengthBeforeRestore);
+    const fallbackCalls = global.fetch.mock.calls.filter(
+      ([url]) => url === '/fallback_activity_recorder',
+    );
+    expect(fallbackCalls).toHaveLength(0);
+  });
+
+  it('does not re-post /fallback_activity_recorder or replay an external referrer on InstantClick restore once fallback has completed', () => {
+    window.history.replaceState({}, '', '/author/first-post');
+    const articleBody = document.createElement('div');
+    articleBody.id = 'article-body';
+    articleBody.dataset.articleId = '101';
+    document.body.appendChild(articleBody);
+    document.title = 'First Post - DEV Community';
+    resetTrackingStateForTests({
+      referrer: 'https://www.google.com/',
+      url: 'http://localhost/author/first-post',
+    });
+
+    initializeBaseTracking();
+    document.head
+      .querySelector('script[src*="googletagmanager.com/gtag/js"]')
+      .onerror();
+    jest.advanceTimersByTime(1800);
+
+    // Navigate forward to a second page
+    window.history.replaceState({}, '', '/author/second-post');
+    document.body.replaceChildren();
+    document.title = 'Second Post - DEV Community';
+    handleInstantClickChange(false);
+
+    const fallbackCallsBeforeRestore = global.fetch.mock.calls.filter(
+      ([url]) => url === '/fallback_activity_recorder',
+    );
+    expect(fallbackCallsBeforeRestore).toHaveLength(2);
+
+    // Press Back to restore the cached article page
+    window.history.replaceState({}, '', '/author/first-post');
+    document.body.replaceChildren(articleBody);
+    document.title = 'First Post - DEV Community';
+    handleInstantClickRestore();
+
+    const fallbackCallsAfterRestore = global.fetch.mock.calls.filter(
+      ([url]) => url === '/fallback_activity_recorder',
+    );
+    expect(fallbackCallsAfterRestore).toHaveLength(2);
+  });
+
+  it('uses the internal departing URL instead of a cached external pageViewReferrer when recovering pending GA4 fallback on InstantClick restore', () => {
+    setupDom({ userStatus: 'logged-in' });
+    window.history.replaceState({}, '', '/author/first-post');
+    const articleBody = document.createElement('div');
+    articleBody.id = 'article-body';
+    articleBody.dataset.articleId = '101';
+    document.body.appendChild(articleBody);
+    document.title = 'First Post - DEV Community';
+    resetTrackingStateForTests({
+      referrer: 'https://www.google.com/',
+      url: 'http://localhost/author/first-post',
+    });
+
+    initializeBaseTracking();
+    // Leave before 1800ms impression fires and while gtag.js is still loading
+    jest.advanceTimersByTime(500);
+    window.history.replaceState({}, '', '/author/second-post?tab=2#top');
+    document.body.replaceChildren();
+    document.title = 'Second Post - DEV Community';
+    handleInstantClickChange(false);
+
+    // Press Back before gtag.js finishes loading or times out
+    jest.advanceTimersByTime(500);
+    window.history.replaceState({}, '', '/author/first-post');
+    document.body.replaceChildren(articleBody);
+    document.title = 'First Post - DEV Community';
+    handleInstantClickRestore();
+
+    // Advance past both 1800ms impression timer and 85 * 25ms GA4 fallback timeout
+    jest.advanceTimersByTime(3000);
+
+    const fallbackCalls = global.fetch.mock.calls.filter(
+      ([url]) => url === '/fallback_activity_recorder',
+    );
+    expect(fallbackCalls).toHaveLength(1);
+    expect(JSON.parse(fallbackCalls[0][1].body)).toEqual(
+      expect.objectContaining({
+        document_title: 'First Post - DEV Community',
+        document_path: 'http://localhost/author/first-post',
+        referrer: 'http://localhost/author/second-post',
+      }),
+    );
+
+    const pageViewPosts = global.fetch.mock.calls.filter(
+      ([url, opts]) => url === '/page_views' && opts.method === 'POST',
+    );
+    expect(pageViewPosts).toHaveLength(1);
+    expect(JSON.parse(pageViewPosts[0][1].body)).toEqual(
+      expect.objectContaining({
+        article_id: '101',
+        referrer: 'https://www.google.com/',
+      }),
+    );
   });
 
   it('suppresses fallback for bot user agents', () => {

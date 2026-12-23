@@ -81,6 +81,7 @@ pt:
       invalid_slug: Slug da organização inválido
       invalid_url: URL da organização inválida
     page_tag:
+      embed_html_invalid_context: Páginas HTML incorporadas não podem ser incorporadas neste contexto
       invalid_page: URL ou caminho da página inválido ou inexistente
     parler_tag:
       invalid_parler_url: URL do Parler inválida

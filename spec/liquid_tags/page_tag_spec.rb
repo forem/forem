@@ -339,6 +339,8 @@ RSpec.describe PageTag, type: :liquid_tag do
       expect(user_article_html).to include("js-sandboxed-embed")
       expect(user_article_html).to include('data-sandboxed-embed="true"')
       expect(user_article_html).to include("ltag__page-footer")
+      expect(user_article_html).to include("js-report-page-action")
+      expect(user_article_html).to include("/report-abuse?url=")
       expect(user_article_html).to include("js-reload-page-action")
       expect(user_article_html).to include("js-fullscreen-page-action")
       expect(user_article_html).to include("Interactive Card")
@@ -414,6 +416,17 @@ RSpec.describe PageTag, type: :liquid_tag do
       ).process.processed_html
       expect(in_comment_html).not_to include("ltag__page-footer")
       expect(in_comment_html).not_to include("js-fullscreen-page-action")
+
+      expect do
+        ContentRenderer.new(
+          "{% embed /#{embed_owner.username}/embed/interactive-card %}",
+          source: comment,
+          user: article_author,
+        ).process
+      end.to raise_error(
+        ContentRenderer::ContentParsingError,
+        I18n.t("liquid_tags.page_tag.embed_html_invalid_context"),
+      )
     ensure
       FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[embed_owner]) if embed_owner
       FeatureFlag.disable(:org_readme, FeatureFlag::Actor[org]) if org

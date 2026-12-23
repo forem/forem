@@ -1,16 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V0::Events" do
-  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: user) }
+  let_it_be(:published_event, refind: true) { create(:event, published: true) }
+  let_it_be(:draft_event) { create(:event, published: false) }
+
   let(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
-
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:user_api_secret) { create(:api_secret, user: user) }
   let(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
-
-  let!(:published_event) { create(:event, published: true) }
-  let!(:draft_event) { create(:event, published: false) }
 
   describe "GET /api/events" do
     context "when unauthenticated" do
@@ -41,11 +43,11 @@ RSpec.describe "Api::V0::Events" do
     end
 
     context "when filtering by type_of" do
-      let!(:challenge_event) { create(:event, published: true, type_of: :challenge) }
-      let!(:draft_challenge_event) { create(:event, published: false, type_of: :challenge) }
-      let!(:stream_event) { create(:event, published: true, type_of: :live_stream) }
-      let!(:meetup_event) { create(:event, published: true, type_of: :meetup) }
-      let!(:conference_event) { create(:event, published: true, type_of: :conference) }
+      let_it_be(:challenge_event) { create(:event, published: true, type_of: :challenge) }
+      let_it_be(:draft_challenge_event) { create(:event, published: false, type_of: :challenge) }
+      let_it_be(:stream_event) { create(:event, published: true, type_of: :live_stream) }
+      let_it_be(:meetup_event) { create(:event, published: true, type_of: :meetup) }
+      let_it_be(:conference_event) { create(:event, published: true, type_of: :conference) }
 
       it "returns only events matching the requested type_of when unauthenticated" do
         get "/api/events", params: { type_of: "challenge" }
@@ -184,7 +186,7 @@ RSpec.describe "Api::V0::Events" do
   end
 
   describe "PATCH /api/events/:id" do
-    let(:event) { create(:event, published: true) }
+    let_it_be(:event, refind: true) { create(:event, published: true) }
     let(:update_params) do
       {
         event: {

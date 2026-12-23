@@ -93,5 +93,34 @@ RSpec.describe "LiquidEmbeds", vcr: { cassette_name: "twitter_client_status_exte
 
       expect(a_request(:get, "https://reddit.com.example.com/r/aww/comments/123.json")).not_to have_been_made
     end
+
+    it "rejects page and sandboxed embed_html tags via /embed to prevent standalone hosting", :aggregate_failures do
+      embed_owner = create(:user, username: "phishguarduser")
+      FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[embed_owner])
+      embed_page = create(
+        :page,
+        user: embed_owner,
+        slug: "#{embed_owner.username}/embed/widget",
+        title: "Widget",
+        description: "desc",
+        template: Page::EMBED_HTML_TEMPLATE,
+        body_markdown: nil,
+        body_html: "<div>Widget</div>",
+      )
+
+      expect do
+        get liquid_embed_path("page", args: "/#{embed_page.slug}")
+      end.to raise_error(ActionController::RoutingError)
+
+      expect do
+        get liquid_embed_path("page", args: "/about")
+      end.to raise_error(ActionController::RoutingError)
+
+      expect do
+        get liquid_embed_path("embed", args: "#{URL.url}/#{embed_page.slug}")
+      end.to raise_error(ActionController::RoutingError)
+    ensure
+      FeatureFlag.disable(:user_embed_pages, FeatureFlag::Actor[embed_owner]) if embed_owner
+    end
   end
 end

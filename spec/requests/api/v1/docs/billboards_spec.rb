@@ -1,16 +1,23 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "api/v1/billboards" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:billboard) { create(:billboard) }
-  let(:user) { api_secret.user }
+  let_it_be(:restricted_user) do
+    RequestStore.clear!
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: Billboard).tap do |admin|
+      SubPermissions.update_grant(user: admin, resource_type: "Billboard",
+                                  sub_permissions: SubPermissions.build(allow: []))
+    end
+  end
+  let_it_be(:user) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:restricted_secret) { create(:api_secret, user: restricted_user) }
 
-  before { user.add_role(:admin) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   path "/api/billboards" do
     describe "GET /billboards" do
@@ -100,14 +107,7 @@ RSpec.describe "api/v1/billboards" do
         end
 
         response "403", "missing sub-permissions" do
-          let(:restricted_secret) { create(:api_secret) }
           let(:"api-key") { restricted_secret.secret }
-
-          before do
-            restricted_secret.user.add_role(:single_resource_admin, Billboard)
-            SubPermissions.update_grant(user: restricted_secret.user, resource_type: "Billboard",
-                                        sub_permissions: SubPermissions.build(allow: []))
-          end
 
           add_examples
 
@@ -127,6 +127,9 @@ RSpec.describe "api/v1/billboards" do
   end
 
   path "/api/billboards/{id}" do
+    let_it_be(:record, refind: true) { create(:billboard, approved: true, published: true, organization: nil) }
+    let(:billboard) { record }
+
     describe "GET /billboards/:id" do
       get "A billboard (by id)" do
         tags "billboards"
@@ -221,16 +224,8 @@ RSpec.describe "api/v1/billboards" do
         end
 
         response(403, "missing sub-permissions") do
-          let(:restricted_secret) { create(:api_secret) }
           let(:"api-key") { restricted_secret.secret }
-
-          before do
-            restricted_secret.user.add_role(:single_resource_admin, Billboard)
-            SubPermissions.update_grant(user: restricted_secret.user, resource_type: "Billboard",
-                                        sub_permissions: SubPermissions.build(allow: []))
-          end
-
-          let(:id) { create(:billboard, approved: true, published: true).id }
+          let(:id) { record.id }
           let(:billboard) { { body_markdown: "Changed after approval" } }
           add_examples
 
@@ -247,7 +242,7 @@ RSpec.describe "api/v1/billboards" do
 
         response(422, "audience segment unavailable") do
           let(:"api-key") { api_secret.secret }
-          let(:id) { create(:billboard).id }
+          let(:id) { record.id }
           let(:billboard) { { audience_segment_id: create(:audience_segment, review_state: :draft).id } }
           add_examples
 
@@ -266,6 +261,8 @@ RSpec.describe "api/v1/billboards" do
   end
 
   path "/api/billboards/{id}/unpublish" do
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: true, organization: nil) }
+
     describe "PUT /billboards/:id/unpublish" do
       put "Unpublish a billboard" do
         tags "billboards"

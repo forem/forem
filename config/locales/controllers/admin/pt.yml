@@ -155,6 +155,7 @@ pt:
       updated: Página foi atualizada com sucesso.
       created: Página foi criada com sucesso.
       deleted: Página foi excluída com sucesso.
+      cannot_fork_embed_html: Páginas HTML incorporadas não podem ser duplicadas em páginas independentes.
       code_of_conduct:
         title: Código de Conduta
         description: Uma página que descreve como se comportar nesta plataforma

@@ -1,7 +1,9 @@
 import {
   initializeSandboxedEmbeds,
   destroyAllPageEmbedWrappers,
+  destroySandboxedEmbeds,
   getSandboxedEmbedState,
+  reloadSandboxedEmbed,
 } from '@utilities/pageEmbedWrapper';
 import {
   initializePageEmbedFullscreen,
@@ -114,7 +116,10 @@ describe('pageEmbedWrapper host coordination', () => {
 
     initializeSandboxedEmbeds(document);
     expect(fakeWin.postMessage).toHaveBeenCalledWith(
-      { __foremEmbedHost: 'discover' },
+      expect.objectContaining({
+        __foremEmbedHost: 'discover',
+        nonce: expect.any(String),
+      }),
       '*',
     );
 
@@ -436,5 +441,100 @@ describe('pageEmbedWrapper host coordination', () => {
     ch.port1.postMessage({ type: 'exit-fullscreen' });
     await flushMicrotasks();
     expect(isPageEmbedFullscreenOpen()).toBe(false);
+  });
+
+  it('locks the MessagePort handshake after initial boot until host reloads and rejects bad nonces', async () => {
+    document.body.innerHTML = buildEmbedMarkup('lock-1');
+    const embedEl = document.getElementById('lock-1');
+    const iframe = embedEl.querySelector('iframe');
+    const fakeWin = mockContentWindow(iframe);
+
+    initializeSandboxedEmbeds(document);
+
+    // Boot with wrong nonce is rejected and port is closed
+    const badNonceChannel = new MockMessageChannel();
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { __foremEmbed: 'boot', protocol: 1, nonce: 'wrong-nonce' },
+        source: fakeWin,
+        ports: [badNonceChannel.port2],
+      }),
+    );
+    expect(badNonceChannel.port2.close).toHaveBeenCalled();
+    expect(getSandboxedEmbedState(embedEl).connected).toBe(false);
+
+    // Genuine boot locks the handshake
+    const realChannel = new MockMessageChannel();
+    const realMessages = [];
+    realChannel.port1.onmessage = (e) => realMessages.push(e.data);
+    const sentNonce = fakeWin.postMessage.mock.calls[0][0].nonce;
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { __foremEmbed: 'boot', protocol: 1, nonce: sentNonce },
+        source: fakeWin,
+        ports: [realChannel.port2],
+      }),
+    );
+    await flushMicrotasks();
+    expect(getSandboxedEmbedState(embedEl).bootLocked).toBe(true);
+    expect(realMessages.some((m) => m.type === 'state')).toBe(true);
+
+    // Subsequent boot attempt from author script inside the same iframe must be rejected
+    const hijackChannel = new MockMessageChannel();
+    const hijackMessages = [];
+    hijackChannel.port1.onmessage = (e) => hijackMessages.push(e.data);
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { __foremEmbed: 'boot', protocol: 1 },
+        source: fakeWin,
+        ports: [hijackChannel.port2],
+      }),
+    );
+    await flushMicrotasks();
+    expect(hijackChannel.port2.close).toHaveBeenCalled();
+    expect(hijackMessages).toHaveLength(0);
+    expect(getSandboxedEmbedState(embedEl).port).toBe(realChannel.port2);
+
+    // Host-initiated reload unlocks the handshake for the fresh load
+    reloadSandboxedEmbed(embedEl);
+    expect(getSandboxedEmbedState(embedEl).bootLocked).toBe(false);
+    const freshChannel = new MockMessageChannel();
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { __foremEmbed: 'boot', protocol: 1 },
+        source: fakeWin,
+        ports: [freshChannel.port2],
+      }),
+    );
+    await flushMicrotasks();
+    expect(getSandboxedEmbedState(embedEl).port).toBe(freshChannel.port2);
+  });
+
+  it('rate-limits rapid auto-height updates and cleans up controllers via destroySandboxedEmbeds', async () => {
+    document.body.innerHTML = buildEmbedMarkup('rate-1', { autoHeight: true });
+    const embedEl = document.getElementById('rate-1');
+    const iframe = embedEl.querySelector('iframe');
+    const fakeWin = mockContentWindow(iframe);
+
+    initializeSandboxedEmbeds(document);
+    const ch = new MockMessageChannel();
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { __foremEmbed: 'boot', protocol: 1 },
+        source: fakeWin,
+        ports: [ch.port2],
+      }),
+    );
+    await flushMicrotasks();
+
+    // Send 15 distinct height oscillations rapidly; updates beyond the window cap (12) are ignored
+    for (let i = 0; i < 15; i += 1) {
+      ch.port1.postMessage({ type: 'resize', height: 200 + i * 60 });
+    }
+    await flushMicrotasks();
+    expect(iframe.style.height).toBe(`${200 + 11 * 60}px`);
+
+    destroySandboxedEmbeds(embedEl);
+    expect(getSandboxedEmbedState(embedEl)).toBeNull();
   });
 });
