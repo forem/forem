@@ -24,24 +24,26 @@ module CoAuthorInvitations
     #
     # @return [Boolean] whether the list is valid
     def prepare
-      validate_list
-      new_invitations.each { |invitation| errors.concat(invitation.errors.full_messages) if invitation.invalid? }
+      existing = article.new_record? ? [] : article.co_author_invitations.includes(:user).to_a
+      pending = new_invitations(article, existing)
+      validate_list(existing, pending)
+      pending.each { |invitation| errors.concat(invitation.errors.full_messages) if invitation.invalid? }
       errors.empty?
     end
 
     # Persists the reconciled invitations. The article must have been saved.
     def apply
-      # Lock the article row the way Accept and Decline do, so a response that landed after
-      # #prepare is seen here. A separate instance is locked because reloading the caller's article
+      # Lock the article row the way Accept and Decline do, so changes made after
+      # #prepare are seen here. A separate instance is locked because reloading the caller's article
       # would discard the saved_changes its caller still checks.
       Article.transaction do
         locked_article = Article.lock.find(article.id)
-        withdraw(locked_article)
+        existing = locked_article.co_author_invitations.to_a
+        withdraw(locked_article, existing)
         next if locked_article.organization_id.present?
 
-        # Eligibility was checked in #prepare; if it changed in the moment since (an unfollow,
-        # a concurrent save of the same post), no invitation is sent rather than failing the save.
-        new_invitations.each(&:save)
+        # The article is already saved, so skip invitees who are no longer eligible.
+        new_invitations(locked_article, existing).each(&:save)
       end
     end
 
@@ -49,8 +51,8 @@ module CoAuthorInvitations
 
     attr_reader :article, :invitee_ids
 
-    def validate_list
-      if article.organization_id.present? && invitee_ids.any? && new_invitations.empty?
+    def validate_list(existing, pending)
+      if article.organization_id.present? && invitee_ids.any? && pending.empty?
         errors << I18n.t("models.co_author_invitation.personal_posts_only")
       end
 
@@ -58,16 +60,16 @@ module CoAuthorInvitations
         errors << I18n.t("models.co_author_invitation.too_many", count: CoAuthorInvitation::MAX_PER_ARTICLE)
       end
 
-      existing_invitations.select { |invitation| invitation.declined? && invitee_ids.include?(invitation.user_id) }
+      existing.select { |invitation| invitation.declined? && invitee_ids.include?(invitation.user_id) }
         .each do |invitation|
           errors << I18n.t("models.co_author_invitation.declined", username: invitation.user.username)
         end
     end
 
-    # Re-reads the withdrawn invitations under the lock: anyone who accepted (before or after
-    # #prepare) loses their credit, and anyone who declined keeps their invitation as declined.
-    def withdraw(locked_article)
-      invitations = CoAuthorInvitation.where(id: withdrawn_invitations.map(&:id)).reject(&:declined?)
+    def withdraw(locked_article, existing)
+      invitations = existing.reject do |invitation|
+        invitation.declined? || invitee_ids.include?(invitation.user_id)
+      end
       credited_ids = invitations.filter_map { |invitation| invitation.user_id if invitation.accepted? }
       credited_ids &= locked_article.co_author_ids
 
@@ -78,19 +80,9 @@ module CoAuthorInvitations
       article.co_author_ids = locked_article.co_author_ids
     end
 
-    def existing_invitations
-      @existing_invitations ||= article.new_record? ? [] : article.co_author_invitations.includes(:user).to_a
-    end
-
-    def withdrawn_invitations
-      @withdrawn_invitations ||= existing_invitations.reject do |invitation|
-        invitation.declined? || invitee_ids.include?(invitation.user_id)
-      end
-    end
-
-    def new_invitations
-      @new_invitations ||= (invitee_ids - existing_invitations.map(&:user_id)).map do |user_id|
-        CoAuthorInvitation.new(article: article, user_id: user_id)
+    def new_invitations(for_article, existing)
+      (invitee_ids - existing.map(&:user_id)).map do |user_id|
+        CoAuthorInvitation.new(article: for_article, user_id: user_id)
       end
     end
   end
