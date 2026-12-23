@@ -30,6 +30,7 @@ const readingList = (state = {}) => {
       hitsPerPage: 1,
       items: [],
       itemsLoaded: false,
+      showLoadMoreButton: false,
       selectedTag: '',
       statusView: 'valid,confirmed',
       ...state,
@@ -119,7 +120,11 @@ describe('reading list search requests', () => {
   });
 
   it('does not skip a page when Load more is clicked repeatedly during a request', async () => {
-    const list = readingList({ items: [item(1)], itemsTotal: 3 });
+    const list = readingList({
+      items: [item(1)],
+      itemsTotal: 3,
+      showLoadMoreButton: true,
+    });
     const pending = deferred();
     fetchSearch.mockReturnValue(pending.promise);
 
@@ -143,7 +148,11 @@ describe('reading list search requests', () => {
   });
 
   it('does not append a previous page after the search filter changes', async () => {
-    const list = readingList({ items: [item(1)], itemsTotal: 3 });
+    const list = readingList({
+      items: [item(1)],
+      itemsTotal: 3,
+      showLoadMoreButton: true,
+    });
     const pending = deferred();
     const filtered = deferred();
     fetchSearch
@@ -162,8 +171,40 @@ describe('reading list search requests', () => {
     expect(list.state.items).toEqual([item(3)]);
   });
 
+  it('does not paginate old results after a replacement search fails', async () => {
+    const list = readingList({
+      query: 'old',
+      items: [item(1)],
+      itemsTotal: 3,
+      showLoadMoreButton: true,
+    });
+    fetchSearch.mockRejectedValueOnce(new Error('Network error'));
+
+    await expect(list.search('ruby', { page: 0 })).rejects.toThrow(
+      'Network error',
+    );
+    expect(list.state.items).toEqual([item(1)]);
+    expect(list.state.loading).toBe(false);
+    expect(list.state.showLoadMoreButton).toBe(false);
+
+    list.loadNextPage();
+    expect(fetchSearch).toHaveBeenCalledTimes(1);
+
+    fetchSearch.mockResolvedValueOnce({ result: [item(2)], total: 2 });
+    await list.search('ruby', { page: 0 });
+    expect(list.state.showLoadMoreButton).toBe(true);
+
+    fetchSearch.mockResolvedValueOnce({ result: [item(3)], total: 2 });
+    await list.loadNextPage();
+    expect(list.state.items).toEqual([item(2), item(3)]);
+  });
+
   it('releases the loading state so a rejected page request can be retried', async () => {
-    const list = readingList({ items: [item(1)], itemsTotal: 2 });
+    const list = readingList({
+      items: [item(1)],
+      itemsTotal: 2,
+      showLoadMoreButton: true,
+    });
     const pending = deferred();
     fetchSearch.mockReturnValueOnce(pending.promise);
 

@@ -99,7 +99,11 @@ export async function performInitialSearch({ searchOptions = {} }) {
 export function search(query, { page, tags, statusView, appendItems = false }) {
   const component = this;
 
-  component.setState({ loading: true, query });
+  component.setState({
+    loading: true,
+    query,
+    showLoadMoreButton: appendItems && component.state.showLoadMoreButton,
+  });
 
   // allow the page number to come from the calling function
   // we check `undefined` because page can be 0
@@ -145,7 +149,8 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
 // Retrieve the results in the next page
 export function loadNextPage() {
   const component = this;
-  if (activeSearches.has(component)) return;
+  if (activeSearches.has(component) || !component.state.showLoadMoreButton)
+    return;
 
   const { query, selectedTag, page, statusView } = component.state;
   return component.search(query, {
