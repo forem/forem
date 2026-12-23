@@ -382,6 +382,76 @@ describe('eventSignupButtons', () => {
     expect(button.disabled).toBe(false);
     expect(shadowButton.disabled).toBe(false);
   });
+
+  it.each([false, true])(
+    'refreshes previously fetched controls after a lost signup response (signed up: %s)',
+    async (wasSignedUp) => {
+      const host = document.createElement('div');
+      host.dataset.billboardShadowHost = 'true';
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = mockEventButton();
+      document.body.appendChild(host);
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        mockEventButton({ name: 'other-event' }),
+      );
+      global.fetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ signed_up: wasSignedUp }),
+      });
+      require('../packs/eventSignupButtons');
+      await flushPromises();
+
+      const [button, otherButton] = document.querySelectorAll(
+        '[data-event-signup-button]',
+      );
+      const shadowButton = shadow.querySelector('[data-event-signup-button]');
+      expect(button.dataset.fetched).toBe('true');
+      expect(shadowButton.dataset.fetched).toBe('true');
+      expect(button.dataset.signedUp).toBe(String(wasSignedUp));
+      expect(shadowButton.dataset.signedUp).toBe(String(wasSignedUp));
+
+      const originalAlert = window.alert;
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      window.alert = jest.fn();
+      try {
+        let rejectSignup;
+        global.fetch.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectSignup = reject;
+            }),
+        );
+        global.fetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ signed_up: !wasSignedUp }),
+        });
+
+        button.click();
+        expect(global.fetch).toHaveBeenLastCalledWith(
+          '/events/test-event/test-var/signup.json',
+          expect.objectContaining({ method: wasSignedUp ? 'DELETE' : 'POST' }),
+        );
+        rejectSignup(new Error('Connection lost'));
+        await flushPromises();
+
+        expect(global.fetch).toHaveBeenCalledTimes(4);
+        expect(global.fetch).toHaveBeenLastCalledWith(
+          '/events/test-event/test-var/signup_status',
+          expect.any(Object),
+        );
+        expect(button.dataset.signedUp).toBe(String(!wasSignedUp));
+        expect(shadowButton.dataset.signedUp).toBe(String(!wasSignedUp));
+        expect(button.disabled).toBe(false);
+        expect(shadowButton.disabled).toBe(false);
+        expect(otherButton.dataset.signedUp).toBe('false');
+      } finally {
+        errorSpy.mockRestore();
+        window.alert = originalAlert;
+      }
+    },
+  );
+
   it('refreshes signup status after a failed mutation supersedes a pending status request', async () => {
     let finishOldStatus;
     global.fetch.mockImplementationOnce(

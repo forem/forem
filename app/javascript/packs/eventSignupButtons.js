@@ -192,6 +192,10 @@ const handleEventSignupClick = (e) => {
     })
     .catch((err) => {
       if (signupRequests.get(key) !== request) return;
+      // The signup may have changed on the server before the response failed.
+      matchingButtons(nameSlug, variationSlug).forEach((btn) => {
+        btn.removeAttribute('data-fetched');
+      });
       console.error('Error during event signup:', err);
       alert('Something went wrong. Please try again.');
     })
