@@ -6,12 +6,10 @@ import { useMediaQuery, BREAKPOINTS } from '@components/useMediaQuery';
 import { Button, Icon } from '@crayons';
 import PlayIcon from '@images/play.svg';
 
-const VideoLinkModal = ({ onClose, onSave, currentUrl, isOpen }) => {
+const VideoLinkModal = ({ onClose, onSave, currentUrl }) => {
   const [url, setUrl] = useState(currentUrl || '');
   const [error, setError] = useState(null);
   const isWideScreen = useMediaQuery(`(min-width: ${BREAKPOINTS.Medium}px)`);
-
-  if (!isOpen) return null;
 
   const validateUrl = (videoUrl) => {
     if (!videoUrl || !videoUrl.trim()) {
@@ -50,12 +48,6 @@ const VideoLinkModal = ({ onClose, onSave, currentUrl, isOpen }) => {
     onClose();
   };
 
-  const handleCancel = () => {
-    setUrl(currentUrl || '');
-    setError(null);
-    onClose();
-  };
-
   return (
     <div className="crayons-modal crayons-modal--m" data-testid="video-link-modal">
       <div 
@@ -67,7 +59,7 @@ const VideoLinkModal = ({ onClose, onSave, currentUrl, isOpen }) => {
         <div className="crayons-modal__box__header">
           <h2 id="video-modal-title" className="crayons-subtitle-2">Add Cover Video Link</h2>
           <button 
-            onClick={handleCancel} 
+            onClick={onClose}
             className="crayons-btn crayons-btn--ghost crayons-btn--icon"
             style={{maxWidth: '60px'}}
             aria-label="Close"
@@ -146,7 +138,7 @@ const VideoLinkModal = ({ onClose, onSave, currentUrl, isOpen }) => {
               >
                 {currentUrl ? 'Update Link' : 'Add Link'}
               </Button>
-              <Button variant="secondary" onClick={handleCancel} type="button">
+              <Button variant="secondary" onClick={onClose} type="button">
                 Cancel
               </Button>
               {currentUrl && (
@@ -174,7 +166,6 @@ VideoLinkModal.propTypes = {
   onClose: PropTypes.func.isRequired,
   onSave: PropTypes.func.isRequired,
   currentUrl: PropTypes.string,
-  isOpen: PropTypes.bool.isRequired,
 };
 
 export const CoverVideoLink = ({ videoSourceUrl, onVideoUrlChange }) => {
@@ -202,12 +193,13 @@ export const CoverVideoLink = ({ videoSourceUrl, onVideoUrlChange }) => {
           ? labels.change_video || 'Change Video Link'
           : labels.add_video || 'Cover Video Link'}
       </Button>
-      <VideoLinkModal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        onSave={handleSave}
-        currentUrl={videoSourceUrl}
-      />
+      {showModal && (
+        <VideoLinkModal
+          onClose={() => setShowModal(false)}
+          onSave={handleSave}
+          currentUrl={videoSourceUrl}
+        />
+      )}
     </Fragment>
   );
 };
