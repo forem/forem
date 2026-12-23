@@ -1,14 +1,28 @@
 import { initializeFollows } from '../follows';
+import { initializeTagActions } from '../../packs/dashboardTags';
+
+jest.mock('@utilities/showUserAlertModal', () => ({
+  showModalAfterError: jest.fn(),
+  showUserAlertModal: jest.fn(),
+}));
 
 const response = (id, next = '', section = 'following_tags') => ({
   ok: true,
   text: async () => `
     <div id="following-wrapper" data-section="${section}">
-      <div id="follows-${id}"><a href="/t/ruby">Ruby</a></div>
+      ${id ? `<div id="follows-${id}"><a href="/t/ruby">Ruby</a></div>` : ''}
     </div>
     ${next ? `<div data-dashboard-more><a href="/dashboard/following_tags?offset=${next}">More</a></div>` : ''}
   `,
 });
+
+const deferredResponse = () => {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
 
 describe('dashboard follow loading', () => {
   let page;
@@ -21,8 +35,10 @@ describe('dashboard follow loading', () => {
 
   beforeEach(() => {
     document.body.innerHTML = `
-      <main>
-        <div id="following-wrapper" data-section="following_tags"><div id="follows-1">Rails</div></div>
+      <main class="dashboard">
+        <div id="following-wrapper" data-section="following_tags">
+          <div id="follows-1" data-tag-id="1"><button class="follow-button">Rails</button></div>
+        </div>
         <div data-dashboard-more>
           <span role="status" hidden>Failed</span>
           <a href="/dashboard/following_tags?offset=1&per_page=1" data-loading="Loading">More</a>
@@ -127,6 +143,122 @@ describe('dashboard follow loading', () => {
     await flush();
     expect(list.children).toHaveLength(1);
     expect(list.firstElementChild.id).toBe('follows-2');
+  });
+
+  it('discards a page fetched after a tag was removed on the server but before the mutation response', async () => {
+    const pendingPage = deferredResponse();
+    const mutation = deferredResponse();
+    window.fetch
+      .mockReturnValueOnce(pendingPage.promise)
+      .mockReturnValueOnce(mutation.promise)
+      .mockResolvedValueOnce(response(2));
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+
+    intersect();
+    list.querySelector('button').click();
+    expect(window.fetch.mock.calls[0][0]).toContain('offset=1');
+    expect(window.fetch.mock.calls[1][0]).toBe('/follows');
+
+    pendingPage.resolve(response(null));
+    await flush();
+    expect(root.querySelector('[data-dashboard-more]')).not.toBeNull();
+    expect(list.children).toHaveLength(1);
+
+    mutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch).toHaveBeenCalledTimes(3);
+    expect(window.fetch.mock.calls[2][0]).toContain('offset=0');
+    expect(list.firstElementChild.id).toBe('follows-2');
+    expect(list.children).toHaveLength(1);
+    expect(root.querySelector('[data-dashboard-more]')).toBeNull();
+    expect(root.querySelector('[data-dashboard-empty]').hidden).toBe(true);
+  });
+
+  it.each([true, false])(
+    'waits for a pending tag action before requesting a page (successful: %s)',
+    async (successful) => {
+      const mutation = deferredResponse();
+      window.fetch
+        .mockReturnValueOnce(mutation.promise)
+        .mockResolvedValueOnce(response(2));
+      initializeFollows(root, page.signal);
+      initializeTagActions(list);
+
+      list.querySelector('button').click();
+      link.click();
+      intersect();
+      expect(window.fetch).toHaveBeenCalledTimes(1);
+
+      mutation.resolve({ ok: successful });
+      await flush();
+      expect(window.fetch).toHaveBeenCalledTimes(2);
+      expect(window.fetch.mock.calls[1][0]).toContain(
+        `offset=${successful ? 0 : 1}`,
+      );
+      expect(list.children).toHaveLength(successful ? 1 : 2);
+      expect(list.lastElementChild.id).toBe('follows-2');
+      expect(root.querySelector('[data-dashboard-empty]').hidden).toBe(true);
+    },
+  );
+
+  it.each([true, false])(
+    'waits for overlapping tag actions to settle before loading the corrected offset (second successful: %s)',
+    async (successful) => {
+      list.insertAdjacentHTML(
+        'beforeend',
+        '<div id="follows-2" data-tag-id="2"><button class="hide-button">Hide Ruby</button></div>',
+      );
+      link.href = '/dashboard/following_tags?offset=2&per_page=1';
+      const pendingPage = deferredResponse();
+      const firstMutation = deferredResponse();
+      const secondMutation = deferredResponse();
+      window.fetch
+        .mockReturnValueOnce(pendingPage.promise)
+        .mockReturnValueOnce(firstMutation.promise)
+        .mockReturnValueOnce(secondMutation.promise)
+        .mockResolvedValueOnce(response(3));
+      initializeFollows(root, page.signal);
+      initializeTagActions(list);
+
+      intersect();
+      list.querySelector('.follow-button').click();
+      list.querySelector('.hide-button').click();
+      firstMutation.resolve({ ok: true });
+      await flush();
+      expect(window.fetch).toHaveBeenCalledTimes(3);
+      expect(link.href).toContain('offset=1');
+
+      pendingPage.resolve(response(null));
+      await flush();
+      expect(root.querySelector('[data-dashboard-more]')).not.toBeNull();
+      secondMutation.resolve({ ok: successful });
+      await flush();
+      expect(window.fetch).toHaveBeenCalledTimes(4);
+      expect(window.fetch.mock.calls[3][0]).toContain(
+        `offset=${successful ? 0 : 1}`,
+      );
+      expect(list.children).toHaveLength(successful ? 1 : 2);
+      expect(list.lastElementChild.id).toBe('follows-3');
+      expect(root.querySelector('[data-dashboard-empty]').hidden).toBe(true);
+    },
+  );
+
+  it('does not load a deferred page after navigation and releases the detached card', async () => {
+    const mutation = deferredResponse();
+    window.fetch.mockReturnValueOnce(mutation.promise);
+    initializeFollows(root, page.signal);
+    initializeTagActions(list);
+    const card = list.firstElementChild;
+    card.querySelector('button').click();
+    link.click();
+    page.abort();
+    root.remove();
+
+    mutation.resolve({ ok: true });
+    await flush();
+    expect(window.fetch).toHaveBeenCalledTimes(1);
+    expect(card.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('disconnects on navigation without appending a late response or displaying a failure', async () => {

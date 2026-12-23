@@ -81,7 +81,6 @@ async function handleClick({ target, currentTarget: list }) {
       )?.focus();
     }
   } catch {
-    card.removeAttribute('aria-busy');
     if (!card.isConnected) return;
     if (!response) {
       showUserAlertModal(list.dataset.updateError, '', 'OK');
@@ -93,6 +92,9 @@ async function handleClick({ target, currentTarget: list }) {
       action_ing: 'updating',
       action_past: 'updated',
     });
+  } finally {
+    card.removeAttribute('aria-busy');
+    list.dispatchEvent(new CustomEvent('dashboard:tag-action-settled'));
   }
 }
 
