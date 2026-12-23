@@ -109,6 +109,8 @@ module Api
         if image.is_a? String
           permitted_params.delete(:profile_image)
           permitted_params[:remote_profile_image_url] = Images::SafeRemoteProfileImageUrl.call(image)
+        elsif !image.nil? && !file?(image)
+          raise ActionController::ParameterMissing, :profile_image
         end
         permitted_params
       end

@@ -131,6 +131,17 @@ RSpec.describe "Api::V1::Organizations" do
 
           expect(response).to have_http_status(:unprocessable_entity)
         end
+
+        [123, true, false].each do |image|
+          it "rejects #{image.inspect} as a profile image" do
+            expect do
+              post api_organizations_path, params: { organization: org_params.merge(profile_image: image) },
+                                           headers: admin_headers, as: :json
+            end.not_to change(Organization, :count)
+
+            expect(response).to have_http_status(:unprocessable_entity)
+          end
+        end
       end
     end
 
