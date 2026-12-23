@@ -38,7 +38,7 @@ RSpec.describe "Api::V1::Docs::Articles" do
 - **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.
 - **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.
 - **description**: A short summary of the article used for previews and SEO meta description.
-- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`, unless `body_markdown` front matter sets a level. The response includes a `warnings` array when the saved article is `not_disclosed`. An unrecognized value returns `422`. Ignored when AI disclosure is turned off."
+- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`, unless `body_markdown` front matter sets a level. When the saved article is `not_disclosed` and the request did not send this field, the response includes a `warnings` array with the request that adds a disclosure. Send `not_disclosed` to leave the article undisclosed on purpose, without a warning. An unrecognized value returns `422`. Ignored when AI disclosure is turned off."
         operationId "createArticle"
         produces "application/json"
         consumes "application/json"

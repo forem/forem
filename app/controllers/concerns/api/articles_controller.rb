@@ -813,15 +813,20 @@ module Api
 
     # Requiring a value would break existing clients, so creates and updates only
     # warn. The response is the one channel that reaches a client which never
-    # reads /llms.txt.
+    # reads /llms.txt, so it spells out the request that fixes the article.
+    # Sending `not_disclosed` is a deliberate answer and needs no warning.
     def assign_ai_disclosure_warning
       return unless Settings::General.enable_ai_disclosure
       return unless @article.not_disclosed?
+      return if params.dig(:article, :ai_disclosure_level).present?
 
-      @warnings = [
-        "This article has ai_disclosure_level=not_disclosed. Set it to one of: " \
-        "#{Article.ai_disclosure_levels.keys.join(', ')}. See #{URL.url('llms.txt')}"
-      ]
+      levels = Article.ai_disclosure_levels.keys - ["not_disclosed"]
+      @warnings = [<<~WARNING.squish]
+        This article does not say how AI was used. To fix that, send PUT #{URL.url("api/articles/#{@article.id}")} with
+        {"article": {"ai_disclosure_level": "LEVEL"}}, where LEVEL is the one that is true of the article:
+        #{levels.to_sentence(last_word_connector: ' or ', locale: :en)}.
+        To leave it undisclosed on purpose, send not_disclosed. See #{URL.url('llms.txt')}
+      WARNING
     end
 
     def article_params

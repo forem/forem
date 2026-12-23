@@ -53,6 +53,7 @@ describe('<ArticleForm /> AI disclosure', () => {
           schedulingEnabled
           coverImageHeight="420"
           coverImageCrop="1000x420"
+          aiAvailable={false}
           aiDisclosureEnabled
         />,
       );

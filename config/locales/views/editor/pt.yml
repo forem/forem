@@ -76,6 +76,7 @@ pt:
         options_label: Opções avançadas do post
         disclosure: Uso de IA
         ai_options: Opções de declaração de uso de IA
+        disclosure_intro: Tudo bem usar IA nos seus posts. Escolha a opção que melhor descreve como você a usou, para que os leitores saibam o que estão lendo.
         disclosure_required: Informe como a IA foi usada antes de publicar.
         disclosure_evidence: "Encontrado no seu post:"
         disclosure_suggested: Sugerido

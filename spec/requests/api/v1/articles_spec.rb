@@ -2795,6 +2795,42 @@ RSpec.describe "Api::V1::Articles" do
       expect(response.parsed_body["warnings"].first).to include("not_disclosed", URL.url("llms.txt"))
     end
 
+    it "warns with a request that fixes the article" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      create_article
+      article = Article.last
+      warning = response.parsed_body["warnings"].first
+      expect(warning).to include("PUT #{URL.url("api/articles/#{article.id}")}", "no_ai, some_ai or fully_autonomous")
+
+      body = warning[/with (\{.*\}\}),/, 1].sub("LEVEL", "some_ai")
+      put "/api/articles/#{article.id}", params: body, headers: auth_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("warnings")
+      expect(article.reload).to be_some_ai
+    end
+
+    it "does not warn when not_disclosed is sent on purpose, on create or update" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      create_article(ai_disclosure_level: "not_disclosed")
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).not_to have_key("warnings")
+
+      put "/api/articles/#{response.parsed_body['id']}",
+          params: { article: { ai_disclosure_level: "not_disclosed" } }.to_json, headers: auth_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).not_to have_key("warnings")
+    end
+
+    it "warns when a blank level is sent" do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+
+      create_article(ai_disclosure_level: "")
+
+      expect(response.parsed_body["warnings"]).to be_present
+    end
+
     it "does not warn when a level is sent" do
       allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
 

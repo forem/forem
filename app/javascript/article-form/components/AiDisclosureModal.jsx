@@ -71,7 +71,8 @@ export const AiDisclosureModal = ({
     >
       <div className="p-4">
         <p className="fs-base color-base-70 mb-4">
-          Disclose the extent to which artificial intelligence tools were used to research, write, or generate this post.
+          {labels.disclosure_intro ||
+            'It’s fine to use AI in your posts. Choose the option that best describes how you used it, so readers know what they’re reading.'}
         </p>
 
         {onPublish && (
