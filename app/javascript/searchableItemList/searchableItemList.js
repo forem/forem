@@ -1,14 +1,6 @@
 // Used in the reading list
 import { fetchSearch } from '../utilities/search';
 
-const activeSearches = new WeakMap();
-
-function finishSearch(component, request) {
-  if (activeSearches.get(component) !== request) return;
-  activeSearches.delete(component);
-  component.setState({ loading: false });
-}
-
 // Starts the search when the user types in the search box
 export function onSearchBoxType(event) {
   const component = this;
@@ -55,6 +47,14 @@ export function clearSelectedTags(event) {
   const { query, statusView } = component.state;
   component.setState({ selectedTag: '', page: 0, items: [] });
   component.search(query, { page: 0, tags: [], statusView, appendItems: false });
+}
+
+const activeSearches = new WeakMap();
+
+function finishSearch(component, request) {
+  if (activeSearches.get(component) !== request) return;
+  activeSearches.delete(component);
+  component.setState({ loading: false });
 }
 
 // Perform the initial search
