@@ -33,10 +33,11 @@ module Podcasts
     end
 
     def update_published_at(episode, item_data)
-      episode.published_at = item_data.pubDate.to_date
+      timestamp = item_data.published_at
+      return unless timestamp
+
+      episode.published_at = timestamp
       episode.save
-    rescue ArgumentError, NoMethodError => e
-      Rails.logger.error("not a valid date: #{e}")
     end
 
     def cache_episode_data(episode_cache_key, item_data)

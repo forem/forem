@@ -24,6 +24,16 @@ module Podcasts
       end
     end
 
+    def published_at
+      # A time without a date must not be interpreted as today's date.
+      return unless pubDate.to_date
+
+      pubDate.in_time_zone
+    rescue ArgumentError, NoMethodError => e
+      Rails.logger.error("not a valid date: #{e}")
+      nil
+    end
+
     def to_h
       ATTRIBUTES.index_with do |key|
         instance_variable_get("@#{key}")

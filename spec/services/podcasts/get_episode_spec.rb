@@ -63,6 +63,16 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
       expect(ep.published_at.strftime("%Y-%m-%d")).to eq("2019-06-19")
     end
 
+    it "preserves the publication time and offset when filling a missing timestamp" do
+      ep = create(:podcast_episode, published_at: nil, podcast: podcast)
+      allow(podcast).to receive(:existing_episode).and_return(ep)
+      allow(item).to receive(:pubDate).and_return("Wed, 19 Jun 2019 23:45:00 -0400")
+
+      get_episode.call(item: item)
+
+      expect(ep.reload.published_at).to eq(Time.utc(2019, 6, 20, 3, 45))
+    end
+
     it "sets published_at to nil if it is invalid" do
       item2 = build(:podcast_episode_rss_item, pubDate: "hello, robot")
       ep = create(:podcast_episode, published_at: nil, podcast: podcast)
