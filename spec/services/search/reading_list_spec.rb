@@ -237,8 +237,8 @@ RSpec.describe Search::ReadingList, type: :service do
     context "when paginating" do
       let(:articles) { [article, article_1, article_2] }
 
-      before do
-        articles.each { |article| create(:reaction, category: :readinglist, reactable: article, user: user) }
+      let!(:reactions) do
+        articles.map { |item| create(:reaction, category: :readinglist, reactable: item, user: user) }
       end
 
       it "returns paginated items, pre-pagination total count, and empty out-of-bounds results", :aggregate_failures do
@@ -251,6 +251,33 @@ RSpec.describe Search::ReadingList, type: :service do
 
         result = described_class.search_documents(user, page: 99)
         expect(result[:items]).to be_empty
+      end
+
+      it "orders pages by save time and reaction ID even when using a merge join" do
+        saved_at = 1.day.ago
+        reactions.first.update_columns(created_at: saved_at - 1.day)
+        reactions.second.update_columns(created_at: saved_at)
+        reactions.third.update_columns(created_at: saved_at)
+
+        Article.connection.execute("SET LOCAL enable_nestloop = off")
+        Article.connection.execute("SET LOCAL enable_hashjoin = off")
+
+        item_ids = Array.new(3) do |page|
+          described_class.search_documents(user, page: page, per_page: 1)[:items].first[:id]
+        end
+
+        expect(item_ids).to eq(reactions.reverse.map(&:id))
+      end
+
+      it "continues to order text search results by relevance" do
+        article.update_columns(title: "Quartzneedle", body_markdown: "First article")
+        article_1.update_columns(title: "Second article", body_markdown: "Quartzneedle")
+        reactions.first.update_columns(created_at: 2.days.ago)
+        reactions.second.update_columns(created_at: 1.day.ago)
+
+        result = described_class.search_documents(user, term: "quartzneedle")
+
+        expect(extract_from_results(result, :path)).to eq([article.path, article_1.path])
       end
     end
 
