@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:mailer_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
   let(:notify_mailer) do
     instance_double(
@@ -75,7 +80,6 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     expect(user).to be_suspended
     expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(user.id).once
 
-    other_user = create(:user, :without_profile, profile_image: nil)
     manage_roles_for(other_user, user_status: "Spammer")
     expect(other_user).to be_suspended
     expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(other_user.id).once
@@ -235,7 +239,8 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     end
 
     it "resolves spam reports, confirms flag reactions, and removes spammer notifications", :aggregate_failures do
-      spam_user = create(:user, profile_image: nil)
+      spam_user = other_user
+      spam_user.create_profile!
       spam_article = create(:article, user: spam_user, with_tags: false, with_main_image: false)
       report = create(:feedback_message, category: "spam", status: "Open", reported_url: URL.url(spam_article.path))
       flag = create(:reaction, category: "vomit", status: "valid", reactable: spam_article, user: admin)
