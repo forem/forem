@@ -1,5 +1,6 @@
 import { h, cloneElement } from 'preact';
 import { useState, useLayoutEffect, useRef } from 'preact/hooks';
+import { tryExecCommand } from '@utilities/tryExecCommand';
 import { ImageUploader } from '../../article-form/components/ImageUploader';
 import {
   markdownSyntaxFormatters,
@@ -245,16 +246,11 @@ export const MarkdownToolbar = ({
     textArea.focus({ preventScroll: true });
     textArea.setSelectionRange(editSelectionStart, editSelectionEnd);
 
-    try {
-      // We first try to use execCommand which allows the change to be correctly added to the undo queue.
-      // document.execCommand is deprecated, but the API which will eventually replace it is still incoming (https://w3c.github.io/input-events/)
-      if (replaceSelectionWith === '') {
-        document.execCommand('delete', false);
-      } else {
-        document.execCommand('insertText', false, replaceSelectionWith);
-      }
-    } catch {
-      // In the event of any error using execCommand, we make sure the text area updates (but undo queue will not)
+    const applied =
+      replaceSelectionWith === ''
+        ? tryExecCommand('delete', false)
+        : tryExecCommand('insertText', false, replaceSelectionWith);
+    if (!applied) {
       textArea.value = getNewTextAreaValueWithEdits({
         textAreaValue: textArea.value,
         editSelectionStart,

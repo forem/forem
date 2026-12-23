@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { render, waitFor } from '@testing-library/preact';
+import { render, waitFor, fireEvent } from '@testing-library/preact';
 import { userEvent } from '@testing-library/user-event';
 
 import '@testing-library/jest-dom';
@@ -255,5 +255,59 @@ describe('<AutocompleteTriggerTextArea />', () => {
 
     await waitFor(() => expect(getAllByRole('option')).toHaveLength(2));
     expect(queryByRole('option', { name: 'three' })).toBeNull();
+  });
+  it('inserts a mention when the native editing command returns false', async () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn(() => false);
+    try {
+      const { getByRole, findByRole } = render(
+        <AutocompleteTriggerTextArea
+          triggerCharacter="@"
+          searchInstructionsMessage="Type to search for a user"
+          fetchSuggestions={async () => [{ name: 'option1', value: 'option1' }]}
+          aria-label="Example text area"
+        />,
+      );
+      const textarea = getByRole('textbox', { name: 'Example text area' });
+      await userEvent.type(textarea, '@op');
+      expect(textarea).toHaveValue('@op');
+      const option = await findByRole('option');
+      option.click();
+      await waitFor(() => expect(textarea).toHaveValue('@option1 '));
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
+  it('keeps the text after a mention and notifies the input listener when the command throws', async () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn(() => {
+      throw new Error('unsupported');
+    });
+    try {
+      const onChange = jest.fn();
+      const { getByRole, findByRole } = render(
+        <AutocompleteTriggerTextArea
+          triggerCharacter="@"
+          searchInstructionsMessage="Type to search for a user"
+          fetchSuggestions={async () => [{ name: 'option1', value: 'option1' }]}
+          aria-label="Example text area"
+          onChange={onChange}
+        />,
+      );
+      const textarea = getByRole('textbox', { name: 'Example text area' });
+      textarea.value = '@op world';
+      textarea.focus();
+      textarea.setSelectionRange(3, 3);
+      fireEvent.input(textarea);
+      const option = await findByRole('option');
+      onChange.mockClear();
+      option.click();
+      await waitFor(() => expect(textarea).toHaveValue('@option1  world'));
+      expect(textarea.selectionStart).toBe(9);
+      expect(textarea.selectionEnd).toBe(9);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
   });
 });

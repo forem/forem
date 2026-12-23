@@ -195,4 +195,68 @@ describe('<MarkdownToolbar />', () => {
     expect(getByRole('menuitem', { name: 'Some link' })).toBeInTheDocument();
     expect(getByRole('menuitem', { name: 'Some button' })).toBeInTheDocument();
   });
+  it.each([
+    ['Bold', 'hello', 0, 5, '**hello**', 2, 7, 'insertText'],
+    ['Ordered list', '1. ', 3, 3, '', 0, 0, 'delete'],
+  ])(
+    'applies %s formatting when the native editing command returns false',
+    (
+      label,
+      initialValue,
+      start,
+      end,
+      expected,
+      cursorStart,
+      cursorEnd,
+      cmd,
+    ) => {
+      const originalExecCommand = document.execCommand;
+      document.execCommand = jest.fn(() => false);
+      try {
+        const { getByLabelText } = render(
+          <div>
+            <textarea id="markdown-body" defaultValue={initialValue} />
+            <MarkdownToolbar textAreaId="markdown-body" />
+          </div>,
+        );
+        const textarea = document.getElementById('markdown-body');
+        const onInput = jest.fn();
+        textarea.addEventListener('input', onInput);
+        textarea.setSelectionRange(start, end);
+        getByLabelText(label).click();
+        expect(document.execCommand).toHaveBeenCalledWith(
+          cmd,
+          false,
+          ...(cmd === 'delete' ? [] : [expected]),
+        );
+        expect(textarea).toHaveValue(expected);
+        expect(textarea.selectionStart).toBe(cursorStart);
+        expect(textarea.selectionEnd).toBe(cursorEnd);
+        expect(onInput).toHaveBeenCalledTimes(1);
+      } finally {
+        document.execCommand = originalExecCommand;
+      }
+    },
+  );
+  it('keeps the native change when the editing command succeeds', () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn((_command, _showUI, text) => {
+      document.getElementById('markdown-body').setRangeText(text);
+      return true;
+    });
+    try {
+      const { getByLabelText } = render(
+        <div>
+          <textarea id="markdown-body" defaultValue="hello" />
+          <MarkdownToolbar textAreaId="markdown-body" />
+        </div>,
+      );
+      const textarea = document.getElementById('markdown-body');
+      textarea.setSelectionRange(0, 5);
+      getByLabelText('Bold').click();
+      expect(textarea).toHaveValue('**hello**');
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
 });
