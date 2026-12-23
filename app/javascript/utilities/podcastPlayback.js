@@ -215,13 +215,17 @@ export function initializePodcastPlayback() {
     }
     saveMediaState(currentState);
 
+    setPlaybackRate(audio, currentState.playbackRate);
+  }
+
+  function setPlaybackRate(audio, rate) {
     if (window.Forem.Runtime.podcastMessage) {
       window.Forem.Runtime.podcastMessage({
         action: 'rate',
-        rate: currentState.playbackRate.toString(),
+        rate: rate.toString(),
       });
     } else {
-      audio.playbackRate = currentState.playbackRate;
+      audio.playbackRate = rate;
     }
   }
 
@@ -537,6 +541,13 @@ export function initializePodcastPlayback() {
       audio.currentTime = currentState.currentTime || 0;
     }
     loadAudio(audio);
+    // The saved player markup retains the selected speed, but a new audio element starts at 1x.
+    const savedSpeed = Number(
+      getById('audiocontent').querySelector('#speed')?.dataset.speed,
+    );
+    if ([0.5, 1, 1.5, 2].includes(savedSpeed)) {
+      setPlaybackRate(audio, savedSpeed);
+    }
     if (currentState.playing) {
       playAudio(audio).catch(() => {
         pausePodcastBar();
