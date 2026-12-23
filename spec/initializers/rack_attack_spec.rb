@@ -14,6 +14,17 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
 
   before { allow(Honeycomb).to receive(:add_field) }
 
+  # Pins the configured per-minute budget, then lowers it to one request above the
+  # strictest default throttle it replaces, so the bypass and the 429 boundary are
+  # still exercised end to end without replaying the full budget.
+  def stub_per_minute_limit(name, configured:, above:)
+    throttle = Rack::Attack.throttles.fetch(name)
+    expect([throttle.limit, throttle.period]).to eq([configured, 1.minute.to_i])
+    limit = above.map { |default_name| Rack::Attack.throttles.fetch(default_name).limit }.max + 1
+    allow(throttle).to receive(:limit).and_return(limit)
+    limit
+  end
+
   describe "search_throttle" do
     it "throttles signed-out /search endpoints after 4 requests per second based on IP" do
       Timecop.freeze do
@@ -143,10 +154,12 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
     it "allows up to 60 requests per minute for signed-in users on /search/feed_content", :aggregate_failures do
       sign_in create(:user)
       headers = { "HTTP_FASTLY_CLIENT_IP" => "192.0.2.1" }
+      minute_limit = stub_per_minute_limit("search_feed_content_throttle_signed_in",
+                                           configured: 60, above: %w[search_feed_content_throttle])
 
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
-        valid_responses = (1..60).map do |i|
+        valid_responses = (1..minute_limit).map do |i|
           Timecop.travel(start_time + (i * 0.5).seconds)
           get "/search/feed_content", params: params, headers: headers
         end
@@ -1006,10 +1019,14 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
       end
 
       Rack::Attack.cache.store.clear
+      minute_limit = stub_per_minute_limit(
+        "api_key_single_resource_admin_throttle_per_minute",
+        configured: 240, above: %w[api_key_throttle_per_minute api_throttle_signed_in_per_minute],
+      )
 
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
-        valid_minute = (1..240).map do |i|
+        valid_minute = (1..minute_limit).map do |i|
           Timecop.travel(start_time + ((i / 20) * 2).seconds)
           get api_articles_path, headers: headers
         end
@@ -1026,10 +1043,16 @@ RSpec.describe Rack, ".attack", :throttle, type: :request do
       allow(Articles::ApiSearchQuery).to receive(:call).and_return(Article.none)
       bot_secret = create_bot_secret(resource_class: SpamReport, allow: %w[submit])
       headers = { "HTTP_FASTLY_CLIENT_IP" => "10.2.0.11", "api-key" => bot_secret.secret }
+      minute_limit = stub_per_minute_limit(
+        "api_search_single_resource_admin_key_throttle_per_minute",
+        configured: 120,
+        above: %w[api_search_signed_in_throttle_per_minute api_search_key_throttle_per_minute
+                  api_key_throttle_per_minute api_throttle_signed_in_per_minute],
+      )
 
       Timecop.freeze do
         start_time = Time.current.beginning_of_minute
-        valid_responses = (1..120).map do |i|
+        valid_responses = (1..minute_limit).map do |i|
           Timecop.travel(start_time + ((i / 10) * 2).seconds)
           get "/api/articles/search", params: { q: "ruby" }, headers: headers
         end
