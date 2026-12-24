@@ -1,12 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::UserQueriesController, type: :controller do
   include Devise::Test::ControllerHelpers
-  let(:admin_user) { create(:user, :super_admin) }
-  let(:user) { create(:user) }
-  let(:user_query) { create(:user_query, created_by: admin_user) }
+
+  let_it_be(:admin_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_query, refind: true) { create(:user_query, created_by: admin_user) }
 
   before do
+    admin_user.roles.load
     sign_in admin_user
   end
 
@@ -50,30 +56,18 @@ RSpec.describe Admin::UserQueriesController, type: :controller do
   end
 
   describe "GET #show" do
-    it "returns a successful response" do
+    it "returns success, assigns the user query, and calculates estimated count", :aggregate_failures do
       get :show, params: { id: user_query.id }
       expect(response).to be_successful
-    end
-
-    it "assigns the user query" do
-      get :show, params: { id: user_query.id }
       expect(assigns(:user_query)).to eq(user_query)
-    end
-
-    it "calculates estimated count" do
-      get :show, params: { id: user_query.id }
       expect(assigns(:estimated_count)).to be >= 0
     end
   end
 
   describe "GET #new" do
-    it "returns a successful response" do
+    it "returns success and assigns a new user query", :aggregate_failures do
       get :new
       expect(response).to be_successful
-    end
-
-    it "assigns a new user query" do
-      get :new
       expect(assigns(:user_query)).to be_a_new(UserQuery)
     end
   end
@@ -225,27 +219,20 @@ RSpec.describe Admin::UserQueriesController, type: :controller do
   end
 
   describe "POST #test_execute" do
-    let!(:test_users) { create_list(:user, 5) }
+    let_it_be(:test_users) { create_list(:user, 3, :without_profile, profile_image: nil) }
 
-    it "returns a successful response" do
-      post :test_execute, params: { id: user_query.id, limit: 3 }
-      expect(response).to be_successful
-    end
-
-    it "assigns test users" do
-      # Create a working query
+    it "executes successfully, assigns test users, and sets a success notice", :aggregate_failures do
       working_query = create(:user_query,
                              name: "Working Test Query",
                              query: "SELECT id FROM users ORDER BY id LIMIT 10",
                              created_by: admin_user)
 
-      # Ensure we have some test users
-      test_users # This creates the test users
-
       post :test_execute, params: { id: working_query.id, limit: 3 }
 
+      expect(response).to be_successful
       expect(assigns(:test_users)).to be_present
       expect(assigns(:test_users).count).to be > 0
+      expect(flash[:notice]).to match(/Query executed successfully/)
     end
 
     it "handles execution errors gracefully" do
@@ -256,37 +243,15 @@ RSpec.describe Admin::UserQueriesController, type: :controller do
       expect(assigns(:execution_errors)).to be_present
       expect(flash[:alert]).to be_present
     end
-
-    it "sets success notice for successful execution" do
-      # Create a working query
-      working_query = create(:user_query,
-                             name: "Success Test Query",
-                             query: "SELECT id FROM users ORDER BY id LIMIT 5",
-                             created_by: admin_user)
-
-      # Ensure we have some test users
-      test_users # This creates the test users
-
-      post :test_execute, params: { id: working_query.id, limit: 2 }
-      expect(flash[:notice]).to match(/Query executed successfully/)
-    end
   end
 
   describe "PATCH #toggle_active" do
-    it "toggles the active status" do
+    it "toggles active status, redirects to the user query, and sets a notice", :aggregate_failures do
       expect(user_query.active).to be true
       patch :toggle_active, params: { id: user_query.id }
       user_query.reload
       expect(user_query.active).to be false
-    end
-
-    it "redirects to the user query" do
-      patch :toggle_active, params: { id: user_query.id }
       expect(response).to redirect_to(admin_user_query_path(user_query))
-    end
-
-    it "sets appropriate notice" do
-      patch :toggle_active, params: { id: user_query.id }
       expect(flash[:notice]).to eq("User query was successfully deactivated.")
     end
   end
