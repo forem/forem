@@ -626,48 +626,29 @@ module ApplicationHelper
   end
 
   def header_sign_up_link(path)
-    if (custom_org = request.env["forem.custom_domain_org"]).present?
-      main_app_path = OrgCustomDomainConstraint.main_app_path(
-        custom_org,
-        path: request.path,
-        query: OrgCustomDomainConstraint.allowed_redirect_query(request.query_string),
-        page_suffix: request.env["forem.custom_domain_page_suffix"],
-      )
-      return URL.url(path) if main_app_path.blank?
-
-      uri = URI.parse(URL.url(path))
-      query_params = Rack::Utils.parse_nested_query(uri.query)
-      query_params["redirect_uri"] ||= main_app_path
-      uri.query = query_params.to_query
-      uri.to_s
+    if request.env["forem.custom_domain_org"].present?
+      URL.url(path)
     else
       subforem_aware_sign_up_url(path)
     end
-  rescue URI::InvalidURIError, Rack::Utils::ParameterTypeError, Rack::Utils::InvalidParameterError
-    URL.url(path)
   end
 
-  # Rendered inside the shared 24h `footer-and-signup-modal` fragment cache
-  # (keyed by host and subforem, not request.path). On custom domains, keep the
-  # link relative so the cached fragment stays path-independent and clicks go
-  # through ApplicationController#redirect_custom_domain_non_profile_pages with
-  # the browser's same-origin Referer (which also stays fresh after InstantClick).
-  def signup_modal_sign_up_link(path)
-    return path if request.env["forem.custom_domain_org"].present?
-
-    subforem_aware_sign_up_url(path)
-  end
-
-  def custom_domain_main_app_url(custom_org, page_suffix: nil)
+  def custom_domain_main_app_url(custom_org)
     return unless custom_org.present?
 
-    main_path = OrgCustomDomainConstraint.main_app_path(
-      custom_org,
-      path: request.path,
-      query: request.query_string,
-      page_suffix: page_suffix,
-    )
-    URL.url(main_path)
+    path = request.path.to_s
+    query = request.query_string.present? ? "?#{request.query_string}" : ""
+    main_path = if path == "/" || path.blank?
+                  "/#{custom_org.slug}"
+                elsif path.start_with?("/p/")
+                  "/#{custom_org.slug}#{path}"
+                elsif path.start_with?("/#{custom_org.slug}/") || path == "/#{custom_org.slug}"
+                  path
+                else
+                  "/#{custom_org.slug}#{path.start_with?('/') ? path : "/#{path}"}"
+                end
+
+    URL.url("#{main_path}#{query}")
   end
 
   def main_stylesheets_fingerprint
