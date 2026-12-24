@@ -438,6 +438,55 @@
         }
       }
 
+      function extractYouTubeId(urlStr) {
+        try {
+          const u = new URL(urlStr, window.location.origin);
+          if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("/")[0];
+          const embedMatch = u.pathname.match(/\/embed\/([A-Za-z0-9_-]{11})/);
+          if (embedMatch) return embedMatch[1];
+          return u.searchParams.get("v");
+        } catch (_) { return null; }
+      }
+
+      const embedVideoId = extractYouTubeId(IFRAME_SRC);
+      if (embedVideoId) {
+        document.addEventListener("click", function(e) {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          const link = e.target.closest(".event-body-card a[href]");
+          if (!link) return;
+          const linkVid = extractYouTubeId(link.href);
+          if (linkVid !== embedVideoId) return;
+          let tParam = null;
+          try { tParam = new URL(link.href).searchParams.get("t"); } catch (_) {}
+          if (!tParam) return;
+          const seconds = parseInt(tParam.replace(/s$/i, ""), 10);
+          if (Number.isNaN(seconds) || seconds < 0) return;
+          const iframe = document.querySelector("#player-container-post-" + EVENT_ID + " iframe");
+          if (!iframe || !iframe.contentWindow) {
+            console.warn("[event-timestamp-seek] iframe not found for event", EVENT_ID);
+            return;
+          }
+          e.preventDefault();
+          document.querySelectorAll(".event-chapter-row.is-active").forEach(function(el) {
+            el.classList.remove("is-active");
+            el.removeAttribute("aria-current");
+          });
+          if (link.classList.contains("event-chapter-row")) {
+            link.classList.add("is-active");
+            link.setAttribute("aria-current", "true");
+            const statusEl = document.getElementById("event-chapters-status-" + EVENT_ID);
+            if (statusEl) {
+              statusEl.textContent = "Jumped to " + (link.dataset.chapterLabel || "") + ": " + (link.dataset.chapterTitle || "");
+            }
+          }
+          const targetOrigin = new URL(iframe.src).origin;
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }), targetOrigin);
+          iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), targetOrigin);
+          const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          iframe.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+        });
+      }
+
       window.liveStreamIntervals = window.liveStreamIntervals || {};
       if (window.liveStreamIntervals[EVENT_ID]) {
         clearInterval(window.liveStreamIntervals[EVENT_ID]);
