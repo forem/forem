@@ -12,6 +12,7 @@
 //= link admin.css
 //= link ai_chat.css
 //= link embed_editor.css
+//= link profile_studio.css
 //= link tags.css
 //= link s3_direct_upload.css
 //= link setup-mode.css
@@ -23,4 +24,3 @@
 //= link katex.css
 //= link icon.png
 //= link_tree ../builds
-
