@@ -392,6 +392,9 @@
               // ignore
             }
 
+            iframe.addEventListener("load", function() {
+              iframe.dataset.playerLoaded = "true";
+            });
             iframe.src = finalSrc;
             iframe.title = <%= event.title.to_json.html_safe %>;
             iframe.allow = "autoplay; fullscreen; picture-in-picture";
@@ -451,8 +454,8 @@
             return shortMatch ? shortMatch[1] : null;
           }
           if (!YOUTUBE_EMBED_HOSTS.includes(host)) return null;
-          const embedMatch = u.pathname.match(/^\/embed\/([A-Za-z0-9_-]{11})\/?$/);
-          if (embedMatch) return embedMatch[1];
+          const pathMatch = u.pathname.match(/^\/(?:embed|live|v|shorts)\/([A-Za-z0-9_-]{11})\/?$/);
+          if (pathMatch) return pathMatch[1];
           if (u.pathname === "/watch") {
             const vid = u.searchParams.get("v");
             return vid && YOUTUBE_VIDEO_ID_RE.test(vid) ? vid : null;
@@ -485,8 +488,7 @@
           const seconds = parseInt(tParam.replace(/s$/i, ""), 10);
           if (Number.isNaN(seconds) || seconds < 0 || seconds > 86400) return;
           const iframe = document.querySelector("#player-container-post-" + EVENT_ID + " iframe");
-          if (!iframe || !iframe.contentWindow) {
-            console.warn("[event-timestamp-seek] iframe not found for event", EVENT_ID);
+          if (!iframe || !iframe.contentWindow || iframe.dataset.playerLoaded !== "true") {
             return;
           }
           if (extractYouTubeId(iframe.src) !== embedVideoId) return;
@@ -501,13 +503,18 @@
             el.classList.remove("is-active");
             el.removeAttribute("aria-current");
           });
-          if (link.classList.contains("event-chapter-row")) {
-            link.classList.add("is-active");
-            link.setAttribute("aria-current", "true");
-            const statusEl = document.getElementById("event-chapters-status-" + EVENT_ID);
-            if (statusEl) {
-              statusEl.textContent = "Jumped to " + (link.dataset.chapterLabel || "") + ": " + (link.dataset.chapterTitle || "");
-            }
+          const activeRow = link.classList.contains("event-chapter-row")
+            ? link
+            : document.querySelector('.event-chapter-row[data-seek-seconds="' + seconds + '"]');
+          if (activeRow) {
+            activeRow.classList.add("is-active");
+            activeRow.setAttribute("aria-current", "true");
+          }
+          const statusEl = document.getElementById("event-chapters-status-" + EVENT_ID);
+          if (statusEl) {
+            statusEl.textContent = activeRow
+              ? "Requested jump to " + (activeRow.dataset.chapterLabel || "") + ": " + (activeRow.dataset.chapterTitle || "")
+              : "Requested jump to " + seconds + " seconds";
           }
           iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }), targetOrigin);
           iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), targetOrigin);

@@ -90,4 +90,20 @@ RSpec.describe "Event chapters and timestamp seeking" do
     expect(response).to have_http_status(:ok)
     expect(Nokogiri::HTML(response.body).at_css(".event-chapters")).to be_nil
   end
+
+  it "renders non-interactive chapter text when the stream is not YouTube" do
+    twitch_talk = create(
+      :event,
+      type_of: :live_stream,
+      primary_stream_url: "https://player.twitch.tv/?channel=devcommunity&parent=dev.to",
+      data: { "chapters" => [{ "seconds" => 60, "title" => "Kickoff" }] },
+    )
+
+    get twitch_talk.path
+
+    expect(response).to have_http_status(:ok)
+    doc = Nokogiri::HTML(response.body)
+    expect(doc.css(".event-chapters a.event-chapter-row")).to be_empty
+    expect(doc.css(".event-chapters div.event-chapter-row").text).to include("01:00", "Kickoff")
+  end
 end
