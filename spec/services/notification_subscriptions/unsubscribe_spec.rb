@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe NotificationSubscriptions::Unsubscribe, type: :service do
-  let(:current_user) { create(:user) }
-  let(:another_user) { create(:user) }
-  let(:article) { create(:article, user: current_user) }
-  let!(:subscription) { create(:notification_subscription, user: current_user, notifiable: article) }
+  let_it_be(:current_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: current_user, with_tags: false, with_main_image: false) }
+  let_it_be(:subscription, refind: true) { create(:notification_subscription, user: current_user, notifiable: article) }
 
   context "when a valid subscription ID is provided" do
     it "destroys the notification subscription" do
