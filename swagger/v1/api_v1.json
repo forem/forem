@@ -13249,6 +13249,7 @@
                 },
                 "minItems": 768,
                 "maxItems": 768,
+                "nullable": true,
                 "writeOnly": true
               },
               "event_name_slug": {
