@@ -25,15 +25,20 @@
    )
    yt_id = yt_match && yt_match[1] %>
 <section class="event-chapters" aria-labelledby="event-chapters-heading">
-  <h3 id="event-chapters-heading" class="event-chapters__heading">Chapters</h3>
-  <span class="screen-reader-only" id="event-chapters-status-<%= event.id %>" aria-live="polite"></span>
+  <h3 id="event-chapters-heading" class="event-chapters__heading"><%= t("views.events.chapters.heading") %></h3>
   <ol class="event-chapters__list">
     <% valid_chapters.each do |ch| %>
       <% sec = ch[:seconds]
          title = ch[:title]
          summary = ch[:summary]
-         mm, ss = sec.divmod(60)
-         label = format("%02d:%02d", mm, ss) %>
+         label = if sec >= 3600
+                   hh, rem = sec.divmod(3600)
+                   mm, ss = rem.divmod(60)
+                   format("%d:%02d:%02d", hh, mm, ss)
+                 else
+                   mm, ss = sec.divmod(60)
+                   format("%02d:%02d", mm, ss)
+                 end %>
       <li>
         <% if yt_id %>
           <a href="https://www.youtube.com/watch?v=<%= yt_id %>&t=<%= sec %>s"
@@ -41,7 +46,7 @@
              data-seek-seconds="<%= sec %>"
              data-chapter-label="<%= label %>"
              data-chapter-title="<%= title %>"
-             aria-label="Jump to <%= label %>: <%= title %>"
+             aria-label="<%= t("views.events.chapters.jump_to", label: label, title: title) %>"
              target="_blank"
              rel="noopener noreferrer">
             <span class="event-chapter-row__time tabular-nums"><%= label %></span>

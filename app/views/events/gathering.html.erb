@@ -24,6 +24,7 @@
         <div class="crayons-article__body text-styles">
           <%= @event.body_html %>
         </div>
+        <%= render "chapters", event: @event if @event.primary_stream_url.present? %>
       </article>
 
       <% preload_tag_colors(@event_articles.to_a + @articles.to_a) %>

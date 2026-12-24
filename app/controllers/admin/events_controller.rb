@@ -305,7 +305,7 @@ module Admin
       success = false
       missing = []
       @event.with_lock do
-        @event.assign_attributes(event_params)
+        @event.assign_attributes(event_params_for_update)
         hierarchy_context = EventPolicy.hierarchy_context_for(@event, parent_ids: parent_ids)
         missing = EventPolicy.new(current_user, @event).missing_sub_permissions(:save, **hierarchy_context)
         raise ActiveRecord::Rollback if missing.any?
@@ -318,6 +318,15 @@ module Admin
         success = true
       end
       [success, missing]
+    end
+
+    def event_params_for_update
+      permitted = event_params
+      submitted_data = permitted[:data]
+      return permitted unless submitted_data.is_a?(ActionController::Parameters) && @event.data.is_a?(Hash)
+
+      permitted[:data] = ActionController::Parameters.new(@event.data.merge(submitted_data.to_h)).permit!
+      permitted
     end
 
     def event_params

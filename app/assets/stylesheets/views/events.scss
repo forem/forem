@@ -1617,7 +1617,6 @@ body.default-header:has(#page-content .event-top-nav) {
     color: inherit;
     transition: background-color 0.12s ease;
 
-    &:hover,
     &.is-active {
       background: var(--base-0);
     }
@@ -1629,7 +1628,8 @@ body.default-header:has(#page-content .event-top-nav) {
 
     &__time {
       flex-shrink: 0;
-      width: 3.25rem;
+      min-width: 3.25rem;
+      white-space: nowrap;
       font-family: var(--ff-monospace);
       font-size: var(--fs-s);
       font-weight: 600;
@@ -1655,6 +1655,10 @@ body.default-header:has(#page-content .event-top-nav) {
       color: var(--base-70);
       line-height: 1.5;
     }
+  }
+
+  a.event-chapter-row:hover {
+    background: var(--base-0);
   }
 
   #event-speakers,

@@ -119,6 +119,7 @@
           </div>
         </div>
         <div class="player-container-post w-100 h-100" id="player-container-post-<%= event.id %>"></div>
+        <span class="screen-reader-only" id="event-chapters-status-<%= event.id %>" aria-live="polite"></span>
       <% else %>
         <div class="stream-coming-soon stream-coming-soon--placeholder"
              style="<%= safe_backdrop ? "--stream-backdrop-image: url('#{ERB::Util.html_escape(safe_backdrop)}');" : "" %>">
@@ -441,6 +442,8 @@
         }
       }
 
+      const REQUESTED_JUMP_CHAPTER_TMPL = <%= t("views.events.chapters.requested_jump_to_chapter", label: "__LABEL__", title: "__TITLE__").to_json.html_safe %>;
+      const REQUESTED_JUMP_SECONDS_TMPL = <%= t("views.events.chapters.requested_jump_to_seconds", seconds: "__SECONDS__").to_json.html_safe %>;
       const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
       const YOUTUBE_EMBED_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"];
 
@@ -513,8 +516,10 @@
           const statusEl = document.getElementById("event-chapters-status-" + EVENT_ID);
           if (statusEl) {
             statusEl.textContent = activeRow
-              ? "Requested jump to " + (activeRow.dataset.chapterLabel || "") + ": " + (activeRow.dataset.chapterTitle || "")
-              : "Requested jump to " + seconds + " seconds";
+              ? REQUESTED_JUMP_CHAPTER_TMPL
+                .replace("__LABEL__", activeRow.dataset.chapterLabel || "")
+                .replace("__TITLE__", activeRow.dataset.chapterTitle || "")
+              : REQUESTED_JUMP_SECONDS_TMPL.replace("__SECONDS__", String(seconds));
           }
           iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }), targetOrigin);
           iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), targetOrigin);
@@ -522,6 +527,14 @@
           iframe.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
         };
         document.addEventListener("click", window.eventTimestampSeekHandler);
+      }
+
+      const initialIframe = document.querySelector("#player-container-post-" + EVENT_ID + " iframe");
+      if (initialIframe) {
+        delete initialIframe.dataset.playerLoaded;
+        initialIframe.addEventListener("load", function() {
+          initialIframe.dataset.playerLoaded = "true";
+        });
       }
 
       window.liveStreamIntervals = window.liveStreamIntervals || {};

@@ -106,4 +106,60 @@ RSpec.describe "Event chapters and timestamp seeking" do
     expect(doc.css(".event-chapters a.event-chapter-row")).to be_empty
     expect(doc.css(".event-chapters div.event-chapter-row").text).to include("01:00", "Kickoff")
   end
+
+  it "formats multi-hour timestamps as H:MM:SS and renders chapters on gathering pages", :aggregate_failures do
+    conf = create(
+      :event,
+      type_of: :conference,
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      data: { "chapters" => [{ "seconds" => 7265, "title" => "Closing Keynote" }] },
+    )
+
+    get conf.path
+
+    expect(response).to have_http_status(:ok)
+    doc = Nokogiri::HTML(response.body)
+    row = doc.at_css(".event-body-card .event-chapters a.event-chapter-row")
+    expect(row).to be_present
+    expect(row.text).to include("2:01:05", "Closing Keynote")
+    expect(row["aria-label"]).to eq("Jump to 2:01:05: Closing Keynote")
+    expect(doc.at_css("#event-chapters-status-#{conf.id}")).to be_present
+  end
+
+  it "still renders the screen-reader seek status region when an event has no chapters" do
+    plain = create(
+      :event,
+      type_of: :live_stream,
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      data: {},
+    )
+
+    get plain.path
+
+    expect(response).to have_http_status(:ok)
+    expect(Nokogiri::HTML(response.body).at_css("#event-chapters-status-#{plain.id}")).to be_present
+  end
+
+  it "preserves stored chapters when an admin updates other event fields via Admin UI", :aggregate_failures do
+    admin = create(:user, :super_admin)
+    sign_in admin
+
+    patch admin_event_path(talk), params: {
+      event: {
+        title: "Scaling SQLite in Production (Edited)",
+        data: { location: "Remote" }
+      }
+    }
+
+    expect(response).to have_http_status(:found)
+    talk.reload
+    expect(talk.title).to eq("Scaling SQLite in Production (Edited)")
+    expect(talk.data["location"]).to eq("Remote")
+    expect(talk.data["chapters"]).to eq([
+                                          { "seconds" => 0, "title" => "Introduction",
+                                            "summary" => "Why SQLite works for read-heavy workloads." },
+                                          { "seconds" => 125, "title" => "WAL Mode & Indexing",
+                                            "summary" => "Tuning FTS5 and concurrent reads." },
+                                        ])
+  end
 end
