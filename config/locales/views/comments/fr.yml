@@ -166,3 +166,17 @@ fr:
           one: "%{count}%{start}\_commentaire%{end}"
           other: "%{count}%{start}\_commentaires%{end}"
         title: Comments
+      discussion:
+        filter_aria_label: Filtrer la discussion
+        sort_aria_label: Trier la discussion
+        filters:
+          all: Tous les commentaires
+          author: Réponses de l'auteur
+          author_count: "Réponses de l'auteur (%{total})"
+        sort:
+          top: Meilleurs
+          latest: Plus récents
+          oldest: Plus anciens
+        empty:
+          author: Aucun fil avec des réponses de l'auteur pour le moment.
+          show_all: Voir tous les commentaires

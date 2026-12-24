@@ -153,6 +153,48 @@
       <% else %>
         <%= render "form", commentable: @commentable, commentable_type: "Article" %>
       <% end %>
+
+      <% if @commentable.present? && (@discussion_has_comments || @discussion_filter != "all") %>
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-0 border-b-1 border-solid border-base-10" data-testid="discussion-controls">
+          <% if @discussion_author_ids.any? %>
+            <nav class="crayons-tabs crayons-tabs--wrapped" aria-label="<%= t("views.comments.discussion.filter_aria_label") %>" data-testid="discussion-filter-nav">
+              <ul class="crayons-tabs__list flex-wrap">
+                <% author_label = if @author_threads_count.positive?
+                                    t("views.comments.discussion.filters.author_count", total: number_with_delimiter(@author_threads_count))
+                                  else
+                                    t("views.comments.discussion.filters.author")
+                                  end %>
+                <% [["all", t("views.comments.discussion.filters.all")],
+                    ["author", author_label]].each do |filter, label| %>
+                  <li>
+                    <%= link_to label,
+                                discussion_comments_path(filter: filter),
+                                class: class_names("crayons-tabs__item", "crayons-tabs__item--current" => @discussion_filter == filter),
+                                data: { text: label },
+                                aria: { current: ("page" if @discussion_filter == filter) } %>
+                  </li>
+                <% end %>
+              </ul>
+            </nav>
+          <% end %>
+
+          <nav class="crayons-tabs crayons-tabs--wrapped" aria-label="<%= t("views.comments.discussion.sort_aria_label") %>" data-testid="discussion-sort-nav">
+            <ul class="crayons-tabs__list flex-wrap">
+              <% [["top", t("views.comments.discussion.sort.top")],
+                  ["latest", t("views.comments.discussion.sort.latest")],
+                  ["oldest", t("views.comments.discussion.sort.oldest")]].each do |order, label| %>
+                <li>
+                  <%= link_to label,
+                              discussion_comments_path(comments_sort: order),
+                              class: class_names("crayons-tabs__item", "crayons-tabs__item--current" => @comments_sort == order),
+                              data: { text: label },
+                              aria: { current: ("page" if @comments_sort == order) } %>
+                </li>
+              <% end %>
+            </ul>
+          </nav>
+        </div>
+      <% end %>
     <% end %>
 
     <div class="comments" id="comment-trees-container">
@@ -164,24 +206,7 @@
                               commentable: @commentable, is_view_root: true, is_admin: @is_admin) %>
         <% end %>
       <% else %>
-        <%
-          full_tree = Comments::Tree.for_commentable(@commentable, include_negative: user_signed_in?, preload: false)
-          total_top_level = full_tree.size
-          is_limited = !user_signed_in? && total_top_level > CommentsHelper::MAX_TOP_LEVEL_COMMENTS_UNAUTHENTICATED
-          tree_to_render = if is_limited
-                             full_tree.first(CommentsHelper::MAX_TOP_LEVEL_COMMENTS_UNAUTHENTICATED).to_h
-                           else
-                             full_tree
-                           end
-          unless user_signed_in?
-            tree_to_render = tree_to_render.transform_values do |sub_comments|
-              limit_descendants(sub_comments, CommentsHelper::MAX_DESCENDANT_COMMENTS_UNAUTHENTICATED)
-            end
-          end
-          Comments::Tree.preload_for_tree(tree_to_render, commentable: @commentable)
-        %>
-        
-        <% if is_limited %>
+        <% if @discussion_is_limited %>
           <div class="crayons-notice crayons-notice--info mb-4">
             <p>
               <%= t("views.comments.limited_unauthenticated.text_html", sign_in: link_to(t("views.comments.limited_unauthenticated.sign_in"), "/enter")) %>
@@ -189,9 +214,19 @@
           </div>
         <% end %>
 
-        <%# Not fragment-cached per thread: this action is edge-cached, so origin renders are mostly edge misses
-            and the per-thread fragments hit too rarely to pay for their Redis read + write. %>
-        <%= nested_comments(tree: tree_to_render, commentable: @commentable, is_view_root: true) %>
+        <% if @discussion_filter == "author" && @discussion_tree.empty? %>
+          <div class="p-6 align-center color-base-70" data-testid="discussion-empty-state">
+            <p class="mb-3"><%= t("views.comments.discussion.empty.author") %></p>
+            <%= link_to t("views.comments.discussion.empty.show_all"),
+                        discussion_comments_path(filter: "all"),
+                        class: "crayons-btn crayons-btn--secondary crayons-btn--s",
+                        data: { testid: "discussion-show-all" } %>
+          </div>
+        <% else %>
+          <%# Not fragment-cached per thread: this action is edge-cached, so origin renders are mostly edge misses
+              and the per-thread fragments hit too rarely to pay for their Redis read + write. %>
+          <%= nested_comments(tree: @discussion_tree, commentable: @commentable, is_view_root: true) %>
+        <% end %>
       <% end %>
     </div>
 
