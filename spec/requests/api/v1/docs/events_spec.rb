@@ -255,6 +255,14 @@ RSpec.describe "Api::V1::Docs::Events" do
 
           run_test!
         end
+
+        response "422", "Invalid event parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:id) { event.id }
+          let(:event_params) { { event: { semantic_embedding: [1.0, 2.0, 3.0] } } }
+
+          run_test!
+        end
       end
 
       delete "Delete an event" do

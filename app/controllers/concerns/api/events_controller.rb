@@ -533,7 +533,7 @@ module Api
     end
 
     def assign_semantic_embedding_param(permitted, event)
-      if raw_json_event_hash?
+      if request.content_mime_type&.json? && request.raw_post.present? && raw_json_event_hash?
         raw_event = parsed_raw_json_body["event"]
         return unless raw_event.key?("semantic_embedding")
 

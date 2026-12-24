@@ -63,12 +63,14 @@ class Event < ApplicationRecord
                if: -> { saved_change_to_event_name_slug? || saved_change_to_event_variation_slug? }
   after_update :publish_challenge_schedule_after_commit, if: :challenge_schedule_changed?
   before_destroy :capture_owned_page_fallback_paths, prepend: true
-  after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
-  after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
-  after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
-  after_commit -> { self.class.bust_published_time_spans_cache }, on: %i[create update destroy]
-  after_commit :purge_event_edge_cache, on: %i[update destroy]
-  after_commit :purge_speaker_profile_caches_on_change, on: %i[create update destroy]
+  after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update], unless: :embedding_only_change?
+  after_commit :bust_upcoming_events_cache, on: %i[create update destroy], unless: :embedding_only_change?
+  after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy], unless: :embedding_only_change?
+  after_commit -> { self.class.bust_published_time_spans_cache },
+               on: %i[create update destroy],
+               unless: :embedding_only_change?
+  after_commit :purge_event_edge_cache, on: %i[update destroy], unless: :embedding_only_change?
+  after_commit :purge_speaker_profile_caches_on_change, on: %i[create update destroy], unless: :embedding_only_change?
 
   scope :published, -> { where(published: true) }
   scope :elevated, -> { where(elevated: true) }
@@ -427,6 +429,14 @@ class Event < ApplicationRecord
 
   def validate_embedding_values
     errors.add(:semantic_embedding, :invalid) if @invalid_embedding
+  end
+
+  def embedding_only_change?
+    return false if destroyed? || previous_changes.empty?
+
+    previous_changes.except("updated_at", "semantic_embedding").all? do |key, (before, after)|
+      key == "cached_tag_list" && before.blank? && after.blank?
+    end
   end
 
   def challenge_schedule_changed?

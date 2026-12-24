@@ -100,4 +100,40 @@ RSpec.describe "Event semantic embeddings" do
 
     expect(filtered).to eq(event: { title: "Talk", semantic_embedding: "[FILTERED]" })
   end
+
+  it "skips edge cache purges and broadcast billboard rewrites on embedding-only updates", :aggregate_failures do
+    broadcast = create(
+      :event,
+      type_of: :live_stream,
+      broadcast_config: :global_broadcast,
+      published: true,
+      start_time: 2.days.ago,
+      end_time: 1.day.ago,
+      primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    )
+    billboard = Billboard.find_by(event_id: broadcast.id)
+    expect(billboard).to be_present
+    original_sku = billboard.dismissal_sku
+    original_updated_at = billboard.updated_at
+
+    allow(EdgeCache::PurgeByKeyWorker).to receive(:perform_async)
+
+    put "/api/events/#{broadcast.id}",
+        params: { event: { semantic_embedding: Array.new(768, 0.125) } },
+        headers: headers,
+        as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(EdgeCache::PurgeByKeyWorker).not_to have_received(:perform_async)
+    expect(billboard.reload.dismissal_sku).to eq(original_sku)
+    expect(billboard.updated_at).to eq(original_updated_at)
+
+    put "/api/events/#{broadcast.id}",
+        params: { event: { title: "Updated Broadcast Title" } },
+        headers: headers,
+        as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(EdgeCache::PurgeByKeyWorker).to have_received(:perform_async).at_least(:once)
+  end
 end
