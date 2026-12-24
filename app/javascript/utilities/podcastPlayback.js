@@ -215,7 +215,8 @@ export function initializePodcastPlayback() {
     }
     saveMediaState(currentState);
 
-    if (!window.Forem.Runtime.podcastMessage || currentState.playing) {
+    // Setting AVPlayer.rate starts playback on iOS, even while paused.
+    if (deviceType !== 'iOS' || currentState.playing) {
       setPlaybackRate(audio, currentState.playbackRate);
     }
   }
@@ -279,7 +280,7 @@ export function initializePodcastPlayback() {
           url: audio.getElementsByTagName('source')[0].src,
           seconds: currentState.currentTime.toString(),
         });
-        // Setting a native rate can start playback before the saved position is restored.
+        // Set the rate after seeking so iOS starts at the saved position.
         restorePlaybackRate(audio);
         setPlaying(true);
         resolve();
@@ -555,7 +556,10 @@ export function initializePodcastPlayback() {
       audio.currentTime = currentState.currentTime || 0;
     }
     loadAudio(audio);
-    if (!window.Forem.Runtime.podcastMessage) {
+    if (
+      deviceType === 'web' ||
+      (deviceType === 'Android' && !currentState.playing)
+    ) {
       restorePlaybackRate(audio);
     }
     if (currentState.playing) {

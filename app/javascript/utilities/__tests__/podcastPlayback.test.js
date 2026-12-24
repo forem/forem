@@ -42,9 +42,10 @@ function initializePage() {
   initializePodcastPlayback();
 }
 
-function mockNativePlayback() {
+function mockNativePlayback(platform = 'iOS') {
   const injectNativeMessage = jest.fn();
-  window.Forem.Runtime.isNativeIOS = () => true;
+  window.Forem.Runtime.isNativeIOS = () => platform === 'iOS';
+  window.Forem.Runtime.isNativeAndroid = () => platform === 'Android';
   window.ForemMobile = { injectNativeMessage };
   return injectNativeMessage;
 }
@@ -89,8 +90,32 @@ describe('podcast playback restoration', () => {
     expect(document.getElementById('audio').playbackRate).toBe(1.5);
   });
 
+  it('restores the saved rate on Android before an external resume', () => {
+    savePlayer(2);
+    const injectNativeMessage = mockNativePlayback('Android');
+    initializePage();
+
+    expect(injectNativeMessage.mock.calls).toEqual([
+      ['podcast', { action: 'load', url: 'https://example.com/episode.mp3' }],
+      ['podcast', { action: 'rate', rate: '2' }],
+    ]);
+  });
+
+  it('sends speed changes to Android immediately while paused', () => {
+    savePlayer();
+    const injectNativeMessage = mockNativePlayback('Android');
+    initializePage();
+    injectNativeMessage.mockClear();
+
+    document.getElementById('speed').click();
+
+    expect(injectNativeMessage.mock.calls).toEqual([
+      ['podcast', { action: 'rate', rate: '1.5' }],
+    ]);
+  });
+
   it.each([1, 2])(
-    'does not send native rate %s when restoring a paused player',
+    'defers the saved %sx rate on iOS when restoring a paused player',
     (speed) => {
       savePlayer(speed);
       const injectNativeMessage = mockNativePlayback();
@@ -144,7 +169,7 @@ describe('podcast playback restoration', () => {
     ]);
   });
 
-  it('keeps a speed change while native playback is paused until the user plays', async () => {
+  it('defers speed changes on paused iOS playback until play', async () => {
     savePlayer(1);
     const injectNativeMessage = mockNativePlayback();
     initializePage();
