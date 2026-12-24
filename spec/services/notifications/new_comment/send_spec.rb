@@ -1,19 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::NewComment::Send, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:user2) { create(:user, :without_profile, profile_image: nil) }
-  let(:user3) { create(:user, :without_profile) }
-  let(:top_level_subscriber) { create(:user, :without_profile, profile_image: nil) }
-  let(:organization) { create(:organization) }
-  let(:subforem) { create(:subforem) }
-  let(:article) do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile) }
+  let_it_be(:top_level_subscriber, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:subforem, refind: true) { create(:subforem) }
+  let_it_be(:article, refind: true) do
     create(:article, :with_notification_subscription, user: user, subforem: subforem,
                                                       with_tags: false, with_main_image: false)
   end
-  let(:comment) { create(:comment, commentable: article, user: user2) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user2) }
+  let_it_be(:child_comment, refind: true) { create(:comment, commentable: article, parent: comment, user: user3) }
   let(:author_comment) { create(:comment, commentable: article, user: user) }
-  let!(:child_comment) { create(:comment, commentable: article, parent: comment, user: user3) }
 
   it "notifies the article and parent comment authors with the reply details", :aggregate_failures do
     expect do
