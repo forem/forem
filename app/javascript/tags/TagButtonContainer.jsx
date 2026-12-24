@@ -71,7 +71,14 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
       setHidden(updatedHiddenState);
     }
     setFollowing(updatedFollowState);
-    browserStoreCache('remove');
+    try {
+      browserStoreCache('remove');
+    } catch (error) {
+      console.error(
+        'Unable to clear the browser cache after updating a tag.',
+        error,
+      );
+    }
     addSnackbarItem({
       message,
       addCloseButton: true,

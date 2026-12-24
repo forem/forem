@@ -13,6 +13,10 @@ describe('Tag card actions', () => {
     addSnackbarItem.mockClear();
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('waits for the current action before sending another action for the same tag', async () => {
     let resolve;
     fetch.mockReturnValue(
@@ -47,6 +51,32 @@ describe('Tag card actions', () => {
     expect(global.browserStoreCache).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a successful action even when clearing the browser cache throws', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    global.browserStoreCache.mockImplementation(() => {
+      throw new DOMException('Storage is unavailable', 'SecurityError');
+    });
+    fetch.mockResolvedValue({ ok: true });
+    const { getByRole } = render(
+      <Tag id="1" name="ruby" isFollowing={false} isHidden={false} />,
+    );
+    const follow = getByRole('button', { name: 'Follow tag: ruby' });
+    follow.focus();
+    fireEvent.click(follow);
+
+    await waitFor(() => {
+      expect(
+        getByRole('button', { name: 'Following tag: ruby' }),
+      ).toHaveFocus();
+      expect(follow).toHaveAttribute('aria-disabled', 'false');
+    });
+    expect(addSnackbarItem.mock.calls).toEqual([
+      [{ message: 'You have followed ruby.', addCloseButton: true }],
+    ]);
+    expect(global.browserStoreCache).toHaveBeenCalledWith('remove');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('allows another action after an unsuccessful response', async () => {
     fetch
       .mockResolvedValueOnce({ ok: false })
@@ -64,6 +94,8 @@ describe('Tag card actions', () => {
       }),
     );
     expect(follow).toBeEnabled();
+    expect(follow).toHaveAttribute('aria-disabled', 'false');
+    expect(global.browserStoreCache).not.toHaveBeenCalled();
     fireEvent.click(follow);
     await waitFor(() =>
       expect(
