@@ -36,6 +36,7 @@ RSpec.describe SubPermissions::Config do
     "a string" => "approve",
     "an array" => %w[approve],
     "JSON null stored as a value" => "null",
+    "JSON false stored as a value" => false,
     "symbol keys" => { version: 1, allow: %w[approve] },
     "mixed string and symbol keys" => { "version" => 1, :allow => %w[approve] },
     "a missing version" => { "allow" => %w[approve] },
