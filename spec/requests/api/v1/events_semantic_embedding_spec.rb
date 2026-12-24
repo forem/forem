@@ -64,4 +64,25 @@ RSpec.describe "Event semantic embeddings" do
     expect(response.parsed_body.pluck("id")).to include(event.id)
     expect(response.parsed_body).to all(exclude("semantic_embedding"))
   end
+
+  it "clears semantic_embedding on fork unless a fresh vector is explicitly supplied", :aggregate_failures do
+    post "/api/events/#{event.id}/fork", headers: headers, as: :json
+    expect(response).to have_http_status(:created)
+    forked_default = Event.find(response.parsed_body.fetch("id"))
+    expect(forked_default.semantic_embedding).to be_nil
+
+    replacement = Array.new(768, 0.75)
+    post "/api/events/#{event.id}/fork", params: { event: { semantic_embedding: replacement } },
+                                         headers: headers, as: :json
+    expect(response).to have_http_status(:created)
+    forked_with_vector = Event.find(response.parsed_body.fetch("id"))
+    expect(forked_with_vector.semantic_embedding).to eq(replacement)
+  end
+
+  it "filters semantic_embedding from request parameter logs" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    filtered = filter.filter(event: { title: "Talk", semantic_embedding: embedding })
+
+    expect(filtered).to eq(event: { title: "Talk", semantic_embedding: "[FILTERED]" })
+  end
 end

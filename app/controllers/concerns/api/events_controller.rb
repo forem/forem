@@ -421,6 +421,7 @@ module Api
       forked.user_id = @user.id
       forked.published = false
       forked.broadcast_ended_at = nil
+      forked.semantic_embedding = nil
       forked.tag_list = @event.tag_list
 
       policy = EventPolicy.new(@user, Event)
