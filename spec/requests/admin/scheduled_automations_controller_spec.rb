@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::ScheduledAutomationsController do
-  let(:admin) { create(:user, :super_admin) }
-  let(:subforem) { create(:subforem) }
-  let(:bot) { create(:user, type_of: :community_bot) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:subforem, refind: true) { create(:subforem) }
+  let_it_be(:bot, refind: true) { create(:user, :without_profile, profile_image: nil, type_of: :community_bot) }
   let(:automation) { create(:scheduled_automation, user: bot) }
 
   before do
@@ -11,26 +14,18 @@ RSpec.describe Admin::ScheduledAutomationsController do
   end
 
   describe "GET #index" do
-    it "returns success" do
+    it "returns success and assigns automations", :aggregate_failures do
+      automation
       get admin_subforem_community_bot_scheduled_automations_path(subforem, bot)
       expect(response).to have_http_status(:success)
-    end
-
-    it "assigns automations" do
-      automation # Create the automation
-      get admin_subforem_community_bot_scheduled_automations_path(subforem, bot)
       expect(assigns(:automations)).to include(automation)
     end
   end
 
   describe "GET #new" do
-    it "returns success" do
+    it "returns success and builds a new automation", :aggregate_failures do
       get new_admin_subforem_community_bot_scheduled_automation_path(subforem, bot)
       expect(response).to have_http_status(:success)
-    end
-
-    it "builds a new automation" do
-      get new_admin_subforem_community_bot_scheduled_automation_path(subforem, bot)
       expect(assigns(:automation)).to be_a_new(ScheduledAutomation)
     end
   end
@@ -49,42 +44,23 @@ RSpec.describe Admin::ScheduledAutomationsController do
       }
     end
 
+    # Per-frequency schedule calculation (hourly/daily/weekly/custom_interval)
+    # is covered in spec/models/scheduled_automation_spec.rb.
     context "with valid parameters" do
-      it "creates a new automation" do
+      it "creates the automation, normalizes frequency_config, sets next_run_at, and redirects", :aggregate_failures do
         expect do
           post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
                params: valid_params
         end.to change(ScheduledAutomation, :count).by(1)
-      end
 
-      it "sets the next_run_at" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: valid_params
-        automation = ScheduledAutomation.last
-        expect(automation.next_run_at).to be_present
-      end
-
-      it "redirects to index" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: valid_params
+        created_automation = ScheduledAutomation.last
+        expect(created_automation.frequency_config["hour"]).to eq(9)
+        expect(created_automation.frequency_config["minute"]).to eq(0)
+        expect(created_automation.next_run_at).to be_present
         expect(response).to redirect_to(
-          admin_subforem_community_bot_scheduled_automations_path(subforem, bot)
+          admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
         )
-      end
-
-      it "sets a success flash message" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: valid_params
         expect(flash[:success]).to eq("Scheduled automation created successfully!")
-      end
-
-      it "handles string values in frequency_config by normalizing them to integers" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: valid_params
-        automation = ScheduledAutomation.last
-        expect(automation.frequency_config["hour"]).to eq(9)
-        expect(automation.frequency_config["minute"]).to eq(0)
-        expect(automation.next_run_at).to be_present # Should calculate correctly with normalized integers
       end
     end
 
@@ -100,45 +76,14 @@ RSpec.describe Admin::ScheduledAutomationsController do
         }
       end
 
-      it "does not create a new automation" do
+      it "does not create an automation, renders new, and sets an error flash", :aggregate_failures do
         expect do
           post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
                params: invalid_params
         end.not_to change(ScheduledAutomation, :count)
-      end
 
-      it "renders new template" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: invalid_params
         expect(response).to render_template(:new)
-      end
-
-      it "sets an error flash message" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: invalid_params
         expect(flash.now[:error]).to be_present
-      end
-    end
-
-    context "with weekly frequency" do
-      let(:weekly_params) do
-        {
-          scheduled_automation: {
-            frequency: "weekly",
-            frequency_config: { day_of_week: "5", hour: "9", minute: "0" },
-            action: "create_draft",
-            action_config: { repo_name: "forem/forem", days_ago: "7" },
-            service_name: "github_repo_recap"
-          }
-        }
-      end
-
-      it "creates automation with correct next_run_at" do
-        post admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
-             params: weekly_params
-        automation = ScheduledAutomation.last
-        expect(automation.next_run_at).to be_present
-        expect(automation.next_run_at.wday).to eq(5) # Friday
       end
     end
   end
@@ -162,33 +107,18 @@ RSpec.describe Admin::ScheduledAutomationsController do
     end
 
     context "with valid parameters" do
-      it "updates the automation" do
-        patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
-              params: update_params
-        automation.reload
-        expect(automation.frequency).to eq("hourly")
-        expect(automation.additional_instructions).to eq("Updated instructions")
-      end
-
-      it "recalculates next_run_at when frequency changes" do
+      it "updates the automation, recalculates next_run_at, redirects, and sets flash", :aggregate_failures do
         original_next_run = automation.next_run_at
         patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
               params: update_params
+
         automation.reload
+        expect(automation.frequency).to eq("hourly")
+        expect(automation.additional_instructions).to eq("Updated instructions")
         expect(automation.next_run_at).not_to eq(original_next_run)
-      end
-
-      it "redirects to index" do
-        patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
-              params: update_params
         expect(response).to redirect_to(
-          admin_subforem_community_bot_scheduled_automations_path(subforem, bot)
+          admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
         )
-      end
-
-      it "sets a success flash message" do
-        patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
-              params: update_params
         expect(flash[:success]).to eq("Scheduled automation updated successfully!")
       end
     end
@@ -241,39 +171,27 @@ RSpec.describe Admin::ScheduledAutomationsController do
         }
       end
 
-      it "does not update the automation" do
+      it "does not update the automation and renders edit", :aggregate_failures do
         original_frequency = automation.frequency
         patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
               params: invalid_params
         automation.reload
         expect(automation.frequency).to eq(original_frequency)
-      end
-
-      it "renders edit template" do
-        patch admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation),
-              params: invalid_params
         expect(response).to render_template(:edit)
       end
     end
   end
 
   describe "DELETE #destroy" do
-    it "destroys the automation" do
-      automation # Create the automation first
+    it "destroys the automation, redirects to index, and sets a success flash", :aggregate_failures do
+      automation
       expect do
         delete admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation)
       end.to change(ScheduledAutomation, :count).by(-1)
-    end
 
-    it "redirects to index" do
-      delete admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation)
       expect(response).to redirect_to(
-        admin_subforem_community_bot_scheduled_automations_path(subforem, bot)
+        admin_subforem_community_bot_scheduled_automations_path(subforem, bot),
       )
-    end
-
-    it "sets a success flash message" do
-      delete admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation)
       expect(flash[:success]).to eq("Scheduled automation deleted successfully!")
     end
   end
@@ -283,24 +201,17 @@ RSpec.describe Admin::ScheduledAutomationsController do
       toggle_enabled_admin_subforem_community_bot_scheduled_automation_path(subforem, bot, automation)
     end
 
-    it "disables the automation" do
+    it "disables and enables the automation and redirects to index", :aggregate_failures do
       automation.update_column(:enabled, true)
       patch toggle_path
       expect(automation.reload.enabled).to be(false)
       expect(flash[:success]).to eq("Automation disabled successfully!")
-    end
+      expect(response).to redirect_to(admin_subforem_community_bot_scheduled_automations_path(subforem, bot))
 
-    it "enables the automation" do
-      automation.update_column(:enabled, false)
       patch toggle_path
       expect(automation.reload.enabled).to be(true)
       expect(flash[:success]).to eq("Automation enabled successfully!")
-    end
-
-    it "redirects to index" do
-      patch toggle_path
       expect(response).to redirect_to(admin_subforem_community_bot_scheduled_automations_path(subforem, bot))
     end
   end
 end
-
