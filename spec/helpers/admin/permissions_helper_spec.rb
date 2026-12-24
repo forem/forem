@@ -1,6 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::PermissionsHelper do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   describe "#grantable_role_options_grouped" do
     it "hides platform roles and super-admin-only resources for regular admins", :aggregate_failures do
       grouped = helper.grantable_role_options_grouped(is_super_admin: false)
@@ -31,7 +35,7 @@ RSpec.describe Admin::PermissionsHelper do
 
   describe "#assignable_role_options_for_user" do
     it "excludes roles the user already holds" do
-      user = create(:user, :admin)
+      user.add_role(:admin)
       user.add_role(:single_resource_admin, Billboard)
 
       values = helper.assignable_role_options_for_user(user.reload, is_super_admin: true)
@@ -42,8 +46,6 @@ RSpec.describe Admin::PermissionsHelper do
     end
 
     it "excludes platform roles and super-admin-only resources for non-super-admins" do
-      user = create(:user)
-
       values = helper.assignable_role_options_for_user(user.reload, is_super_admin: false)
         .flat_map { |_group, options| options.map(&:last) }
 
@@ -67,11 +69,11 @@ RSpec.describe Admin::PermissionsHelper do
 
   describe "#user_admin_roles" do
     it "only lets super admins configure protected resource grants", :aggregate_failures do
-      user = create(:user)
       user.add_role(:single_resource_admin, OrganizationPageManagement)
       user.add_role(:single_resource_admin, OrganizationDirectory)
       user.add_role(:single_resource_admin, SpamReport)
       user.add_role(:single_resource_admin, AudienceSegment)
+      user.add_role(:single_resource_admin, UserModeration)
 
       [false, true].each do |is_super_admin|
         roles = helper.user_admin_roles(user, {}, is_super_admin: is_super_admin)
@@ -83,12 +85,15 @@ RSpec.describe Admin::PermissionsHelper do
         expect(roles).to include(
           hash_including(resource_type: "AudienceSegment", configurable: is_super_admin, can_revoke: is_super_admin),
         )
+        expect(roles).to include(
+          hash_including(resource_type: "UserModeration", configurable: is_super_admin, can_revoke: is_super_admin),
+        )
       end
     end
 
     it "lists held admin roles in privilege order and locks elevated roles for non-super-admins",
        :aggregate_failures do
-      user = create(:user, :super_admin)
+      user.add_role(:super_admin)
       user.add_role(:admin)
       user.add_role(:tech_admin)
       user.add_role(:single_resource_admin, Billboard)
@@ -116,7 +121,7 @@ RSpec.describe Admin::PermissionsHelper do
     end
 
     it "allows super admins to revoke platform and super-admin-only roles", :aggregate_failures do
-      user = create(:user, :super_admin)
+      user.add_role(:super_admin)
       user.add_role(:admin)
       user.add_role(:tech_admin)
       user.add_role(:single_resource_admin, OrganizationPageManagement)
@@ -124,6 +129,33 @@ RSpec.describe Admin::PermissionsHelper do
       roles = helper.user_admin_roles(user.reload, {}, is_super_admin: true)
 
       expect(roles.all? { |r| r[:can_revoke] }).to be(true)
+    end
+
+    it "classifies present falsy stored configs as restricted and absent keys as unrestricted",
+       :aggregate_failures do
+      user.add_role(:single_resource_admin, Billboard)
+      reloaded_user = user.reload
+
+      [nil, false].each do |stored|
+        billboard_role = helper.user_admin_roles(reloaded_user, { [user.id, "Billboard"] => stored },
+                                                 is_super_admin: true)
+          .detect { |r| r[:resource_type] == "Billboard" }
+
+        expect(billboard_role).to include(
+          restricted: true,
+          stored_config: stored,
+          label: "Billboard Admin (Restricted)",
+        )
+      end
+
+      unrestricted_role = helper.user_admin_roles(reloaded_user, {}, is_super_admin: true)
+        .detect { |r| r[:resource_type] == "Billboard" }
+
+      expect(unrestricted_role).to include(
+        restricted: false,
+        stored_config: nil,
+        label: "Billboard Admin",
+      )
     end
   end
 end
