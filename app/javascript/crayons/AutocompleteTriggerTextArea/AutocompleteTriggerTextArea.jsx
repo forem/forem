@@ -287,8 +287,8 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
 
       switch (e.key) {
         case KEYS.DOWN:
-          if (!suggestions.length) return;
           e.preventDefault();
+          if (!suggestions.length) return;
 
           if (
             activeDescendentIndex !== null &&
@@ -303,8 +303,8 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
           }
           break;
         case KEYS.UP:
-          if (!suggestions.length) return;
           e.preventDefault();
+          if (!suggestions.length) return;
           dispatch({
             type: 'setActiveDescendentIndex',
             payload:

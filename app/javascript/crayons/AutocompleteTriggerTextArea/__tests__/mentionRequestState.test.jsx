@@ -69,6 +69,23 @@ describe('mention autocomplete request state', () => {
     input(textarea, '@');
     await waitFor(() => expect(queryByRole('option')).not.toBeInTheDocument());
   });
+
+  it.each(['ArrowUp', 'ArrowDown'])(
+    'prevents %s from moving the caret while mention suggestions are pending',
+    async (key) => {
+      const pending = deferred();
+      const { getByLabelText } = renderEditor(
+        jest.fn().mockReturnValue(pending.promise),
+      );
+      const textarea = getByLabelText('Message');
+      input(textarea, '@a');
+
+      expect(fireEvent.keyDown(textarea, { key })).toBe(false);
+      await act(async () => pending.resolve([option('alice')]));
+      expect(textarea).not.toHaveAttribute('aria-activedescendant');
+    },
+  );
+
   it('does not leave a stale active option after changing the search', async () => {
     const pending = deferred();
     const fetchSuggestions = jest
