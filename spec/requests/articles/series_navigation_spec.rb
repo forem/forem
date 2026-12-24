@@ -1,11 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Article series navigation" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  # Each example rewrites body_markdown with update_column, which rolls back between examples.
+  let_it_be(:collection, refind: true) { create(:collection, :with_articles, amount: 6) }
 
   [10, 100].each do |paragraph_count|
     it "renders series navigation once for an article with #{paragraph_count} paragraphs" do
-      collection = create(:collection, :with_articles, user: user, amount: 6)
       series_article = collection.articles.order(:published_at).third
       series_article.update_column(:body_markdown, "Synthetic paragraph.\n\n" * paragraph_count)
       partial_renders = []

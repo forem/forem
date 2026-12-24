@@ -1,8 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Collections" do
-  let(:user) { create(:user) }
-  let(:collection) { create(:collection, :with_articles, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user) }
 
   describe "GET user collections index" do
     it "returns 200" do
@@ -35,6 +37,9 @@ RSpec.describe "Collections" do
   end
 
   describe "GET user collection show" do
+    # Shared read-only series; per-example writes (reactions, update_all/update_column) roll back.
+    let_it_be(:collection, refind: true) { create(:collection, :with_articles, user: user) }
+
     it "returns 200" do
       get collection.path
       expect(response).to have_http_status(:ok)
@@ -231,9 +236,10 @@ RSpec.describe "Collections" do
     it "enforces a one-minute minimum per article in total reading time", :aggregate_failures do
       series = create(:collection, user: user, slug: "short-series")
       _, second = create_series_articles(series, [[2, 0], [1, 4]])
+      reading_time_cases = [[4, "5 min total read"], [0, "2 min total read"]]
       [CollectionsController::ARTICLES_PER_PAGE, 1].each do |per_page|
         stub_const("CollectionsController::ARTICLES_PER_PAGE", per_page)
-        [[4, "5 min total read"], [0, "2 min total read"]].each do |minutes, expected|
+        reading_time_cases.each do |minutes, expected|
           second.update_column(:reading_time, minutes)
           expect(fetch_doc(series.path).at_css("[data-testid='series-summary']").text).to include("2 parts", expected)
         end

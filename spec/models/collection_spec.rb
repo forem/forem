@@ -1,7 +1,9 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Collection do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) { create(:user) }
+  let_it_be(:other_user) { create(:user) }
   let(:collection) { create(:collection, :with_articles, user: user) }
 
   describe "validations" do
@@ -11,48 +13,44 @@ RSpec.describe Collection do
 
     it { is_expected.to validate_presence_of(:slug) }
 
-    describe "slug uniqueness" do
-      context "for personal collections (no organization)" do
-        it "enforces uniqueness within user_id" do
-          create(:collection, user: user, slug: "test-slug", organization: nil)
-          duplicate = build(:collection, user: user, slug: "test-slug", organization: nil)
-          expect(duplicate).not_to be_valid
-          expect(duplicate.errors[:slug]).to be_present
-        end
-
-        it "allows same slug for different users" do
-          other_user = create(:user)
-          create(:collection, user: user, slug: "test-slug", organization: nil)
-          other_collection = build(:collection, user: other_user, slug: "test-slug", organization: nil)
-          expect(other_collection).to be_valid
-        end
+    context "when checking slug uniqueness without an organization" do
+      it "enforces uniqueness within user_id", :aggregate_failures do
+        create(:collection, user: user, slug: "test-slug", organization: nil)
+        duplicate = build(:collection, user: user, slug: "test-slug", organization: nil)
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:slug]).to be_present
       end
 
-      context "for organization collections" do
-        let(:organization) { create(:organization) }
+      it "allows same slug for different users" do
+        create(:collection, user: user, slug: "test-slug", organization: nil)
+        other_collection = build(:collection, user: other_user, slug: "test-slug", organization: nil)
+        expect(other_collection).to be_valid
+      end
+    end
 
-        it "enforces uniqueness within organization_id (not user_id)" do
-          create(:collection, user: user, slug: "test-slug", organization: organization)
-          # Even with a different user, same slug + organization should fail
-          other_user = create(:user)
-          duplicate = build(:collection, user: other_user, slug: "test-slug", organization: organization)
-          expect(duplicate).not_to be_valid
-          expect(duplicate.errors[:slug]).to include("has already been taken for this organization")
-        end
+    context "when checking slug uniqueness within an organization" do
+      let(:organization) { create(:organization) }
 
-        it "allows same slug for different organizations" do
-          other_organization = create(:organization)
-          create(:collection, user: user, slug: "test-slug", organization: organization)
-          other_collection = build(:collection, user: user, slug: "test-slug", organization: other_organization)
-          expect(other_collection).to be_valid
-        end
+      it "enforces uniqueness within organization_id (not user_id)", :aggregate_failures do
+        create(:collection, user: user, slug: "test-slug", organization: organization)
+        # Even with a different user, same slug + organization should fail
+        duplicate = build(:collection, user: other_user, slug: "test-slug", organization: organization)
+        expect(duplicate).not_to be_valid
+        expect(duplicate.errors[:slug]).to include("has already been taken for this organization")
+      end
+
+      it "allows same slug for different organizations" do
+        other_organization = create(:organization)
+        create(:collection, user: user, slug: "test-slug", organization: organization)
+        other_collection = build(:collection, user: user, slug: "test-slug", organization: other_organization)
+        expect(other_collection).to be_valid
       end
     end
   end
 
   describe ".find_series" do
-    let!(:other_user) { create(:user) }
-    let!(:series) { collection }
+    # find_series only looks up by slug/user/organization, so the shared series needs no articles.
+    let_it_be(:series) { create(:collection, user: user) }
 
     it "returns an existing series" do
       expect do
@@ -80,17 +78,15 @@ RSpec.describe Collection do
         end.to change(described_class, :count).by(1)
       end
 
-      it "returns an existing series for an organization regardless of user_id" do
+      it "returns an existing series for an organization regardless of user_id", :aggregate_failures do
         # Create a collection with one user
-        original_user = create(:user)
-        org_collection = create(:collection, user: original_user, organization: organization, slug: "test-series")
-        
+        org_collection = create(:collection, user: other_user, organization: organization, slug: "test-series")
+
         # Try to find it with a different user - should return the existing collection
-        different_user = create(:user)
         expect do
-          found_collection = described_class.find_series("test-series", different_user, organization: organization)
+          found_collection = described_class.find_series("test-series", user, organization: organization)
           expect(found_collection).to eq(org_collection)
-          expect(found_collection.user_id).to eq(original_user.id) # Should still be the original user
+          expect(found_collection.user_id).to eq(other_user.id) # Should still be the original user
         end.not_to change(described_class, :count)
       end
 
@@ -119,7 +115,8 @@ RSpec.describe Collection do
 
   describe "path" do
     it "returns the correct path" do
-      expect(collection.path).to eq("/#{collection.user.username}/series/#{collection.id}")
+      stubbed_collection = build_stubbed(:collection, user: user)
+      expect(stubbed_collection.path).to eq("/#{user.username}/series/#{stubbed_collection.id}")
     end
   end
 
