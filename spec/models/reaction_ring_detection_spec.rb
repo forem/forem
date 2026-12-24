@@ -1,15 +1,34 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Reaction do
-  let(:user) { create(:user) }
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author, published: true, tags: "") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, published: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: author) }
+  let_it_be(:prior_articles) do
+    create_list(:article, 6, user: author, published: true, with_tags: false, with_main_image: false)
+  end
 
   def create_article_reactions(count, created_at: 2.months.ago)
-    Array.new(count) do
-      prior_article = create(:article, user: author, published: true, tags: "")
-      create(:reaction, user: user, reactable: prior_article, category: "like", created_at: created_at)
+    now = Time.current
+    rows = prior_articles.first(count).map do |prior_article|
+      {
+        user_id: user.id,
+        reactable_id: prior_article.id,
+        reactable_type: "Article",
+        category: "like",
+        status: "valid",
+        created_at: created_at,
+        updated_at: now
+      }
     end
+    described_class.insert_all!(rows)
   end
 
   describe "check_for_reaction_ring callback" do
@@ -19,7 +38,7 @@ RSpec.describe Reaction do
     end
 
     context "when reaction is not public" do
-      let(:user) { create(:user, :trusted) } # Trusted users can create privileged reactions
+      let(:user) { trusted_user } # Trusted users can create privileged reactions
 
       it "does not trigger ring detection" do
         # Create a privileged reaction (not public)
@@ -30,8 +49,6 @@ RSpec.describe Reaction do
     end
 
     context "when reaction is not on an article" do
-      let(:comment) { create(:comment) }
-
       it "does not trigger ring detection" do
         create(:reaction, user: user, reactable: comment, category: "like")
 
