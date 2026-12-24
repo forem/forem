@@ -1,18 +1,29 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Articles" do
-  let(:organization) { create(:organization) } # not used by every spec but lower times overall
-  let(:tag) { create(:tag, :with_colors, name: "discuss") }
-  let(:published_article) { create(:article, featured: true, tags: "discuss", published: true) }
-  let(:unpublished_aricle) { create(:article, published: false) }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
-  let(:user_article) { create(:article, featured: true, tags: "discuss", published: true, user_id: user.id) }
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:tag, refind: true) { create(:tag, :with_colors, name: "discuss") }
+  let_it_be(:author, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:published_article, refind: true) do
+    create(:article, user: author, featured: true, tags: "discuss", published: true)
+  end
+  let_it_be(:unpublished_aricle, refind: true) do
+    create(:article, user: author, published: false, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: user) }
+  let(:user_article) do
+    create(:article, featured: true, tags: "discuss", published: true, user: user, with_main_image: false)
+  end
   let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   before { stub_const("FlareTag::FLARE_TAG_IDS_HASH", { "discuss" => tag.id }) }
@@ -223,7 +234,7 @@ belonging to the requested collection, ordered by ascending publication date.",
   end
 
   describe "/api/articles/latest" do
-    before { create_list(:article, 3) }
+    before { create_list(:article, 3, user: author, with_tags: false, with_main_image: false) }
 
     path "/api/articles/latest" do
       get "Published articles sorted by published date" do
@@ -572,10 +583,9 @@ will remain."
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
+          let(:low_security_api_secret) { create(:api_secret, user: author) }
           let(:"api-key") { low_security_api_secret.secret }
-          let(:id) { unpublished_aricle.id }
+          let(:id) { published_article.id }
           add_examples
 
           run_test!
