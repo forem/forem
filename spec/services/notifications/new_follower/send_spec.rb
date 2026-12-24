@@ -1,12 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::NewFollower::Send, type: :service do
-  let(:user)            { create(:user) }
-  let(:user2)           { create(:user) }
-  let(:user3)           { create(:user) }
-  let(:organization)    { create(:organization) }
-  let(:article)         { create(:article, user_id: user.id, page_views_count: 4000, public_reactions_count: 70) }
-  let!(:follow)         { user.follow(user2) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true)        { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true)        { create(:user, :without_profile) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:follow, refind: true)       { user.follow(user2) }
 
   def follow_data(follow)
     {
@@ -111,7 +114,7 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
   end
 
   context "when 2 user follows another user" do
-    let!(:follow2) { user3.follow user2 }
+    let_it_be(:follow2, refind: true) { user3.follow(user2) }
     let(:follower_data) do
       {
         "id" => user3.id,
@@ -147,9 +150,9 @@ RSpec.describe Notifications::NewFollower::Send, type: :service do
 
     it "does not include suspended users in aggregated_siblings" do
       # Initial Setup: Let's assume user4 and user3 are following user2.
-      user4 = create(:user)
-      user5 = create(:user)
-      user6 = create(:user)
+      user4 = create(:user, :without_profile, profile_image: nil)
+      user5 = create(:user, :without_profile, profile_image: nil)
+      user6 = create(:user, :without_profile, profile_image: nil)
       user4.follow(user2)
       user5.follow(user2)
       user6.follow(user2)
