@@ -223,6 +223,8 @@ fr:
             description: "Seuls les administrateurs peuvent créer de nouveaux commentaires et réponses. Les commentaires existants peuvent toujours être modifiés ou supprimés par leurs auteurs."
           appeal_auto_unflag_threshold:
             description: "Score de confiance minimal de l'IA (de 0,0 à 1,0) requis pour approuver automatiquement un recours lorsque l'IA recommande auto_unflag (s'applique uniquement aux restrictions automatisées, jamais aux suspensions par un modérateur humain). Définissez une valeur supérieure à 1,0 (par ex. 1,01) pour désactiver le désignalement automatique."
+          public_markdown_enabled:
+            label: Proposer aux visiteurs non connectés des liens Markdown et la négociation via l’en-tête Accept
           agent_pages_enabled:
             description: "Interrupteur principal pour servir des pages Markdown ou HTML allégé aux agents IA activés. Laissez décoché pour ne rien changer au trafic réel tout en prévisualisant avec ?agent_view=1."
           agent_pages_preview_enabled:
@@ -362,7 +364,7 @@ fr:
           revoke: Révoquer des badges existants sans lister tous les badges ni en attribuer de nouveaux.
         organization_page_management:
           enable_readme: Activer ou désactiver le README d’une organisation.
-          update_branding: Modifier les couleurs, l’image de couverture et l’appel à l’action de l’en-tête.
+          update_branding: Modifier les couleurs, l’image de couverture, l’appel à l’action de l’en-tête, le résumé, le slogan et l’URL du site web (sans modifier ni effacer le domaine des organisations vérifiées).
         organization_directory:
           update_categories: Choisir jusqu’à trois catégories dans l’annuaire.
           update_priority: Définir la priorité de tri dans l’annuaire.

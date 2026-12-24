@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/organizations verified" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:organization) { create(:organization, verified: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization, verified: false) }
 
   before do
     sign_in(admin)

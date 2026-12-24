@@ -1,4 +1,5 @@
 import { h } from 'preact';
+import { useState } from 'preact/hooks';
 import {
   render,
   fireEvent,
@@ -91,6 +92,35 @@ describe('<ArticleCoverImage />', () => {
     fireEvent.click(changeCover);
     expect(getByRole('dialog', { name: 'Change Cover' })).toBeInTheDocument();
     expect(getByRole('button', { name: 'Upload Image' })).toBeInTheDocument();
+  });
+
+  it('does not show a removed cover video link when reopening the dialog on a phone', () => {
+    stubMobileViewport();
+    const videoUrl = 'https://youtu.be/Wb8Tq_HD4E8';
+
+    const Editor = () => {
+      const [videoSourceUrl, setVideoSourceUrl] = useState(videoUrl);
+      return (
+        <ArticleCoverImage
+          mainImage=""
+          onMainImageUrlChange={jest.fn()}
+          coverImageHeight="420"
+          coverImageCrop="no_crop"
+          aiAvailable={false}
+          videoSourceUrl={videoSourceUrl}
+          onVideoUrlChange={setVideoSourceUrl}
+        />
+      );
+    };
+
+    const { getByTestId } = render(<Editor />);
+    fireEvent.click(getByTestId('add-cover-video-btn'));
+    expect(getByTestId('video-url-input')).toHaveValue(videoUrl);
+
+    fireEvent.click(getByTestId('remove-video-btn'));
+    fireEvent.click(getByTestId('add-cover-video-btn'));
+
+    expect(getByTestId('video-url-input')).toHaveValue('');
   });
 
   it('displays an upload input when there is no main image', () => {
@@ -575,12 +605,28 @@ describe('<ArticleCoverImage />', () => {
     describe('when an image is uploaded', () => {
       it('successfully uploads an image', async () => {
         const onMainImageUrlChangeSpy = jest.fn();
-        render(
+        const { findByText } = render(
           <ArticleCoverImage
             mainImage=""
             onMainImageUrlChange={onMainImageUrlChangeSpy}
           />,
         );
+
+        fireEvent(
+          document,
+          createEvent(
+            'ForemMobile',
+            document,
+            {
+              detail: JSON.stringify({
+                action: 'uploading',
+                namespace: 'coverUpload',
+              }),
+            },
+            { EventType: 'CustomEvent' },
+          ),
+        );
+        await findByText(/Uploading.../i);
 
         // Fire a change event in the hidden input with JSON payload for success
         const fakeSuccessMessage = JSON.stringify({
@@ -597,6 +643,38 @@ describe('<ArticleCoverImage />', () => {
         fireEvent(document, event);
 
         expect(onMainImageUrlChangeSpy).toHaveBeenCalledTimes(1);
+        expect(onMainImageUrlChangeSpy).toHaveBeenCalledWith({
+          links: ['/some-fake-image.jpg'],
+        });
+      });
+
+      it('ignores native upload results after unmounting', () => {
+        const onMainImageUrlChange = jest.fn();
+        const { unmount } = render(
+          <ArticleCoverImage
+            mainImage=""
+            onMainImageUrlChange={onMainImageUrlChange}
+          />,
+        );
+
+        unmount();
+        fireEvent(
+          document,
+          createEvent(
+            'ForemMobile',
+            document,
+            {
+              detail: JSON.stringify({
+                action: 'success',
+                link: '/some-fake-image.jpg',
+                namespace: 'coverUpload',
+              }),
+            },
+            { EventType: 'CustomEvent' },
+          ),
+        );
+
+        expect(onMainImageUrlChange).not.toHaveBeenCalled();
       });
 
       it('displays an upload error when necessary', async () => {

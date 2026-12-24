@@ -105,6 +105,50 @@ describe('articleForm pack', () => {
     expect(mockArticleForm).toHaveBeenCalledTimes(1);
   });
 
+  it('disables panel events while away and restores them on Back', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div id="editor-guide-sidecar" class="editor-panel hidden">
+        <button class="editor-panel__close">Close</button>
+      </div>`,
+    );
+    mockGetUserDataAndCsrfToken.mockResolvedValueOnce({
+      currentUser: { id: 1 },
+      csrfToken: 'token',
+    });
+    await import('../articleForm');
+    await flush();
+
+    const [, change] = window.InstantClick.on.mock.calls.find(
+      ([event]) => event === 'change',
+    );
+    const [, restore] = window.InstantClick.on.mock.calls.find(
+      ([event]) => event === 'restore',
+    );
+    const root = document.querySelector('main');
+    const guide = document.getElementById('editor-guide-sidecar');
+    const toggleGuide = () =>
+      document.dispatchEvent(new CustomEvent('toggle-editor-guide'));
+
+    try {
+      toggleGuide();
+      expect(guide).not.toHaveClass('hidden');
+      document.body.replaceChildren();
+      change();
+      toggleGuide();
+      expect(guide).not.toHaveClass('hidden');
+
+      document.body.append(root, guide);
+      restore();
+      toggleGuide();
+      expect(guide).toHaveClass('hidden');
+      expect(mockArticleForm).toHaveBeenCalledTimes(1);
+    } finally {
+      document.body.replaceChildren();
+      change();
+    }
+  });
+
   it('waits for matching account data without confusing the viewer with the author', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const root = document.querySelector('main');

@@ -18,6 +18,10 @@ module SubPermissions
       valid? && @raw["allow"].include?(clause.to_s)
     end
 
+    def allows_any?
+      valid? && @raw["allow"].any?
+    end
+
     private
 
     def validate

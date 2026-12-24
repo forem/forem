@@ -36,19 +36,54 @@ RSpec.describe "Organization directory" do
       expect(html.at_css(".org-dir-preview__header img")["src"]).to start_with("https://media.example/w_90/")
     end
 
-    it "renders the custom preview in a sandboxed iframe" do
+    it "renders the custom preview in a hardened sandboxed iframe with cache headers", :aggregate_failures do
       create(:page, organization: org, slug: "#{org.slug}/intro")
-      create(:page, organization: org, slug: "#{org.slug}/embed/preview",
-                    template: "embed_html", body_html: "<p>Showcase demo</p>")
+      preview_page = create(:page, organization: org, slug: "#{org.slug}/embed/preview",
+                                   template: "embed_html", body_html: "<p>Showcase demo</p>")
       FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
 
       get organization_directory_preview_path(org.slug)
-      frame = Nokogiri::HTML.fragment(response.body).at_css("iframe")
+      fragment = Nokogiri::HTML.fragment(response.body)
+      wrapper = fragment.at_css('[data-sandboxed-embed="true"]')
+      expect(wrapper).to be_present
+      frame = wrapper.at_css("iframe")
       expect(%w[width height sandbox].map { |attribute| frame[attribute] })
         .to eq(%w[640 420 allow-scripts])
+      expect(frame.key?("credentialless")).to be(true)
+      expect(frame["referrerpolicy"]).to eq("no-referrer")
+      expect(frame["allow"]).to eq(PageTag::IFRAME_ALLOW_POLICY)
       document = Nokogiri::HTML(frame["srcdoc"])
       expect(document.at_css("meta[http-equiv='Content-Security-Policy']")["content"]).to include("default-src 'none'")
       expect(document.at_css("body p").text).to eq("Showcase demo")
+      expect(response.headers["Surrogate-Key"]).to include(org.record_key, "show-page-#{preview_page.slug}")
+    end
+
+    it "falls back to markdown preview when org members are suspended or unverified under global org_readme",
+       :aggregate_failures do
+      create(:page, organization: org, slug: "#{org.slug}/intro", body_markdown: "Safe **markdown**")
+      create(:page, organization: org, slug: "#{org.slug}/embed/preview",
+                    template: "embed_html", body_html: "<p>Untrusted HTML</p>")
+      member = create(:user)
+      create(:organization_membership, user: member, organization: org, type_of_user: "admin")
+      FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
+      member.add_role(:suspended)
+
+      get organization_directory_preview_path(org.slug)
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML.fragment(response.body).at_css("iframe")).to be_nil
+      expect(response.body).to include("Safe")
+
+      member.remove_role(:suspended)
+      FeatureFlag.enable(:org_readme)
+      get organization_directory_preview_path(org.slug)
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML.fragment(response.body).at_css("iframe")).to be_nil
+
+      org.update!(verified: true)
+      get organization_directory_preview_path(org.slug)
+      expect(Nokogiri::HTML.fragment(response.body).at_css("iframe")).to be_present
+    ensure
+      FeatureFlag.disable(:org_readme)
     end
 
     it "returns no content for an organization with a page and no Showcase flag" do
@@ -189,14 +224,19 @@ RSpec.describe "Organization directory" do
                              minimal.path => "Tagline only")
   end
 
-  it "includes page owners when showcases are enabled globally" do
+  it "includes page owners when showcases are enabled globally without auto-elevating unverified orgs",
+     :aggregate_failures do
     owner = create(:organization)
     create(:page, organization: owner, slug: "#{owner.slug}/readme")
     create(:organization)
     FeatureFlag.enable(:org_readme)
 
     get organization_directory_path(status: "showcase")
-    expect(Nokogiri::HTML(response.body).css("[data-showcase=true] a").pluck("href")).to eq([owner.path])
+    html = Nokogiri::HTML(response.body)
+    expect(html.css("[data-showcase=true] a").pluck("href")).to eq([owner.path])
+    expect(html.css("[aria-labelledby='directory-featured'] [data-directory-card]")).to be_empty
+  ensure
+    FeatureFlag.disable(:org_readme)
   end
 
   it "finds fallback card text in summaries and taglines" do

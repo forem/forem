@@ -15,11 +15,23 @@ en:
       errors_heading:
         one: "1 error prohibited this appeal from being submitted:"
         other: "%{count} errors prohibited this appeal from being submitted:"
+      spam_appeal:
+        heading: Request an Account Review
+        intro: Sorry for the interruption. Our automated spam checks sometimes flag genuine accounts by mistake while working to keep bots and spam out of the community. Share a bit of context below — clear false positives are often restored automatically within a minute, and anything needing a closer look goes to our moderation team.
+        reason_label: What are you working on or hoping to share here?
+        reason_placeholder: Share a sentence or two about your activity, project, or content (a repo or project link helps)...
+        reason_help: Maximum 3,000 characters. A concise note with context is plenty.
+        submit: Submit Review Request
+        submitted_heading: Thanks — we're reviewing your request
+        submitted_description: Our automated check reviews clear false positives right away, often within a minute. If it needs a closer look, our moderation team will review it in our queue.
+        home_link: Back to %{community}
       suspended_notice:
         heading: Account Suspended
         description: Your account has been suspended and has limited access. Your ability to post and comment may be limited.
         contact_or_appeal_html: "For more information, you may send a message to %{contact} or %{appeal_link}."
         appeal_link: submit an appeal
       spam_notice:
-        heading: Account Flagged
-        description: Your account has been flagged and is read-only for now. You can view your dashboard and post stats, but you can't publish, edit, or comment until the flag is reviewed.
+        heading: Quick spam check needed
+        description: Sorry for the interruption — our automated spam protection temporarily paused posting, editing, and commenting on your account to keep spam out of the community. You can still view your dashboard and stats.
+        contact_or_appeal_html: "If we caught you by mistake, %{appeal_link} (most real accounts clear quickly) or send a message to %{contact}."
+        appeal_link: request a quick review

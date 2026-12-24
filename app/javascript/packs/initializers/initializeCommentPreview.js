@@ -1,5 +1,6 @@
 import { locale } from '@utilities/locale';
 import { initializeMermaidDiagrams } from '@utilities/mermaidDiagrams';
+import { initializePageEmbedSandboxLoader } from '@utilities/pageEmbedSandboxLoader';
 
 function getAndShowPreview(preview, editor) {
   function attachTwitterTimelineScript() {
@@ -18,6 +19,7 @@ function getAndShowPreview(preview, editor) {
       attachTwitterTimelineScript();
     }
     initializeMermaidDiagrams(preview);
+    initializePageEmbedSandboxLoader(preview);
   }
 
   const payload = JSON.stringify({

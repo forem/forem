@@ -25,6 +25,7 @@ module Homepage
     MAX_OFFSET = 10_000
 
     SORT_PARAMS = %i[hotness_score public_reactions_count published_at].freeze
+    TOP_FEED_SORT_PARAMS = %i[score].freeze
     DEFAULT_SORT_DIRECTION = :desc
 
     # Joining on `roles.id = (users_roles.role_id + 0)` prevents PostgreSQL from
@@ -112,12 +113,23 @@ module Homepage
     end
 
     def sort
-      return relation unless SORT_PARAMS.include?(sort_by&.to_sym)
+      return relation unless allowed_sort_param?
 
-      # Articles often share the same value (public_reactions_count, or
+      # Articles often share the same value (score, public_reactions_count, or
       # published_at for bulk imports), so add id as a tiebreaker. Without it
       # offset pagination can repeat or skip rows between pages.
       relation.order(sort_by => sort_direction).order(id: sort_direction)
+    end
+
+    def allowed_sort_param?
+      sort_param = sort_by&.to_sym
+      return true if SORT_PARAMS.include?(sort_param)
+
+      TOP_FEED_SORT_PARAMS.include?(sort_param) && top_feed_sort_allowed?
+    end
+
+    def top_feed_sort_allowed?
+      user_id.blank? && organization_id.blank?
     end
 
     def paginate

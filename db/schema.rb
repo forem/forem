@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -19,6 +19,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
   enable_extension "pgcrypto"
   enable_extension "unaccent"
   enable_extension "vector"
+
+  create_table "agent_page_reads", force: :cascade do |t|
+    t.string "agent"
+    t.string "agent_type", null: false
+    t.bigint "article_id"
+    t.string "content_format", null: false
+    t.integer "counts_for", default: 1, null: false
+    t.datetime "created_at", null: false
+    t.string "page_type", null: false
+    t.string "path"
+    t.string "user_agent"
+    t.index ["article_id", "created_at"], name: "index_agent_page_reads_on_article_id_and_created_at"
+    t.index ["created_at"], name: "index_agent_page_reads_on_created_at"
+  end
 
   create_table "agent_sessions", force: :cascade do |t|
     t.datetime "created_at", null: false
@@ -192,6 +206,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
     t.integer "comments_count", default: 0, null: false
     t.float "compellingness_score", default: 0.0, null: false
     t.datetime "created_at", precision: nil, null: false
+    t.integer "created_via"
     t.datetime "crossposted_at", precision: nil
     t.string "description"
     t.integer "displayed_comments_count"
@@ -867,6 +882,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
     t.index ["user_id"], name: "index_event_signups_on_user_id"
   end
 
+  create_table "event_speakers", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "display_name", null: false
+    t.bigint "event_id", null: false
+    t.decimal "match_confidence", precision: 4, scale: 3
+    t.integer "position", default: 0, null: false
+    t.string "role"
+    t.string "source_speaker_key"
+    t.integer "status", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id"
+    t.index ["event_id", "position", "id"], name: "index_event_speakers_on_event_id_position_and_id"
+    t.index ["event_id", "user_id"], name: "index_event_speakers_on_event_id_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
+    t.index ["user_id", "status"], name: "index_event_speakers_on_user_id_and_status", where: "(user_id IS NOT NULL)"
+    t.check_constraint "\"position\" >= 0", name: "event_speakers_position_non_negative"
+    t.check_constraint "match_confidence IS NULL OR match_confidence >= 0::numeric AND match_confidence <= 1::numeric", name: "event_speakers_match_confidence_range"
+  end
+
   create_table "events", force: :cascade do |t|
     t.boolean "allow_articles", default: false, null: false
     t.string "banner_image"
@@ -1191,6 +1224,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
   create_table "identities", force: :cascade do |t|
     t.text "auth_data_dump"
     t.datetime "created_at", precision: nil, null: false
+    t.datetime "customerio_profile_requested_at"
     t.string "provider"
     t.string "secret"
     t.string "token"
@@ -2398,6 +2432,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
     t.datetime "updated_at", null: false
   end
 
+  add_foreign_key "agent_page_reads", "articles", on_delete: :cascade
   add_foreign_key "agent_sessions", "users", on_delete: :cascade
   add_foreign_key "ahoy_events", "ahoy_visits", column: "visit_id", on_delete: :cascade
   add_foreign_key "ahoy_events", "users", on_delete: :cascade
@@ -2454,6 +2489,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_040000) do
   add_foreign_key "event_memberships", "events", column: "parent_event_id", on_delete: :cascade
   add_foreign_key "event_signups", "events"
   add_foreign_key "event_signups", "users"
+  add_foreign_key "event_speakers", "events", on_delete: :cascade
+  add_foreign_key "event_speakers", "users", on_delete: :nullify
   add_foreign_key "events", "organizations"
   add_foreign_key "events", "pages", on_delete: :restrict
   add_foreign_key "events", "users"

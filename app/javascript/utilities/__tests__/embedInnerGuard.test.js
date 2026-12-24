@@ -189,14 +189,23 @@ describe('embedInnerGuard', () => {
     expect(capturedBootPorts.length).toBe(1);
     expect(authorListener).toHaveBeenCalledTimes(1);
 
-    // Real parent discover should reconnect cleanly and stop propagation from author scripts
+    // Real parent discover should reconnect cleanly, echo nonce, and stop propagation from author scripts
     window.dispatchEvent(
       new MessageEvent('message', {
-        data: { __foremEmbedHost: 'discover' },
+        data: { __foremEmbedHost: 'discover', nonce: 'test-nonce-42' },
         source: window.parent,
       }),
     );
     expect(capturedBootPorts.length).toBe(2);
+    expect(parentPostMessageSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        __foremEmbed: 'boot',
+        protocol: 1,
+        nonce: 'test-nonce-42',
+      }),
+      '*',
+      expect.any(Array),
+    );
     expect(authorListener).toHaveBeenCalledTimes(1);
   });
 
@@ -249,7 +258,27 @@ describe('embedInnerGuard', () => {
     jest.useRealTimers();
   });
 
-  it('blocks SSRF, Forem-host fetches, non-HTTPS URLs, sync XHR, WebRTC, and Web Workers', async () => {
+  it('blocks all external network calls by default while still permitting local data/blob fetches', async () => {
+    await expect(window.fetch('https://api.github.com/zen')).rejects.toThrow(
+      /external-network-disabled/i,
+    );
+    await expect(window.fetch('https://example.com/data.json')).rejects.toThrow(
+      /blocked/i,
+    );
+    await expect(window.fetch('blob:null/123')).resolves.toEqual({ ok: true });
+    await expect(window.fetch('data:text/plain,hello')).resolves.toEqual({
+      ok: true,
+    });
+
+    const xhr = new window.XMLHttpRequest();
+    expect(() => xhr.open('GET', 'https://api.github.com/zen', true)).toThrow(
+      /external-network-disabled/i,
+    );
+  });
+
+  it('blocks SSRF, Forem-host fetches, non-HTTPS URLs, sync XHR, WebRTC, and Web Workers when external network is enabled', async () => {
+    mountGuard({ allowExternalNetwork: true });
+
     await expect(window.fetch('https://dev.to/api/articles')).rejects.toThrow(
       /blocked/i,
     );
@@ -281,7 +310,7 @@ describe('embedInnerGuard', () => {
     const rawFetchSpy = jest.fn(() => Promise.resolve({ ok: true }));
     controller.destroy();
     global.fetch = rawFetchSpy;
-    mountGuard();
+    mountGuard({ allowExternalNetwork: true });
 
     const spoofObj = {
       url: 'https://api.github.com/zen',
@@ -317,6 +346,7 @@ describe('embedInnerGuard', () => {
   });
 
   it('enforces fetch rate limits and timer/rAF caps plus error-storm circuit breaking', async () => {
+    mountGuard({ allowExternalNetwork: true });
     for (let i = 0; i < 4; i += 1) {
       await window.fetch('https://api.github.com/zen');
     }
@@ -491,5 +521,100 @@ describe('embedInnerGuard', () => {
     expect(document.querySelector('iframe')).toBeNull();
     expect(document.querySelector('meta[http-equiv="refresh"]')).toBeNull();
     expect(autoInput.hasAttribute('autofocus')).toBe(false);
+  });
+
+  it('blocks unsafe document.write during loading, SVG xlink:href links, and ShadowRoot/setHTMLUnsafe injections', () => {
+    const nativeWriteSpy = jest.fn();
+    controller.destroy();
+    const fakeDoc = {
+      readyState: 'loading',
+      title: 'Test',
+      documentElement: document.documentElement,
+      body: document.body,
+      addEventListener: document.addEventListener.bind(document),
+      removeEventListener: document.removeEventListener.bind(document),
+      getElementsByTagName: document.getElementsByTagName.bind(document),
+      querySelectorAll: document.querySelectorAll.bind(document),
+      open: jest.fn(),
+      write: nativeWriteSpy,
+      writeln: nativeWriteSpy,
+    };
+    const loadingController = initEmbedInnerGuard(
+      { allowExternalNetwork: false },
+      { ...window, addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window) },
+      fakeDoc,
+    );
+    fakeDoc.write('<iframe src="about:blank"></iframe>');
+    fakeDoc.writeln('<meta http-equiv="refresh" content="0;url=https://evil.test">');
+    expect(nativeWriteSpy).not.toHaveBeenCalled();
+    loadingController?.destroy();
+
+    mountGuard();
+
+    // SVG xlink:href link safety
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const badSvgLink = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    badSvgLink.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', 'javascript:alert(1)');
+    const safeSvgLink = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+    safeSvgLink.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', 'https://example.com/svg');
+    svg.appendChild(badSvgLink);
+    svg.appendChild(safeSvgLink);
+    document.body.appendChild(svg);
+
+    const badSvgClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+    badSvgLink.dispatchEvent(badSvgClick);
+    expect(badSvgClick.defaultPrevented).toBe(true);
+
+    safeSvgLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(safeSvgLink.getAttribute('target')).toBe('_blank');
+    expect(safeSvgLink.getAttribute('rel')).toContain('noopener');
+
+    // ShadowRoot innerHTML scrubbing
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    if (typeof host.attachShadow === 'function') {
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = '<iframe src="about:blank"></iframe><span>ok</span>';
+      expect(shadow.querySelector('iframe')).toBeNull();
+      expect(shadow.querySelector('span')?.textContent).toBe('ok');
+    }
+  });
+
+  it('locks patched descriptors as non-configurable and non-writable when lockdown is enabled', () => {
+    const isolatedWin = {
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      setTimeout: jest.fn(),
+      clearTimeout: jest.fn(),
+      setInterval: jest.fn(),
+      clearInterval: jest.fn(),
+      fetch: jest.fn(() => Promise.resolve({ ok: true })),
+      print: jest.fn(),
+      URL,
+      performance: { now: () => 0 },
+    };
+    const isolatedDoc = {
+      readyState: 'complete',
+      title: 'Lockdown',
+      documentElement: document.documentElement,
+      body: document.body,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      getElementsByTagName: () => [],
+      querySelectorAll: () => [],
+    };
+
+    initEmbedInnerGuard(
+      { lockdown: true, allowExternalNetwork: false },
+      isolatedWin,
+      isolatedDoc,
+    );
+
+    const fetchDesc = Object.getOwnPropertyDescriptor(isolatedWin, 'fetch');
+    expect(fetchDesc.configurable).toBe(false);
+    expect(fetchDesc.writable).toBe(false);
+    expect(() => {
+      isolatedWin.fetch = () => 'hijacked';
+    }).toThrow(TypeError);
   });
 });

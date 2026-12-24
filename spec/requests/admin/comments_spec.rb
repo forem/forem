@@ -1,9 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/content_manager/comments" do
-  let(:super_admin) { create(:user, :super_admin) }
-  let(:article) { create(:article, user: super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: super_admin, with_tags: false, with_main_image: false) }
 
   def create(name, *traits, **options)
     if name == :user
@@ -17,6 +22,7 @@ RSpec.describe "/admin/content_manager/comments" do
   end
 
   it_behaves_like "an InternalPolicy dependant request", Comment do
+    let(:user) { regular_user }
     let(:request) { get admin_comments_path }
   end
 
@@ -90,10 +96,9 @@ RSpec.describe "/admin/content_manager/comments" do
     end
 
     it "batches privileged reaction counts and preloads favorited_by_user without N+1 queries", :aggregate_failures do
-      trusted_user = create(:user, :trusted)
-      favoriter = create(:user, username: "comment_favoriter")
+      regular_user.update!(username: "comment_favoriter")
       comments = Array.new(3) do
-        comment_record = create(:comment, commentable: article, user: super_admin, favorited_by_user: favoriter)
+        comment_record = create(:comment, commentable: article, user: super_admin, favorited_by_user: regular_user)
         create(:reaction, reactable: comment_record, user: trusted_user, category: "vomit", status: "valid")
         create(:reaction, reactable: comment_record, user: trusted_user, category: "thumbsup")
         create(:reaction, reactable: comment_record, user: trusted_user, category: "thumbsdown")
@@ -134,12 +139,12 @@ RSpec.describe "/admin/content_manager/comments" do
 
     it "preloads privileged reactions and their users in a single reaction query", :aggregate_failures do
       target_comment = create(:comment, commentable: article, user: super_admin)
-      flagger = create(:user, :trusted, name: "Trusted Comment Flagger")
+      trusted_user.update!(name: "Trusted Comment Flagger")
       quality_reactor = create(:user, :trusted, name: "Trusted Quality Reactor")
-      public_liker = create(:user, name: "Public Comment Liker")
-      create(:reaction, reactable: target_comment, user: flagger, category: "vomit", status: "valid")
+      regular_user.update!(name: "Public Comment Liker")
+      create(:reaction, reactable: target_comment, user: trusted_user, category: "vomit", status: "valid")
       create(:reaction, reactable: target_comment, user: quality_reactor, category: "thumbsup")
-      create(:reaction, reactable: target_comment, user: public_liker, category: "like")
+      create(:reaction, reactable: target_comment, user: regular_user, category: "like")
 
       queries = []
       subscriber = lambda do |_name, _started, _finished, _unique_id, payload|
@@ -167,7 +172,7 @@ RSpec.describe "/admin/content_manager/comments" do
   end
 
   describe "support admin access" do
-    let(:comment) { create(:comment, commentable: article, user: super_admin) }
+    let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: super_admin) }
 
     context "when the user is a support admin" do
       before { sign_in create(:user, :support_admin) }
@@ -186,7 +191,7 @@ RSpec.describe "/admin/content_manager/comments" do
     end
 
     context "when the user has no admin role", :proper_status do
-      before { sign_in create(:user) }
+      before { sign_in regular_user }
 
       it "does not allow access to an individual comment" do
         get admin_comment_path(comment.id)

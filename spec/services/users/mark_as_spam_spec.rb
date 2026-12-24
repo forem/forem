@@ -1,18 +1,30 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::MarkAsSpam do
-  let(:actor) { create(:user) }
-  let(:target) { create(:user) }
+  let_it_be(:actor, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      user.add_role(:single_resource_admin, UserModeration)
+      SubPermissions.update_grant(
+        user: user,
+        resource_type: "UserModeration",
+        sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
+      )
+    end
+  end
+  let_it_be(:unrestricted_mod, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      user.add_role(:single_resource_admin, UserModeration)
+    end
+  end
+  let_it_be(:admin_actor, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:target, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_target, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:listener) { :admin_api }
 
   before do
     Audit::Subscribe.listen listener
-    actor.add_role(:single_resource_admin, UserModeration)
-    SubPermissions.update_grant(
-      user: actor,
-      resource_type: "UserModeration",
-      sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
-    )
   end
 
   after { Audit::Subscribe.forget listener }
@@ -48,12 +60,10 @@ RSpec.describe Users::MarkAsSpam do
 
   it "skips remove_privileges for both restricted and unrestricted UserModeration grants, but runs it for admins",
      :aggregate_failures do
-    unrestricted_mod = create(:user)
-    unrestricted_mod.add_role(:single_resource_admin, UserModeration)
-    admin_actor = create(:user, :admin)
-
-    [actor, unrestricted_mod].each do |delegated_actor|
-      ordinary_target = create(:user)
+    [
+      [actor, target],
+      [unrestricted_mod, second_target],
+    ].each do |delegated_actor, ordinary_target|
       manager_double = instance_double(Moderator::ManageActivityAndRoles, create_note: true, remove_privileges: true)
       allow(Moderator::ManageActivityAndRoles).to receive(:new).and_return(manager_double)
 
@@ -64,7 +74,7 @@ RSpec.describe Users::MarkAsSpam do
       expect(AuditLog.last.data["delegated"]).to be(true)
     end
 
-    elevated_target = create(:user)
+    elevated_target = create(:user, :without_profile, profile_image: nil)
     elevated_manager = instance_double(Moderator::ManageActivityAndRoles, create_note: true, remove_privileges: true)
     allow(Moderator::ManageActivityAndRoles).to receive(:new).and_return(elevated_manager)
 
@@ -95,29 +105,11 @@ RSpec.describe Users::MarkAsSpam do
 
   it "refuses protected targets for restricted callers without modifying roles or consuming quota",
      :aggregate_failures do
-    mascot = create(:user)
-    allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
-
-    resource_admin = create(:user)
-    resource_admin.add_role(:single_resource_admin, BadgeAchievement)
-
-    protected_users = [
-      actor,
-      mascot,
-      create(:user, :admin),
-      create(:user, :super_admin),
-      create(:user, :super_moderator),
-      create(:user, :tech_admin),
-      create(:user, :creator),
-      create(:user, :support_admin),
-      create(:user, :trusted),
-      resource_admin,
-    ]
-
+    allow(Settings::General).to receive(:mascot_user_id).and_return(second_target.id)
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
 
-    protected_users.each do |protected_user|
+    expect_protected = lambda do |protected_user|
       expect do
         result = described_class.call(
           actor: actor,
@@ -131,27 +123,43 @@ RSpec.describe Users::MarkAsSpam do
         expect(protected_user.reload.spam?).to be(false)
       end.to not_change(Note, :count).and not_change(AuditLog, :count)
     end
+
+    [actor, second_target].each(&expect_protected)
+
+    [
+      [:admin],
+      [:super_admin],
+      [:super_moderator],
+      [:tech_admin],
+      %i[super_admin creator],
+      [:support_admin],
+      [:trusted],
+      [:single_resource_admin, BadgeAchievement],
+    ].each do |role_args|
+      target.roles.clear
+      if role_args.last.is_a?(Class)
+        target.add_role(*role_args)
+      else
+        role_args.each { |role| target.add_role(role) }
+      end
+      expect_protected.call(target)
+    end
   end
 
   it "protects configured mascot accounts across subforems for both restricted and unrestricted grants",
      :aggregate_failures do
     first_subforem = create(:subforem)
     second_subforem = create(:subforem)
-    first_mascot = create(:user)
-    second_mascot = create(:user)
-    Settings::General.create!(var: "mascot_user_id", value: first_mascot.id, subforem_id: first_subforem.id)
-    Settings::General.create!(var: "mascot_user_id", value: second_mascot.id, subforem_id: second_subforem.id)
-
-    unrestricted_mod = create(:user)
-    unrestricted_mod.add_role(:single_resource_admin, UserModeration)
+    Settings::General.create!(var: "mascot_user_id", value: target.id, subforem_id: first_subforem.id)
+    Settings::General.create!(var: "mascot_user_id", value: second_target.id, subforem_id: second_subforem.id)
 
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     allow(Settings::RateLimit).to receive(:api_user_spam_marking).and_return(0)
 
     [actor, unrestricted_mod].each do |grant_actor|
       [
-        [first_subforem.id, second_mascot],
-        [second_subforem.id, first_mascot],
+        [first_subforem.id, second_target],
+        [second_subforem.id, target],
       ].each do |request_subforem_id, other_mascot|
         RequestStore.store[:subforem_id] = request_subforem_id
         expect do
@@ -181,19 +189,15 @@ RSpec.describe Users::MarkAsSpam do
   end
 
   it "also refuses protected targets for unrestricted UserModeration single-resource admins" do
-    unrestricted_mod = create(:user)
-    unrestricted_mod.add_role(:single_resource_admin, UserModeration)
-    admin_target = create(:user, :admin)
-
-    result = described_class.call(actor: unrestricted_mod, target_user: admin_target, audit_channel: :admin_api)
+    result = described_class.call(actor: unrestricted_mod, target_user: admin_actor, audit_channel: :admin_api)
 
     expect(result.status).to eq(:unprocessable_entity)
     expect(result.reason).to eq(:protected_target)
-    expect(admin_target.reload.spam?).to be(false)
+    expect(admin_actor.reload.spam?).to be(false)
   end
 
   it "defers spam tracking and article scoring until commit and emits nothing on rollback", :aggregate_failures do
-    article = create(:article, user: target, published: true)
+    article = create(:article, user: target, published: true, with_tags: false, with_main_image: false)
     allow(Settings::General).to receive(:customerio_cdp_enabled).and_return(true)
     FeatureFlag.enable(:dev_core_user_sync, FeatureFlag::Actor[target])
     allow(Trackable::Registry).to receive(:active_names).and_return([:any])

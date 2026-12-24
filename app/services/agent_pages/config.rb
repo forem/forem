@@ -188,6 +188,7 @@ module AgentPages
       def fastly_dictionary_entries
         entries = {}
         entries["__fetcher_enabled__"] = "1" if fetcher_key.present?
+        entries["__public_markdown__"] = "1" if Settings::General.public_markdown_enabled
 
         active_builtin = enabled_user_agents
         active_custom = custom_user_agents

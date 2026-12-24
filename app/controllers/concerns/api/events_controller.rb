@@ -2,7 +2,11 @@ module Api
   module EventsController
     extend ActiveSupport::Concern
 
+    DEFAULT_PER_PAGE = 50
     SIGNUP_USER_COLUMNS = %i[id name username profile_image].freeze
+    SPEAKER_ALLOWED_KEYS = %w[
+      display_name name user_id role position status match_confidence source_speaker_key
+    ].freeze
     BILLBOARD_COLUMNS = %i[
       id event_id name placement_area approved published render_mode isolate_content
       template special_behavior processed_html created_at updated_at
@@ -26,7 +30,7 @@ module Api
 
       # Serializing tag_list reads each event's taggings (acts-as-taggable-on's
       # custom context check), so preload them in one query instead of one per event.
-      ordered_events = @events.includes(:taggings).order(created_at: :desc)
+      ordered_events = @events.includes(:taggings).order(created_at: :desc, id: :desc)
       ordered_events = apply_pagination(ordered_events)
 
       render json: Events::ApiSerializer.serialize_collection(
@@ -55,10 +59,13 @@ module Api
     def create
       authorize Event
       parent_ids, child_entries = extract_hierarchy_params
+      speaker_entries = extract_speaker_params
       @event = Event.new(event_params.except(:user_id))
       @event.user_id = @user.id if @event.user_id.blank?
 
-      saved, missing = save_new_event_with_memberships(parent_ids: parent_ids, child_entries: child_entries)
+      saved, missing = save_new_event_with_memberships(
+        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+      )
       return render_missing_sub_permissions(missing) if missing.any?
 
       if saved
@@ -72,8 +79,11 @@ module Api
     def update
       authorize @event
       parent_ids, child_entries = extract_hierarchy_params
+      speaker_entries = extract_speaker_params
 
-      saved, missing = update_event_with_memberships(parent_ids: parent_ids, child_entries: child_entries)
+      saved, missing = update_event_with_memberships(
+        parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries,
+      )
       return render_missing_sub_permissions(missing) if missing.any?
 
       if saved
@@ -102,10 +112,12 @@ module Api
     def fork_event
       authorize @event, :fork?
       forked, parent_ids, child_entries = build_forked_event
+      speaker_entries = extract_speaker_params
       saved, missing = save_event_record_with_memberships(
         forked,
         parent_ids: parent_ids,
         child_entries: child_entries,
+        speaker_entries: speaker_entries,
       )
       return render_missing_sub_permissions(missing) if missing.any?
 
@@ -240,11 +252,11 @@ module Api
     end
 
     def apply_pagination(scope)
-      return scope unless params[:page].present? || params[:per_page].present?
-
       page = [params.fetch(:page, 1).to_i, 1].max
-      max_per_page = (ApplicationConfig["API_PER_PAGE_MAX"] || 1000).to_i
-      per_page = params[:per_page].present? ? params[:per_page].to_i.clamp(1, max_per_page) : 50
+      configured_max = ApplicationConfig["API_PER_PAGE_MAX"].to_i
+      max_per_page = configured_max.positive? ? configured_max : 1000
+      raw_per_page = params[:per_page].present? ? params[:per_page].to_i : DEFAULT_PER_PAGE
+      per_page = raw_per_page.clamp(1, max_per_page)
       scope.page(page).per(per_page)
     end
 
@@ -295,31 +307,91 @@ module Api
       [parent_ids, child_entries]
     end
 
-    def save_new_event_with_memberships(parent_ids:, child_entries:)
-      save_event_record_with_memberships(@event, parent_ids: parent_ids, child_entries: child_entries)
+    def extract_speaker_params
+      if request.content_mime_type&.json? && request.raw_post.present?
+        raw_speakers = extract_raw_json_speaker_params
+        return sanitize_speaker_entries(raw_speakers) unless raw_speakers.equal?(Events::SyncSpeakers::UNSPECIFIED)
+        return Events::SyncSpeakers::UNSPECIFIED if raw_json_event_hash?
+      end
+
+      event_hash = params[:event]
+      unless event_hash.is_a?(ActionController::Parameters) && event_hash.key?(:speakers)
+        return Events::SyncSpeakers::UNSPECIFIED
+      end
+
+      sanitize_speaker_entries(event_hash[:speakers])
     end
 
-    def save_event_record_with_memberships(record, parent_ids:, child_entries:)
+    def parsed_raw_json_body
+      return @parsed_raw_json_body if defined?(@parsed_raw_json_body)
+
+      @parsed_raw_json_body = JSON.parse(request.raw_post)
+    rescue JSON::ParserError
+      @parsed_raw_json_body = nil
+    end
+
+    def raw_json_event_hash?
+      body = parsed_raw_json_body
+      body.is_a?(Hash) && body["event"].is_a?(Hash)
+    end
+
+    def extract_raw_json_speaker_params
+      return Events::SyncSpeakers::UNSPECIFIED unless raw_json_event_hash?
+
+      event_json = parsed_raw_json_body["event"]
+      return Events::SyncSpeakers::UNSPECIFIED unless event_json.key?("speakers")
+
+      event_json["speakers"]
+    end
+
+    def sanitize_speaker_entries(raw)
+      return raw unless raw.is_a?(Array)
+
+      raw.map do |entry|
+        if entry.is_a?(ActionController::Parameters)
+          SPEAKER_ALLOWED_KEYS.each_with_object({}) do |key, hash|
+            hash[key] = entry[key] if entry.key?(key)
+          end
+        elsif entry.is_a?(Hash)
+          entry.stringify_keys.slice(*SPEAKER_ALLOWED_KEYS)
+        else
+          entry
+        end
+      end
+    end
+
+    def save_new_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
+      save_event_record_with_memberships(
+        @event, parent_ids: parent_ids, child_entries: child_entries, speaker_entries: speaker_entries
+      )
+    end
+
+    def save_event_record_with_memberships(
+      record, parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED
+    )
       success = false
       missing = []
       Event.transaction do
         hierarchy_context = EventPolicy.hierarchy_context_for(
           record, parent_ids: parent_ids, child_entries: child_entries
         )
-        missing = event_policy(record).missing_sub_permissions(:save, **hierarchy_context)
+        missing = event_policy(record).missing_sub_permissions(
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
+        )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless record.save
 
         unless Events::SyncMemberships.sync_both(record, parent_ids: parent_ids, child_entries: child_entries)
           raise ActiveRecord::Rollback
         end
+        raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(record, speaker_entries)
 
         success = true
       end
       [success, missing]
     end
 
-    def update_event_with_memberships(parent_ids:, child_entries:)
+    def update_event_with_memberships(parent_ids:, child_entries:, speaker_entries: Events::SyncSpeakers::UNSPECIFIED)
       success = false
       missing = []
       @event.with_lock do
@@ -328,13 +400,16 @@ module Api
         hierarchy_context = EventPolicy.hierarchy_context_for(
           @event, parent_ids: parent_ids, child_entries: child_entries
         )
-        missing = event_policy(@event).missing_sub_permissions(:save, **hierarchy_context)
+        missing = event_policy(@event).missing_sub_permissions(
+          :save, **hierarchy_context, speakers_changed: !speaker_entries.equal?(Events::SyncSpeakers::UNSPECIFIED)
+        )
         raise ActiveRecord::Rollback if missing.any?
         raise ActiveRecord::Rollback unless @event.save
 
         unless Events::SyncMemberships.sync_both(@event, parent_ids: parent_ids, child_entries: child_entries)
           raise ActiveRecord::Rollback
         end
+        raise ActiveRecord::Rollback unless Events::SyncSpeakers.call(@event, speaker_entries)
 
         success = true
       end

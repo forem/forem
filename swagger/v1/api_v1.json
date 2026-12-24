@@ -895,7 +895,7 @@
         "tags": [
           "articles"
         ],
-        "description": "This endpoint allows the client to create a new article.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\n### Body Parameter Tips:\n- **title**: A compelling and descriptive title for the article.\n- **body_markdown**: The main text of the article in Markdown format. You can use standard Markdown as well as Forem-specific Liquid tags (e.g., `{% embed ... %}`). You can also include YAML front matter at the very beginning of the markdown to specify metadata such as tags, series, and cover image.\n- **published**: Set to `true` to immediately publish the article and make it visible in feeds. Set to `false` (default) to save it as a draft.\n- **tags**: An array of up to 4 tag strings, e.g. `['ruby', 'rails']`. Tags help categorize your post and improve discoverability.\n- **series**: Group articles together by specifying a series name. If the series does not exist, it will be created.\n- **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.\n- **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.\n- **description**: A short summary of the article used for previews and SEO meta description.\n- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`; an unrecognized value returns `422`. Ignored when the Forem has AI disclosure turned off.",
+        "description": "This endpoint allows the client to create a new article.\n\n\"Articles\" are all the posts that users create on DEV/Forem that typically show up in the feed. They can be a blog post, a discussion question, a help thread etc. but are referred to as articles within the code.\n\n### Body Parameter Tips:\n- **title**: A compelling and descriptive title for the article.\n- **body_markdown**: The main text of the article in Markdown format. You can use standard Markdown as well as Forem-specific Liquid tags (e.g., `{% embed ... %}`). You can also include YAML front matter at the very beginning of the markdown to specify metadata such as tags, series, and cover image.\n- **published**: Set to `true` to immediately publish the article and make it visible in feeds. Set to `false` (default) to save it as a draft.\n- **tags**: An array of up to 4 tag strings, e.g. `['ruby', 'rails']`. Tags help categorize your post and improve discoverability.\n- **series**: Group articles together by specifying a series name. If the series does not exist, it will be created.\n- **main_image**: Absolute URL of the cover image for the article. Use `POST /api/images` to upload an image, or `POST /api/images/generate` to generate one, and get back a URL to use here or in `body_markdown`.\n- **canonical_url**: If this post was originally published elsewhere, specify the canonical URL to maintain SEO integrity.\n- **description**: A short summary of the article used for previews and SEO meta description.\n- **ai_disclosure_level**: AI tooling usage disclosure (`not_disclosed`, `no_ai`, `some_ai`, `fully_autonomous`). Omitting it records `not_disclosed`, unless `body_markdown` front matter sets a level. When the saved article is `not_disclosed` and the request did not send that value, the response includes a `warnings` array with the request that adds a disclosure. Send `not_disclosed` to leave the article undisclosed on purpose, without a warning. An unrecognized value returns `422`. Ignored when AI disclosure is turned off.",
         "operationId": "createArticle",
         "parameters": [
 
@@ -3680,6 +3680,538 @@
         }
       }
     },
+    "/api/embed_pages": {
+      "get": {
+        "summary": "list user embedded HTML pages",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Retrieve all sandboxed embedded HTML pages (`template: \"embed_html\"`) owned by the authenticated user, ordered by creation time. Each item includes its numeric `id` for `GET`, `PUT`, and `DELETE /api/embed_pages/{id}` requests.\n\n### Requirements & Caching:\n- Requires authentication and the `user_embed_pages` feature flag enabled for the user (returns `404` when disabled).\n- Suspended, spam, limited, or unregistered accounts receive `401`.\n- Always returned with `Cache-Control: private, no-store`.",
+        "operationId": "getUserEmbedPages",
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserEmbedPage"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          }
+        }
+      },
+      "post": {
+        "summary": "create a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Create a new sandboxed embedded HTML page owned by the authenticated user.\n\n### Publishing, Sandbox & Limits:\n- Saving publishes the embedded HTML page on public Forems at `/{username}/embed/{slug_suffix}?mode=embed` (owner-only API management does not make the published embed private; the public endpoint enforces `Sec-Fetch-Dest: iframe` and HTTP `Content-Security-Policy` `sandbox` / `frame-ancestors` headers).\n- Served only inside strictly sandboxed opaque-origin iframes via `{% embed <embed_url> %}` (inline/first-party CSP only; no external scripts, stylesheets, or outbound network requests).\n- At least one of `slug_suffix` or `slug` (in `{username}/embed/{suffix}` form) is required and normalized to lowercase letters, digits, and hyphens.\n- `body_html` is stored verbatim (no Markdown or Liquid execution), must be at most 256 KB, and must stay within HTML depth and DOM node limits.\n- Each user may create up to 50 embedded HTML pages and is rate limited per window (`429` with `Retry-After`).",
+        "operationId": "createUserEmbedPage",
+        "parameters": [
+
+        ],
+        "responses": {
+          "201": {
+            "description": "created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "Display title of the embedded page"
+                      },
+                      "slug_suffix": {
+                        "type": "string",
+                        "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "Optional short description (defaults to user profile summary or name)"
+                      },
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "body_html"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "slug_suffix"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "slug"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "description": "Display title of the embedded page"
+                          },
+                          "slug_suffix": {
+                            "type": "string",
+                            "description": "URL suffix under '{username}/embed/{slug_suffix}' (lowercase letters, numbers, hyphens)"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "description": "Optional full slug '{username}/embed/{suffix}' or bare suffix if slug_suffix is omitted"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "Optional short description (defaults to user profile summary or name)"
+                          },
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document for the sandboxed embed (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body_html"
+                        ],
+                        "anyOf": [
+                          {
+                            "required": [
+                              "slug_suffix"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "slug"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Embedded HTML page parameters (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      }
+    },
+    "/api/embed_pages/{id}": {
+      "get": {
+        "summary": "show details for a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Retrieve details (including `body_html`, `embed_url`, and `liquid_tag`) for a single embedded HTML page owned by the authenticated user by numeric ID.",
+        "operationId": "getUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          }
+        }
+      },
+      "put": {
+        "summary": "update a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Update an existing embedded HTML page owned by the authenticated user by numeric ID. The slug stays unchanged unless `slug_suffix` or `slug` is explicitly supplied, and `template` cannot be changed away from `embed_html`. Updates publish immediately to the public embed endpoint and enqueue asynchronous best-effort edge-cache invalidation for the current and previous slugs.",
+        "operationId": "updateUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEmbedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "slug_suffix": {
+                        "type": "string"
+                      },
+                      "slug": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "body_html": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "slug_suffix": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "body_html": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Fields to update on the embedded HTML page (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      },
+      "delete": {
+        "summary": "delete a user embedded HTML page",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Permanently delete an embedded HTML page owned by the authenticated user by numeric ID. A `204 No Content` response confirms database deletion and enqueues asynchronous best-effort edge-cache invalidation; previously cached public copies may remain at the edge until the background purge completes or cache entries expire.",
+        "operationId": "deleteUserEmbedPage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The numeric ID of the user's embedded HTML page.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "no content"
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "not found or feature disabled"
+          }
+        }
+      }
+    },
+    "/api/embed_pages/preview": {
+      "post": {
+        "summary": "wrap raw HTML for preview without saving",
+        "tags": [
+          "embed_pages"
+        ],
+        "description": "Sanitize and wrap raw `body_html` with a document-level `<meta http-equiv=\"Content-Security-Policy\">` tag, base CSS, and the runtime guard script without saving a page.\n\n### Client Rendering & Isolation Requirements:\n- This endpoint returns JSON (`{ \"wrapped_html\": \"...\" }`), **not** the published embed HTTP response, and does **not** send an HTTP `Content-Security-Policy: sandbox` header.\n- `wrapped_html` includes only a document-level `<meta>` CSP that permits inline scripts (`script-src 'unsafe-inline'`) and omits `sandbox` / `frame-ancestors`, so it remains untrusted, script-capable HTML.\n- Browser clients MUST render `wrapped_html` only inside a strictly sandboxed `<iframe>` without `allow-same-origin` (for example, `sandbox=\"allow-scripts allow-popups allow-popups-to-escape-sandbox\" credentialless referrerpolicy=\"no-referrer\"`, as in Forem's preview editor) and MUST NEVER inject `wrapped_html` directly into the host DOM.\n- A `200` preview response does not guarantee that the document passes save-time validations (such as HTML nesting depth or DOM node limits, which may render a complexity notice in preview while failing with `422` on create/update).",
+        "operationId": "previewUserEmbedPage",
+        "parameters": [
+
+        ],
+        "responses": {
+          "200": {
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "wrapped_html": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "wrapped_html"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "404": {
+            "description": "feature disabled"
+          },
+          "422": {
+            "description": "unprocessable"
+          },
+          "429": {
+            "description": "too many requests"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "body_html": {
+                        "type": "string",
+                        "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                      }
+                    },
+                    "required": [
+                      "body_html"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "embed_page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "embed_page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "page": {
+                        "type": "object",
+                        "properties": {
+                          "body_html": {
+                            "type": "string",
+                            "description": "Raw HTML document to sanitize and wrap (max 256 KB)"
+                          }
+                        },
+                        "required": [
+                          "body_html"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "page"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Raw HTML payload to wrap for preview (accepted at the top level or wrapped under `embed_page` or `page`)."
+        }
+      }
+    },
     "/api/events": {
       "get": {
         "summary": "Retrieve events",
@@ -3689,7 +4221,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a list of events on the platform.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Optional pagination parameters.",
+        "description": "Retrieve a list of events on the platform.\n`start_time`, `end_time`, and `updated_at` are UTC with six fractional digits.\n\n### Query Parameters:\n- **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).\n- **status**: Filter by `published` or `draft` (`draft` requires Event admin access).\n- **q**: Case-insensitive search across title, `event_name_slug`, and `event_variation_slug`.\n- **organization_id**: Filter by host organization ID.\n- **elevated** / **priority_elevation**: Filter by homepage sidebar elevation flags.\n- **scope**: Set to `top_level` to exclude sub-events that belong to a parent event.\n- **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.\n- **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.\n- **child_event_id**: Filter to parent events containing a specific child event ID.\n- **page** / **per_page**: Pagination (`page` defaults to 1; `per_page` defaults to 50, max 1000).",
         "operationId": "getEvents",
         "parameters": [
           {
@@ -3801,20 +4333,23 @@
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Pagination page number.",
+            "description": "Pagination page number (defaults to 1).",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "default": 1
             }
           },
           {
             "name": "per_page",
             "in": "query",
             "required": false,
-            "description": "Page size when paginating.",
+            "description": "Page size (defaults to 50, capped at `API_PER_PAGE_MAX` / 1000).",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 50
             }
           }
         ],
@@ -3880,7 +4415,7 @@
         "security": [
 
         ],
-        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).",
+        "description": "Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.\nEvent administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).\nThe event's `start_time`, `end_time`, and `updated_at` are UTC with six fractional digits, matching challenge schedule snapshots.",
         "operationId": "getEventById",
         "parameters": [
           {
@@ -5949,7 +6484,10 @@
                     "bg_color_hex",
                     "text_color_hex",
                     "header_cta",
-                    "cover_image"
+                    "cover_image",
+                    "summary",
+                    "tag_line",
+                    "url"
                   ],
                   "properties": {
                     "org_readme": {
@@ -6001,6 +6539,22 @@
                     "cover_image": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "summary": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 250
+                    },
+                    "tag_line": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 60
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 200,
+                      "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                     },
                     "id": {
                       "type": "integer"
@@ -6084,6 +6638,22 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
+                  },
+                  "summary": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 250
+                  },
+                  "tag_line": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  },
+                  "url": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200,
+                    "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                   }
                 }
               }
@@ -6144,6 +6714,22 @@
                     "type": "string",
                     "format": "binary",
                     "description": "File upload via multipart/form-data only."
+                  },
+                  "summary": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 250
+                  },
+                  "tag_line": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 60
+                  },
+                  "url": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200,
+                    "description": "Website URL. Non-super-admin callers cannot change or clear the domain on a verified organization."
                   }
                 }
               }
@@ -10323,6 +10909,77 @@
           "template"
         ]
       },
+      "UserEmbedPage": {
+        "description": "Representation of a user-owned sandboxed embed_html page",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the embedded page"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Full scoped slug in the form '{username}/embed/{slug_suffix}'"
+          },
+          "slug_suffix": {
+            "type": "string",
+            "description": "Normalized suffix segment after '{username}/embed/'"
+          },
+          "description": {
+            "type": "string",
+            "description": "Short description of the embedded page"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "embed_html"
+            ]
+          },
+          "body_html": {
+            "type": "string",
+            "description": "Raw HTML document rendered inside a sandboxed iframe"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "embed_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Canonical URL to pass to {% embed ... %}"
+          },
+          "liquid_tag": {
+            "type": "string",
+            "description": "Ready-to-paste Liquid tag for articles"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "slug_suffix",
+          "description",
+          "template",
+          "body_html",
+          "user_id",
+          "embed_url",
+          "liquid_tag",
+          "created_at",
+          "updated_at"
+        ]
+      },
       "PodcastEpisodeIndex": {
         "description": "Representation of a podcast episode returned in a list",
         "type": "object",
@@ -12467,6 +13124,76 @@
           "schedule": {
             "$ref": "#/components/schemas/EventScheduleSummary"
           },
+          "speakers": {
+            "type": "array",
+            "description": "Ordered event speakers; included on single-event responses.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "position": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "unclaimed",
+                    "suggested",
+                    "claimed"
+                  ]
+                },
+                "user_id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "nullable": true
+                },
+                "match_confidence": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "source_speaker_key": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "user": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "profile_image_90": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "display_name",
+                "position",
+                "status"
+              ]
+            }
+          },
           "pages_count": {
             "type": "integer"
           },
@@ -12657,6 +13384,49 @@
                   },
                   "required": [
                     "child_event_id"
+                  ]
+                }
+              },
+              "speakers": {
+                "type": "array",
+                "description": "Optional ordered speaker records synced atomically (max 25). Omit to leave existing speakers unchanged; pass [] to clear.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "user_id": {
+                      "type": "integer",
+                      "format": "int64",
+                      "nullable": true
+                    },
+                    "role": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "position": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "unclaimed",
+                        "suggested",
+                        "claimed"
+                      ]
+                    },
+                    "match_confidence": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "source_speaker_key": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "display_name"
                   ]
                 }
               },

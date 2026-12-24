@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Dashboards" do
-  let(:user)          { create(:user) }
-  let(:second_user)   { create(:user) }
-  let(:super_admin)   { create(:user, :super_admin) }
-  let(:article)       { create(:article, user: user) }
+  # Group setup runs before the per-example subforem reset. Re-fetch shared accounts
+  # and organizations after rollback so mutations, roles, and associations stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:second_user, refind: true) { create(:user) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+
+  let(:article) { create(:article, user: user) }
   let(:unpublished_article) { create(:article, user: user, published: false) }
   let(:scheduled_article) { create(:article, user: user, published_at: 2.days.from_now) }
-  let(:organization) { create(:organization) }
 
   # Dashboard views under test do not render user profiles/avatars or article tags/main images;
   # omit them by default here unless a test explicitly passes those traits or options.
@@ -56,7 +62,7 @@ RSpec.describe "Dashboards" do
         mobile_option_values = html.css("select#mobile_nav_dashboard option").pluck("value")
         expect(mobile_option_values).to include(
           "/dashboard",
-          user_series_path(user.username),
+          dashboard_series_path,
           "/dashboard/user_followers",
           "/dashboard/following_tags",
           "/dashboard/following_users",
@@ -70,9 +76,9 @@ RSpec.describe "Dashboards" do
                                                 LiquidTags::UserSubscriptionTag).and_return(true)
         article_with_user_subscription_tag = create(:article, user: user, with_user_subscription_tag: true)
         create(:user_subscription,
-               subscriber_id: second_user.id,
+               subscriber: second_user,
                subscriber_email: second_user.email,
-               author_id: article_with_user_subscription_tag.user_id,
+               author: article_with_user_subscription_tag.user,
                user_subscription_sourceable: article_with_user_subscription_tag)
 
         get "/dashboard"
@@ -177,15 +183,19 @@ RSpec.describe "Dashboards" do
     end
 
     context "when filtering posts by publication status" do
-      let(:published_post) { create(:article, user: user, title: "Live Guide") }
-      let(:draft_post) { create(:article, user: user, title: "Ruby Draft", published: false) }
+      let_it_be(:published_post, refind: true) { create(:article, user: user, title: "Live Guide") }
+      let_it_be(:draft_post, refind: true) { create(:article, user: user, title: "Ruby Draft", published: false) }
+      let_it_be(:sooner_scheduled, refind: true) do
+        create(:article, user: user, title: "Launch Sooner", published_at: 1.day.from_now)
+      end
+
       let(:later_scheduled) { create(:article, user: user, title: "Launch Later", published_at: 4.days.from_now) }
-      let(:sooner_scheduled) { create(:article, user: user, title: "Launch Sooner", published_at: 1.day.from_now) }
       let(:archived_draft) { create(:article, user: user, title: "Archived Draft", published: false, archived: true) }
+      let(:parsed_body_cache) { {}.compare_by_identity }
 
       before { sign_in user }
 
-      def parsed_body = Nokogiri::HTML(response.body)
+      def parsed_body = parsed_body_cache[response] ||= Nokogiri::HTML(response.body)
       def story_titles = parsed_body.css(".dashboard-story h3 a").map { |link| link.text.strip }
       def status_nav = parsed_body.at_css("[data-testid='dashboard-status-tabs']")
       def tab_queries = status_nav.css("a").map { |link| Rack::Utils.parse_query(URI.parse(link["href"]).query) }
@@ -214,7 +224,6 @@ RSpec.describe "Dashboards" do
       it "preserves search and handles published sorts across dropdown, drafts, and scheduled", :aggregate_failures do
         draft_options = %w[creation-desc views-desc reactions-desc comments-desc]
         scheduled_titles = [later_scheduled, sooner_scheduled].map(&:title)
-        [published_post, draft_post]
 
         get dashboard_path, params: { filter: "draft", q: "Ruby", sort: "published-desc", i: "i" }
         expect(story_titles).to eq([draft_post.title])
@@ -257,10 +266,11 @@ RSpec.describe "Dashboards" do
       end
 
       it "renders localized empty states, hides empty tabs, and drops published sorts on All", :aggregate_failures do
+        sign_in second_user
         get dashboard_path
         expect(status_nav).to be_nil
 
-        published_post
+        empty_state_post = create(:article, user: second_user, title: "Live Guide")
         %w[draft scheduled].each do |status|
           get dashboard_path, params: { filter: status }
           expect(status_nav.at_css("a[aria-current='page']")).to be_present
@@ -272,14 +282,14 @@ RSpec.describe "Dashboards" do
           expect(response.body).to include(I18n.t("views.dashboard.posts.status.empty.#{status}", locale: locale))
         end
 
-        published_post.destroy!
-        draft_post
+        empty_state_post.update_columns(published: false, published_at: nil)
         %w[published-desc published].each do |sort_param|
           get dashboard_path(locale: "fr"), params: { filter: "scheduled", sort: sort_param }
           expect([status_nav.css("a").first["href"], empty_link]).to all(eq(dashboard_path(locale: "fr")))
         end
         get dashboard_path(locale: "fr")
-        expect(story_titles).to eq([draft_post.title])
+        expect(story_titles).to eq([empty_state_post.title])
+        expect(parsed_body.at_css(".story-unpublished")).to be_present
         expect(status_nav.at_css("a[aria-current='page']")).to be_present
         get dashboard_path, params: { filter: "scheduled", sort: "views-desc", state: "status" }
         expect([status_nav.css("a").first["href"], empty_link].map { |u| Rack::Utils.parse_query(URI.parse(u).query) })
@@ -418,7 +428,7 @@ RSpec.describe "Dashboards" do
 
         get "/dashboard/sidebar", params: { state: "series", type_of: "mobile" }, xhr: true
         html = Nokogiri::HTML(response.body)
-        expect(html.at_css("option[value='#{user_series_path(user.username)}'][selected]")).to be_present
+        expect(html.at_css("option[value='#{dashboard_series_path}'][selected]")).to be_present
 
         get "/dashboard/sidebar", params: { state: "agent_sessions", type_of: "mobile" }, xhr: true
         html = Nokogiri::HTML(response.body)
@@ -429,8 +439,8 @@ RSpec.describe "Dashboards" do
     context "when logged in as a super admin" do
       it "renders the specified user's articles" do
         article
-        user
-        sign_in super_admin
+        second_user.add_role(:super_admin)
+        sign_in second_user
         get "/dashboard/#{user.username}"
         expect(response.body).to include(CGI.escapeHTML(article.title))
       end
@@ -438,6 +448,9 @@ RSpec.describe "Dashboards" do
   end
 
   describe "GET /dashboard for spam-flagged and suspended accounts" do
+    let_it_be(:article, refind: true) { create(:article, user: user) }
+    let_it_be(:unpublished_article, refind: true) { create(:article, user: user, published: false) }
+
     let(:notice_selector) { "[data-testid='suspended-account-notice']" }
     let(:write_action_hrefs) do
       ["#{article.path}/edit", "#{article.path}/manage", "#{unpublished_article.path}/edit"]
@@ -446,13 +459,11 @@ RSpec.describe "Dashboards" do
     %i[spam suspended].each do |role|
       context "when the user has the #{role} role" do
         before do
-          article
-          unpublished_article
           user.add_role(role)
           sign_in user
         end
 
-        it "renders a read-only dashboard, appeal banner across views, and sidebars even when posts are archived",
+        it "renders a read-only dashboard, title links, appeal banner, and sidebars even when posts are archived",
            :aggregate_failures do
           get dashboard_path
 
@@ -466,6 +477,15 @@ RSpec.describe "Dashboards" do
           write_action_hrefs.each { |href| expect(page.at_css("a[href='#{href}']")).to be_nil }
           expect(page.at_css("form.js-archive-toggle")).to be_nil
           expect(page.at_css("a[href='#{article.path}/stats']")).to be_present
+
+          title_hrefs = page.css(".dashboard-story__title h3 a").pluck("href")
+          if role == :spam
+            expect(title_hrefs).to contain_exactly("#{article.path}/stats", "#{unpublished_article.path}/stats")
+            get title_hrefs.first
+            expect(response).to have_http_status(:ok)
+          else
+            expect(title_hrefs).to contain_exactly(article.current_state_path, unpublished_article.current_state_path)
+          end
 
           [dashboard_following_tags_path, dashboard_following_users_path, dashboard_hidden_tags_path].each do |path|
             get path
@@ -522,41 +542,10 @@ RSpec.describe "Dashboards" do
       end
     end
 
-    context "when linking post titles on the read-only dashboard" do
-      let(:title_hrefs) do
-        Nokogiri::HTML(response.body).css(".dashboard-story__title h3 a").pluck("href")
-      end
-
-      before do
-        article
-        unpublished_article
-        sign_in user
-      end
-
-      it "links a spam author's titles to stats, since their posts 404 for non-admins", :aggregate_failures do
-        user.add_role(:spam)
-
-        get dashboard_path
-
-        expect(title_hrefs).to contain_exactly("#{article.path}/stats", "#{unpublished_article.path}/stats")
-
-        get title_hrefs.first
-        expect(response).to have_http_status(:ok)
-      end
-
-      it "keeps linking a suspended author's titles to their posts", :aggregate_failures do
-        user.add_role(:suspended)
-
-        get dashboard_path
-
-        expect(title_hrefs).to contain_exactly(article.current_state_path, unpublished_article.current_state_path)
-      end
-    end
-
     context "when a spam-flagged user has no posts" do
       it "redirects to following tags (not a 404) where the appeal banner is shown", :aggregate_failures do
-        user.add_role(:spam)
-        sign_in user
+        second_user.add_role(:spam)
+        sign_in second_user
 
         get dashboard_path
         expect(response).to redirect_to(dashboard_following_tags_path)
@@ -568,11 +557,7 @@ RSpec.describe "Dashboards" do
     end
 
     context "when the user is in good standing" do
-      before do
-        article
-        unpublished_article
-        sign_in user
-      end
+      before { sign_in user }
 
       it "keeps write actions and shows no banner", :aggregate_failures do
         get dashboard_path
@@ -596,17 +581,6 @@ RSpec.describe "Dashboards" do
     end
 
     context "when logged in" do
-      it "renders user's organization articles and hides archived organization articles", :aggregate_failures do
-        create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
-        create(:article, user: user, organization_id: organization.id, archived: true)
-        sign_in user
-        get "/dashboard/organization/#{organization.id}"
-
-        expect(response.body).to include("crayons-logo")
-        html = Nokogiri::HTML(response.body)
-        expect(html.css(".story-archived.hidden")).to be_present
-      end
-
       it "does not render the delete button for other org member's drafts" do
         create(:organization_membership, user: user, organization: organization, type_of_user: "member")
         create(:organization_membership, user: second_user, organization: organization, type_of_user: "admin")
@@ -617,12 +591,12 @@ RSpec.describe "Dashboards" do
         expect(response.body).to include(ERB::Util.html_escape(unpublished_article.title))
       end
 
-      it "computes organization totals in a single aggregate query and omits heavy article columns",
+      it "renders org articles, hides archived ones, computes totals in one query, and omits heavy columns",
          :aggregate_failures do
         create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
         create(:article, user: user, organization_id: organization.id,
                          public_reactions_count: 15, comments_count: 5, page_views_count: 400)
-        create(:article, user: second_user, organization_id: organization.id,
+        create(:article, user: second_user, organization_id: organization.id, archived: true,
                          public_reactions_count: 7, comments_count: 2, page_views_count: 150)
         sign_in user
 
@@ -637,6 +611,8 @@ RSpec.describe "Dashboards" do
         end
 
         expect(response).to have_http_status(:ok)
+        expect(response.body).to include("crayons-logo")
+        expect(Nokogiri::HTML(response.body).css(".story-archived.hidden")).to be_present
         expect(article_queries.grep(/SUM\(/i)).to be_empty
         expect(response.body).to include(%(data-dashboard-url="/dashboard/organization/#{organization.id}.json"))
 
@@ -918,27 +894,26 @@ RSpec.describe "Dashboards" do
   end
 
   describe "GET /dashboard/subscriptions" do
-    let(:author) { create(:user) }
-    let(:article_with_user_subscription_tag) { create(:article, user: author, with_user_subscription_tag: true) }
+    let_it_be(:author, refind: true) do
+      create(:user, :restricted_liquid_tag, resource: LiquidTags::UserSubscriptionTag)
+    end
+    let_it_be(:article_with_user_subscription_tag, refind: true) do
+      create(:article, user: author, with_user_subscription_tag: true)
+    end
     let(:params) do
       { source_type: article_with_user_subscription_tag.class.name, source_id: article_with_user_subscription_tag.id }
     end
 
     before do
-      # Stub roles because adding them normally can cause flaky specs
-      allow(author).to receive(:has_role?).and_call_original
-      allow(author).to receive(:has_role?).with(:restricted_liquid_tag,
-                                                LiquidTags::UserSubscriptionTag).and_return(true)
-
       sign_in author
     end
 
     it "renders subscriptions with page heading, subscriber links, and no pagination for a single page",
        :aggregate_failures do
       user_subscription = create(:user_subscription,
-                                 subscriber_id: second_user.id,
+                                 subscriber: second_user,
                                  subscriber_email: second_user.email,
-                                 author_id: article_with_user_subscription_tag.user_id,
+                                 author: article_with_user_subscription_tag.user,
                                  user_subscription_sourceable: article_with_user_subscription_tag)
 
       get "/dashboard/subscriptions", params: params
@@ -1013,8 +988,6 @@ RSpec.describe "Dashboards" do
     end
 
     context "when gems are turned on" do
-      let(:curator) { create(:user, :community_leader_level_1) }
-
       before do
         FeatureFlag.add(:community_favorites)
         FeatureFlag.enable(:community_favorites)
@@ -1023,24 +996,23 @@ RSpec.describe "Dashboards" do
 
       after { FeatureFlag.remove(:community_favorites) }
 
-      it "shows a member their earned gems and the gems they received", :aggregate_failures do
+      it "shows earned, received, and given gems across sections", :aggregate_failures do
+        second_user.add_role(:community_leader_level_1)
         user.update_columns(earned_favorites_count: 2)
-        gemmed = create(:article, user: user, title: "My Gemmed Post")
-        gemmed.update_columns(favorited_by_user_id: curator.id, favorited_at: 1.hour.ago)
+        received = create(:article, user: user, title: "My Gemmed Post")
+        received.update_columns(favorited_by_user_id: second_user.id, favorited_at: 1.hour.ago)
+        given = create(:article, user: second_user, title: "Post I Gemmed")
+        given.update_columns(favorited_by_user_id: user.id, favorited_at: 1.hour.ago)
 
         get dashboard_gems_path
 
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(I18n.t("views.dashboard.gems.balance.earned", count: 2))
         expect(response.body).to include("My Gemmed Post")
-        expect(response.body).to include(I18n.t("views.leadership.cards.picked_by_user", username: curator.username))
-      end
-
-      it "lists the gems a member gave in the given section", :aggregate_failures do
-        given = create(:article, title: "Post I Gemmed")
-        given.update_columns(favorited_by_user_id: user.id, favorited_at: 1.hour.ago)
-        received = create(:article, user: user, title: "My Gemmed Post")
-        received.update_columns(favorited_by_user_id: curator.id, favorited_at: 1.hour.ago)
+        expect(response.body).to include(
+          I18n.t("views.leadership.cards.picked_by_user", username: second_user.username),
+        )
+        expect(response.body).not_to include("Post I Gemmed")
 
         get dashboard_gems_path(section: "given")
 

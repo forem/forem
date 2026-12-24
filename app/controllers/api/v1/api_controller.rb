@@ -78,6 +78,7 @@ module Api
           raise DelegatedAccess::Errors::InvalidToken
         end
 
+        @delegated_access = true
         @user = @authenticated_user = user
       rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded
         raise DelegatedAccess::Errors::InvalidToken

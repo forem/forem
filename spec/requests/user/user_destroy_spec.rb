@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserDestroy" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:shallow_user, refind: true) { create(:user, :without_profile, email: nil, profile_image: nil) }
 
   describe "GET /settings/account" do
     it "offers to delete account when user has an email" do
@@ -11,7 +16,6 @@ RSpec.describe "UserDestroy" do
     end
 
     it "offers to set an email when user doesn't have an email" do
-      shallow_user = create(:user, :without_profile, email: nil, profile_image: nil)
       sign_in shallow_user
       get "/settings/account"
       expect(response.body).not_to include("Deleting your account will")
@@ -36,8 +40,6 @@ RSpec.describe "UserDestroy" do
     end
 
     context "when user doesn't have an email" do
-      let!(:shallow_user) { create(:user, :without_profile, email: nil, profile_image: nil) }
-
       before do
         sign_in shallow_user
       end
@@ -77,8 +79,6 @@ RSpec.describe "UserDestroy" do
     end
 
     context "when user doesn't have an email" do
-      let!(:shallow_user) { create(:user, :without_profile, email: nil, profile_image: nil) }
-
       before do
         sign_in shallow_user
       end

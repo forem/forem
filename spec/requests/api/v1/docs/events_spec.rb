@@ -1,13 +1,16 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::Events" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:event) { create(:event, published: true, type_of: :challenge) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:event, refind: true) { create(:event, published: true, type_of: :challenge) }
 
   describe "GET /api/events" do
     path "/api/events" do
@@ -15,6 +18,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         tags "events"
         security []
         description "Retrieve a list of events on the platform.
+`start_time`, `end_time`, and `updated_at` are UTC with six fractional digits.
 
 ### Query Parameters:
 - **type_of**: Filter events by their type (`live_stream`, `takeover`, `other`, `challenge`, `meetup`, `conference`).
@@ -26,7 +30,7 @@ RSpec.describe "Api::V1::Docs::Events" do
 - **members**: Set to `true` to expand `parent_events`, `sub_events`, and `schedule` metadata inline.
 - **parent_event_id**: Filter to sub-events belonging to a specific parent event ID.
 - **child_event_id**: Filter to parent events containing a specific child event ID.
-- **page** / **per_page**: Optional pagination parameters."
+- **page** / **per_page**: Pagination (`page` defaults to 1; `per_page` defaults to 50, max 1000)."
         operationId "getEvents"
         produces "application/json"
         parameter name: :type_of,
@@ -91,13 +95,13 @@ RSpec.describe "Api::V1::Docs::Events" do
         parameter name: :page,
                   in: :query,
                   required: false,
-                  description: "Pagination page number.",
-                  schema: { type: :integer, minimum: 1 }
+                  description: "Pagination page number (defaults to 1).",
+                  schema: { type: :integer, minimum: 1, default: 1 }
         parameter name: :per_page,
                   in: :query,
                   required: false,
-                  description: "Page size when paginating.",
-                  schema: { type: :integer, minimum: 1 }
+                  description: "Page size (defaults to 50, capped at `API_PER_PAGE_MAX` / 1000).",
+                  schema: { type: :integer, minimum: 1, maximum: 1000, default: 50 }
 
         response "200", "A list of events" do
           let(:type_of) { "challenge" }
@@ -149,7 +153,7 @@ RSpec.describe "Api::V1::Docs::Events" do
 
         response "403", "Missing required Event sub-permissions" do
           let(:restricted_admin) do
-            create(:user).tap do |u|
+            create(:user, :without_profile, profile_image: nil).tap do |u|
               u.add_role(:single_resource_admin, Event)
               SubPermissions.update_grant(
                 user: u,
@@ -187,6 +191,7 @@ RSpec.describe "Api::V1::Docs::Events" do
         description(<<~DESCRIBE.strip)
           Retrieve a single event by ID with visible `parent_events`, `sub_events`, and `schedule`.
           Event administrators also receive `body_markdown` and counts (including `signups_count` with `view_signups`).
+          The event's `start_time`, `end_time`, and `updated_at` are UTC with six fractional digits, matching challenge schedule snapshots.
         DESCRIBE
         operationId "getEventById"
         produces "application/json"
@@ -199,7 +204,9 @@ RSpec.describe "Api::V1::Docs::Events" do
           schema "$ref": "#/components/schemas/Event"
           add_examples
 
-          run_test!
+          run_test! do |response|
+            expect(response.parsed_body.fetch("updated_at")).to eq(event.reload.updated_at.utc.iso8601(6))
+          end
         end
       end
 
@@ -350,7 +357,7 @@ RSpec.describe "Api::V1::Docs::Events" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { event.id }
 
-          before { create(:event_signup, event: event, user: create(:user)) }
+          before { create(:event_signup, event: event, user: create(:user, :without_profile, profile_image: nil)) }
 
           schema "$ref": "#/components/schemas/EventSignupsResponse"
           add_examples
@@ -391,10 +398,10 @@ RSpec.describe "Api::V1::Docs::Events" do
   end
 
   describe "Event Memberships" do
-    let!(:conference) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
-    let!(:livestream) { create(:event, published: true, type_of: :live_stream, title: "Opening Keynote") }
-    let!(:second_stream) { create(:event, published: true, type_of: :live_stream, title: "Closing Panel") }
-    let!(:membership) do
+    let_it_be(:conference, refind: true) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
+    let_it_be(:livestream) { create(:event, published: true, type_of: :live_stream, title: "Opening Keynote") }
+    let_it_be(:second_stream) { create(:event, published: true, type_of: :live_stream, title: "Closing Panel") }
+    let_it_be(:membership, refind: true) do
       create(:event_membership, parent_event: conference, child_event: livestream,
                                 position: 0, role: "Keynote", featured: true)
     end
@@ -568,11 +575,11 @@ RSpec.describe "Api::V1::Docs::Events" do
   end
 
   describe "Event Pages" do
-    let!(:conference) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
-    let!(:schedule_page) do
+    let_it_be(:conference, refind: true) { create(:event, published: true, type_of: :conference, title: "Summit 2026") }
+    let_it_be(:schedule_page, refind: true) do
       create(:page, event: conference, slug: conference.page_slug_for("schedule"), title: "Schedule", position: 1)
     end
-    let!(:speakers_page) do
+    let_it_be(:speakers_page, refind: true) do
       create(:page, event: conference, slug: conference.page_slug_for("speakers"), title: "Speakers", position: 2)
     end
 

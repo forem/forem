@@ -28,6 +28,44 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].text).toBe('Hi there');
   });
 
+  it.each(['token_count', 'agent_message'])(
+    'preserves assistant content before %s events',
+    (eventType) => {
+      const input = [
+        makeRecord('event_msg', {
+          type: 'user_message',
+          message: 'First question',
+        }),
+        makeRecord('response_item', {
+          role: 'assistant',
+          type: 'message',
+          content: [{ type: 'output_text', text: 'First answer' }],
+        }),
+        makeRecord('event_msg', {
+          type: eventType,
+          ...(eventType === 'token_count'
+            ? { info: null }
+            : { message: 'First answer' }),
+        }),
+        makeRecord('event_msg', {
+          type: 'user_message',
+          message: 'Next question',
+        }),
+      ].join('\n');
+
+      const result = parse(input);
+      expect(result.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(result.messages[1].content).toEqual([
+        { type: 'text', text: 'First answer' },
+      ]);
+      expect(result.messages[2].content[0].text).toBe('Next question');
+    },
+  );
+
   it('parses function_call from response_item', () => {
     const input = makeRecord('response_item', {
       type: 'function_call',
@@ -55,6 +93,38 @@ describe('codex parser', () => {
     const result = parse(input);
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0].content[0].output).toContain('file1.txt');
+  });
+
+  it('attaches function_call_output by call_id when outputs arrive out of order', () => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        call_id: 'call_A',
+        arguments: 'ls A',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        call_id: 'call_B',
+        arguments: 'ls B',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'call_B',
+        output: 'output-B',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'call_A',
+        output: 'output-A',
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content);
+    expect(blocks).toHaveLength(2);
+    expect(blocks.find((b) => b.tool_call_id === 'call_A').output).toContain('output-A');
+    expect(blocks.find((b) => b.tool_call_id === 'call_B').output).toContain('output-B');
   });
 
   it('parses item.completed with command type', () => {

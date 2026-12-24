@@ -26,9 +26,9 @@ module Ai
       include HTTParty
 
       DEFAULT_MODEL = if Ai::Base::OPENROUTER
-                        (ENV["OPENROUTER_DECISION_MODEL"].presence || "google/gemini-decision-1").freeze
+                        (ENV["OPENROUTER_DECISION_MODEL"].presence || "google/gemini-decision-2").freeze
                       else
-                        (ENV["GEMINI_DECISION_API_MODEL"].presence || "gemini-decision-1").freeze
+                        (ENV["GEMINI_DECISION_API_MODEL"].presence || "gemini-decision-2").freeze
                       end
       TIMEOUT_SECONDS = 10
       MAX_RETRIES = 3
@@ -98,19 +98,24 @@ module Ai
       # @param state [String, Hash, Array] Application state; a Hash or Array is serialized as JSON.
       # @param questions [Hash{String,Symbol => Hash}] Question id => question built with
       #   Ai::TypeSafe::Questions.
+      # @param images [Array<Hash>, nil] Optional multimodal image parts
+      #   (`{ type: "image", data:, mime_type:, resolution: }`). Formatted as `image_url` data URLs on OpenRouter
+      #   and normalized inline `type: "image"` parts on Google's API (all image payloads are replaced with
+      #   `"[omitted]"` before persisting to `AiAudit.request_body`).
       # @return [Ai::TypeSafe::Result]
-      def evaluate(state:, questions:)
+      def evaluate(state:, questions:, images: nil)
         raise ArgumentError, "At least one question is required" if questions.blank?
         if self.class.circuit_open?
           raise CircuitOpenError, "Gemini Decision circuit breaker is open; skipping the call"
         end
 
         wire_questions, wire_to_original = normalize_questions(questions)
-        body = {
+        payload = {
           model: @model,
-          (Ai::Base::OPENROUTER ? :state : :input) => format_state(state),
           questions: wire_questions
-        }.to_json
+        }
+        payload[Ai::Base::OPENROUTER ? :state : :input] = format_input(state, images)
+        body = payload.to_json
         attempt = 0
 
         begin
@@ -151,6 +156,27 @@ module Ai
           "Content-Type" => "application/json",
           "X-Title" => "Forem"
         }
+      end
+
+      def format_input(state, images)
+        text = format_state(state)
+        return text if images.blank?
+
+        if Ai::Base::OPENROUTER
+          [text, *images.map { |img| format_openrouter_image(img) }]
+        else
+          [{ type: "text", text: text }, *images.map { |img| format_google_image(img) }]
+        end
+      end
+
+      def format_openrouter_image(img)
+        mime = img[:mime_type] || img["mime_type"] || "image/jpeg"
+        data = img[:data] || img["data"]
+        { type: "image_url", image_url: { url: "data:#{mime};base64,#{data}" } }
+      end
+
+      def format_google_image(img)
+        img.stringify_keys.merge("type" => "image")
       end
 
       def format_state(state)
@@ -311,30 +337,56 @@ module Ai
       def log_audit(body, retry_count: 0, latency_ms: nil, error_message: nil)
         parsed = @last_response&.parsed_response
         parsed = nil unless parsed.is_a?(Hash)
-        usage = parsed&.dig("usage")
-        input_tokens = usage&.dig("input_tokens") || usage&.dig("total_input_tokens")
-        output_tokens = usage&.dig("output_tokens") || usage&.dig("total_output_tokens")
-        total_tokens = usage&.dig("total_tokens")
-        total_tokens ||= input_tokens + output_tokens if input_tokens && output_tokens
+        tokens = extract_token_counts(parsed&.dig("usage"))
 
         AiAudit.create!(
           ai_model: parsed&.dig("model") || @model,
           wrapper_object_class: @wrapper&.class&.name,
           wrapper_object_version: wrapper_version,
-          request_body: JSON.parse(body),
+          request_body: sanitize_request_body_for_audit(body),
           response_body: parsed,
           retry_count: retry_count,
           affected_user: @affected_user,
           affected_content: @affected_content,
-          prompt_token_count: input_tokens,
-          candidates_token_count: output_tokens,
-          total_token_count: total_tokens,
+          prompt_token_count: tokens[:input],
+          candidates_token_count: tokens[:output],
+          total_token_count: tokens[:total],
           latency_ms: latency_ms,
           status_code: @last_response&.code,
           error_message: error_message,
         )
       rescue StandardError => e
         Rails.logger.error("Failed to log Gemini Decision AiAudit: #{e}")
+      end
+
+      def extract_token_counts(usage)
+        input = usage&.dig("input_tokens") || usage&.dig("total_input_tokens")
+        output = usage&.dig("output_tokens") || usage&.dig("total_output_tokens")
+        total = usage&.dig("total_tokens")
+        total ||= input + output if input && output
+        { input: input, output: output, total: total }
+      end
+
+      def sanitize_request_body_for_audit(body)
+        parsed = JSON.parse(body)
+        %w[input state].each do |key|
+          next unless parsed[key].is_a?(Array)
+
+          parsed[key] = parsed[key].map { |part| sanitize_part_for_audit(part) }
+        end
+        parsed
+      end
+
+      def sanitize_part_for_audit(part)
+        return part unless part.is_a?(Hash)
+
+        if part["type"] == "image"
+          part.merge("data" => "[omitted]")
+        elsif part["type"] == "image_url" && part["image_url"].is_a?(Hash)
+          part.merge("image_url" => part["image_url"].merge("url" => "[omitted]"))
+        else
+          part
+        end
       end
 
       def wrapper_version

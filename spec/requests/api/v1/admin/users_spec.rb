@@ -1,6 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/api/admin/users" do
+  let_it_be(:shared_super_admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:shared_admin_api_secret) { create(:api_secret, user: shared_super_admin) }
+  let_it_be(:shared_regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_non_admin_api_secret) { create(:api_secret, user: shared_regular_user) }
+
+  def admin_api_headers(user: nil)
+    return super if user
+
+    { "api-key" => shared_admin_api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json" }
+  end
+
+  def non_admin_api_headers
+    { "api-key" => shared_non_admin_api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json" }
+  end
+
   def create(name, *traits, with_profile: false, **options)
     if name == :user
       traits = [:without_profile, *traits] unless with_profile || traits.include?(:without_profile)
@@ -10,6 +29,26 @@ RSpec.describe "/api/admin/users" do
     end
 
     super(name, *traits, **options)
+  end
+
+  def capture_sql_queries(&block)
+    queries = []
+    callback = lambda do |*, payload|
+      queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
+    queries
+  end
+
+  def expect_trimmed_render_queries(sql_queries)
+    identity_query = sql_queries.detect { |sql| sql.include?('FROM "identities"') }
+    expect(identity_query).to include('"identities"."provider"')
+    expect(identity_query).not_to include('"identities".*', "auth_data_dump", "token", "secret")
+    profile_query = sql_queries.detect { |sql| sql.include?('FROM "profiles"') }
+    expect(profile_query).to include('"profiles"."summary"')
+    expect(profile_query).not_to include('"profiles".*', '"profiles"."data"')
+    expect(sql_queries.grep(/SELECT "users_roles"\.\*/)).to be_empty
+    expect(sql_queries.grep(/FROM "users_roles" INNER JOIN "roles"/).size).to eq(1)
   end
 
   describe "POST /api/admin/users" do
@@ -22,8 +61,8 @@ RSpec.describe "/api/admin/users" do
         expect { post api_admin_users_path, params: params, headers: v1_headers }.not_to change(User, :count)
         expect(response).to have_http_status(:unauthorized)
 
-        caller_user = create(:user)
-        headers = v1_headers.merge("api-key" => create(:api_secret, user: caller_user).secret)
+        caller_user = shared_regular_user
+        headers = non_admin_api_headers
 
         expect { post api_admin_users_path, params: params, headers: headers }.not_to change(User, :count)
         expect(response).to have_http_status(:unauthorized)
@@ -78,8 +117,14 @@ RSpec.describe "/api/admin/users" do
     end
 
     context "with existing users" do
-      let!(:older) { create(:user, email: "alpha@example.com", username: "alpha_user", created_at: 2.days.ago) }
-      let!(:newer) { create(:user, email: "beta@example.com",  username: "beta_user",  created_at: 1.day.ago) }
+      let_it_be(:older, refind: true) do
+        create(:user, :without_profile, profile_image: nil, email: "alpha@example.com", username: "alpha_user",
+                                        created_at: 2.days.ago)
+      end
+      let_it_be(:newer, refind: true) do
+        create(:user, :without_profile, profile_image: nil, email: "beta@example.com", username: "beta_user",
+                                        created_at: 1.day.ago)
+      end
       let(:headers) { admin_api_headers }
 
       it "returns users in DESC order without auditing, paginates/clamps per_page, and filters cleanly",
@@ -131,6 +176,80 @@ RSpec.describe "/api/admin/users" do
         expect(response.parsed_body["total"]).to eq(1)
         expect(sql_queries.grep(/SELECT DISTINCT|SELECT COUNT/i)).to be_empty
       end
+
+      it "projects rendered columns, batches moderation roles in one query, and skips COUNT on unique per_page=1",
+         :aggregate_failures do
+        target = create(:user, :trusted, :suspended, with_profile: true, email: "trimmed@example.com")
+        target.profile.update!(summary: "Short bio", location: "Toronto", website_url: "https://example.com")
+        omniauth_mock_mlh_payload
+        create(:identity, user: target, provider: "mlh", uid: "core-trimmed-1")
+        headers
+
+        sql_queries = capture_sql_queries do
+          get "/api/admin/users", params: { email: "trimmed@example.com", per_page: 1 }, headers: headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["total"]).to eq(1)
+        expect(response.parsed_body["users"].first).to include(
+          "id" => target.id,
+          "status" => "Suspended",
+          "profile" => { "summary" => "Short bio", "location" => "Toronto", "website_url" => "https://example.com" },
+        )
+        user_query = sql_queries.detect { |sql| sql.include?('WHERE "users"."email"') }
+        expect(user_query).to include('"users"."username"')
+        expect(user_query).not_to include('"users".*', "encrypted_password", "ORDER BY")
+        expect_trimmed_render_queries(sql_queries)
+        expect(sql_queries.grep(/SELECT COUNT/i)).to be_empty
+      end
+
+      it "caches unfiltered totals, preserves auth/array-filter counts, and avoids under-reporting or extra COUNTs",
+         :aggregate_failures do
+        cache_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(cache_store)
+        headers
+        non_admin_headers = non_admin_api_headers
+        total_users = User.count
+
+        first_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 1, per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users)
+        expect(first_queries.grep(/COUNT\(\*\)/).size).to eq(1)
+
+        cached_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 2, per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users)
+        expect(cached_queries.grep(/COUNT\(\*\)/)).to be_empty
+
+        get "/api/admin/users", params: { page: 2, per_page: 1 }, headers: non_admin_headers
+        expect(response).to have_http_status(:unauthorized)
+
+        array_queries = capture_sql_queries do
+          get "/api/admin/users", params: { email: [older.email, newer.email], per_page: 1 }, headers: headers
+        end
+        expect(response.parsed_body["users"].pluck("id")).to eq([newer.id])
+        expect(response.parsed_body["total"]).to eq(2)
+        array_user_query = array_queries.detect do |sql|
+          sql.include?('"users"."username"') && sql.include?('WHERE "users"."email"')
+        end
+        expect(array_user_query).to include("ORDER BY")
+        expect(cache_store.read(Api::Admin::UsersController::TOTAL_USERS_COUNT_CACHE_KEY)).to eq(total_users)
+
+        create(:user)
+        get "/api/admin/users", params: { page: total_users + 1, per_page: 1 }, headers: headers
+        expect(response.parsed_body["total"]).to eq(total_users + 1)
+        get "/api/admin/users", params: { page: total_users + 2, per_page: 1 }, headers: headers
+        expect(response.parsed_body["total"]).to eq(total_users)
+
+        cache_store.clear
+        partial_queries = capture_sql_queries do
+          get "/api/admin/users", params: { page: 2, per_page: total_users }, headers: headers
+        end
+        expect(response.parsed_body["total"]).to eq(total_users + 1)
+        expect(partial_queries.grep(/COUNT\(\*\)/)).to be_empty
+      end
     end
   end
 
@@ -155,6 +274,23 @@ RSpec.describe "/api/admin/users" do
       get "/api/admin/users/999999", headers: headers
       expect(response).to have_http_status(:not_found)
       expect(response.parsed_body["error_code"]).to eq("not_found")
+    end
+
+    it "projects rendered columns and loads moderation status in a single query", :aggregate_failures do
+      target = create(:user, :trusted, with_profile: true)
+      target.profile.update!(summary: "Show bio", location: "NYC", website_url: "https://example.org")
+      omniauth_mock_mlh_payload
+      create(:identity, user: target, provider: "mlh", uid: "core-show-1")
+      headers = admin_api_headers
+
+      sql_queries = capture_sql_queries { get "/api/admin/users/#{target.id}", headers: headers }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => target.id, "status" => "Trusted")
+      user_query = sql_queries.grep(/FROM "users"/).last
+      expect(user_query).to include('"users"."username"')
+      expect(user_query).not_to include('"users".*', "encrypted_password")
+      expect_trimmed_render_queries(sql_queries)
     end
   end
 
@@ -197,9 +333,8 @@ RSpec.describe "/api/admin/users" do
       expect(audit.data["target_user_id"]).to eq(target.id)
       expect(audit.data["changed"]).to include("name", "username", "summary", "location", "website_url")
 
-      taken_user = create(:user, username: "taken_username")
       patch "/api/admin/users/#{target.id}",
-            params: { username: taken_user.username },
+            params: { username: shared_regular_user.username },
             headers: headers
 
       expect(response).to have_http_status(:unprocessable_entity)
@@ -213,7 +348,9 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let!(:target) { create(:user, email: "old@example.com") }
+    let_it_be(:target, refind: true) do
+      create(:user, :without_profile, profile_image: nil, email: "old@example.com")
+    end
 
     # update_columns bypasses the Trackable after_commit, so the endpoint
     # must emit explicitly or Core never learns the new address.
@@ -240,9 +377,8 @@ RSpec.describe "/api/admin/users" do
       headers = admin_api_headers
       ActionMailer::Base.deliveries.clear
 
-      create(:user, email: "taken@example.com")
       put "/api/admin/users/#{target.id}/email",
-          params: { email: "taken@example.com" },
+          params: { email: shared_regular_user.email },
           headers: headers
 
       expect(response).to have_http_status(:conflict)
@@ -281,7 +417,7 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let(:target) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:target, refind: true) { create(:user, :without_profile, profile_image: nil) }
     let(:headers) { admin_api_headers.merge("Content-Type" => "application/json") }
 
     it "uses the same Core-synced consent allowlist as the event emitter" do
@@ -406,34 +542,25 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let(:target) { create(:user, with_profile: true) }
+    let(:target) { create(:user) }
     let(:headers) { admin_api_headers }
 
+    # Per-status role side effects are covered in spec/services/moderator/manage_activity_and_roles_spec.rb.
     it "applies moderation statuses, clears them with Good standing, audits changes, and rejects invalid statuses",
        :aggregate_failures do
-      %w[Suspended Spam Warned Trusted Limited].each do |status|
-        expect do
-          put "/api/admin/users/#{target.id}/status",
-              params: { status: status, note: "for testing" },
-              headers: headers
-        end.to change(AuditLog, :count).by(1)
+      expect(Api::Admin::UsersController::ALLOWED_STATUSES).to eq(
+        ["Good standing", "Suspended", "Spam", "Warned", "Comment Suspended", "Trusted", "Limited"],
+      )
 
-        expect(response).to have_http_status(:ok)
-        target.reload
-        case status
-        when "Suspended" then expect(target.suspended?).to be true
-        when "Spam"      then expect(target.spam?).to be true
-        when "Warned"    then expect(target.warned?).to be true
-        when "Trusted"   then expect(target.roles.exists?(name: "trusted")).to be true
-        when "Limited"   then expect(target.roles.exists?(name: "limited")).to be true
-        end
-
-        audit = AuditLog.last
-        expect(audit.slug).to eq("update_user_status")
-        expect(audit.data).to include("target_user_id" => target.id, "new_status" => status)
-      end
-
-      expect(target.limited?).to be true
+      expect do
+        put "/api/admin/users/#{target.id}/status", params: { status: "Limited", note: "for testing" }, headers: headers
+      end.to change(AuditLog, :count).by(1)
+      expect(response).to have_http_status(:ok)
+      expect(target.reload.limited?).to be true
+      expect(AuditLog.last.slug).to eq("update_user_status")
+      expect(AuditLog.last.data).to include(
+        "target_user_id" => target.id, "old_status" => "Good standing", "new_status" => "Limited",
+      )
 
       put "/api/admin/users/#{target.id}/status",
           params: { status: "Good standing", note: "rehab" },
@@ -441,6 +568,20 @@ RSpec.describe "/api/admin/users" do
 
       expect(response).to have_http_status(:ok)
       expect(target.reload.limited?).to be false
+      expect(AuditLog.last.data).to include("old_status" => "Limited", "new_status" => "Good standing")
+
+      allow(Moderator::ManageActivityAndRoles).to receive(:handle_user_roles)
+      ["Suspended", "Spam", "Warned", "Comment Suspended", "Trusted"].each do |status|
+        expect do
+          put "/api/admin/users/#{target.id}/status", params: { status: status, note: "for testing" }, headers: headers
+        end.to change(AuditLog, :count).by(1)
+        expect(response).to have_http_status(:ok)
+        expect(Moderator::ManageActivityAndRoles).to have_received(:handle_user_roles).with(
+          admin: shared_super_admin, user: target,
+          user_params: { user_status: status, note_for_current_role: "for testing" }
+        )
+        expect(AuditLog.last.data).to include("target_user_id" => target.id, "new_status" => status)
+      end
 
       put "/api/admin/users/#{target.id}/status",
           params: { status: "Banishedish" }, headers: headers
@@ -460,11 +601,11 @@ RSpec.describe "/api/admin/users" do
     before { Audit::Subscribe.listen :admin_api }
     after  { Audit::Subscribe.forget :admin_api }
 
-    let(:keeper) { create(:user) }
-    let(:loser)  { create(:user, with_profile: true) }
+    let_it_be(:keeper, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let(:loser) { create(:user, with_profile: true) }
     let(:headers) { admin_api_headers }
 
-    it "merges loser into keeper, handles backfilled MLH identities, audits the merge, and deletes loser in background",
+    it "merges loser into keeper, handles backfilled MLH identities, audits the merge, and enqueues loser deletion",
        :aggregate_failures do
       omniauth_mock_providers_payload
       keep_mlh = create(:identity, user: keeper, provider: "mlh", uid: "api-keep-mlh")
@@ -487,14 +628,12 @@ RSpec.describe "/api/admin/users" do
       expect(lose_github.reload.user_id).to eq(keeper.id)
       expect(article.reload.user_id).to eq(keeper.id)
       expect(comment.reload.user_id).to eq(keeper.id)
+      # Users::DeleteWorker execution for merge deletions is covered by
+      # spec/services/moderator/merge_user_spec.rb and spec/workers/users/delete_worker_spec.rb.
+      expect(loser.reload).to be_access_locked
       audit = AuditLog.last
       expect(audit.slug).to eq("merge_users")
       expect(audit.data).to include("keep_user_id" => keeper.id, "deleted_user_id" => loser.id)
-
-      sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker)
-
-      expect(User.exists?(loser.id)).to be(false)
-      expect(User.exists?(keeper.id)).to be(true)
     end
 
     it "returns 409 on self-merge or identity conflict and 404 when merge_user_id does not exist",

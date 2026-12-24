@@ -17,12 +17,11 @@ class CalendarController < ApplicationController
     @grid_start = @display_month.beginning_of_week(:sunday)
     @grid_end = @display_month.end_of_month.end_of_week(:sunday)
 
-    agenda = published_events(@range_start, @range_end)
-    grid_event_spans = grid_event_time_spans(agenda)
+    grid_event_spans = grid_event_time_spans
     @event_day_set = event_days_from_spans(grid_event_spans, @grid_start, @grid_end)
 
     if range_has_events?(grid_event_spans)
-      @events = agenda.select(AGENDA_COLUMNS).includes(:organization, :user)
+      @events = published_events(@range_start, @range_end).select(AGENDA_COLUMNS).includes(:organization, :user)
         .order(start_time: :asc).page(params[:page]).per(EVENTS_PER_PAGE)
       @events_by_day = @events.group_by { |event| event.start_time.to_date }
       @events_total_pages = agenda_total_pages(grid_event_spans)
@@ -38,6 +37,14 @@ class CalendarController < ApplicationController
   end
 
   private
+
+  def public_markdown_filters
+    super.except("start", "end", "month").merge(
+      "start" => parse_date(params[:start])&.iso8601,
+      "end" => parse_date(params[:end])&.iso8601,
+      "month" => parse_month(params[:month])&.strftime("%Y-%m"),
+    ).compact
+  end
 
   def published_events(range_start, range_end)
     events = Event.published.where("end_time >= ? AND start_time <= ?",
@@ -75,8 +82,8 @@ class CalendarController < ApplicationController
 
   def range_has_events?(spans)
     unless range_in_grid?
-      from = @range_start.beginning_of_day
-      to = @range_end.end_of_day
+      from = @range_start.beginning_of_day.utc
+      to = @range_end.end_of_day.utc
       return spans.any? { |start_time, end_time| end_time >= from && start_time <= to }
     end
 
@@ -85,30 +92,42 @@ class CalendarController < ApplicationController
     (@range_start..@range_end).any? { |day| @event_day_set.include?(day) }
   end
 
-  # Avoid Kaminari's extra `SELECT COUNT(*)` in _pagination.html.erb whenever the
-  # selected range fits inside the already-plucked grid window, or when page 1
-  # already returned fewer rows than a full page.
+  # Avoid Kaminari's extra `SELECT COUNT(*)` in _pagination.html.erb using the
+  # loaded page size on partial pages and cached spans on full pages.
   def agenda_total_pages(grid_event_spans)
-    if range_in_grid?
-      range_start_at = @range_start.beginning_of_day
-      range_end_at = @range_end.end_of_day
-      total_count = grid_event_spans.count do |start_time, end_time|
-        end_time >= range_start_at && start_time <= range_end_at
-      end
-      (total_count.to_f / EVENTS_PER_PAGE).ceil
-    elsif @events.current_page == 1 && @events.to_a.size < EVENTS_PER_PAGE
-      @events.empty? ? 0 : 1
-    else
-      @events.total_pages
-    end
+    loaded = @events.to_a.size
+    return @events.current_page == 1 ? 0 : @events.total_pages if loaded.zero?
+    return @events.current_page if loaded < EVENTS_PER_PAGE
+
+    from = @range_start.beginning_of_day.utc
+    to = @range_end.end_of_day.utc
+    total_count = grid_event_spans.count { |start_time, end_time| end_time >= from && start_time <= to }
+    total_pages = (total_count.to_f / EVENTS_PER_PAGE).ceil
+    total_pages <= @events.current_page ? @events.total_pages : total_pages
   end
 
-  def grid_event_time_spans(agenda)
-    grid = published_events(@grid_start, @grid_end).select(:start_time, :end_time)
-    # When browsing another month, check the selected range in the same round trip.
-    # One match suffices. Grid dots are clipped to the grid and deduplicated by date.
-    grid = grid.union_all(agenda.select(:start_time, :end_time).limit(1)) unless range_in_grid?
-    grid.pluck(:start_time, :end_time)
+  def grid_event_time_spans
+    type_id = Event.type_ofs[params[:type_of]] if valid_type?
+    grid_from = time_to_usec(@grid_start.beginning_of_day)
+    grid_to = time_to_usec(@grid_end.end_of_day)
+    range_from = time_to_usec(@range_start.beginning_of_day) unless range_in_grid?
+    range_to = time_to_usec(@range_end.end_of_day) unless range_in_grid?
+    flat = Event.published_time_spans
+    spans = []
+    0.step(flat.size - 3, 3) do |i|
+      next if type_id && flat[i] != type_id
+
+      s = flat[i + 1]
+      e = flat[i + 2]
+      next unless (e >= grid_from && s <= grid_to) || (range_from && e >= range_from && s <= range_to)
+
+      spans << [Time.at(0, s, :usec, in: "UTC"), Time.at(0, e, :usec, in: "UTC")]
+    end
+    spans
+  end
+
+  def time_to_usec(time)
+    (time.tv_sec * 1_000_000) + time.tv_usec
   end
 
   # Every day within the grid window that a published event covers (a multi-day

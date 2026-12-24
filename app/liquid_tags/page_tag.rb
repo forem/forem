@@ -80,6 +80,7 @@ class PageTag < LiquidTagBase
 
   def self.build_attribution(target)
     owner = target[:owner]
+    report_url = target[:sandboxed] ? "/report-abuse?url=#{ERB::Util.url_encode(target[:base_url])}" : nil
     case owner
     when User
       {
@@ -87,7 +88,8 @@ class PageTag < LiquidTagBase
         owner_name: owner.name,
         owner_path: owner.path,
         owner_avatar_url: owner.profile_image_90,
-        canonical_url: nil
+        canonical_url: nil,
+        report_url: report_url
       }
     when Organization
       {
@@ -95,7 +97,8 @@ class PageTag < LiquidTagBase
         owner_name: owner.name,
         owner_path: owner.path,
         owner_avatar_url: owner.profile_image_90,
-        canonical_url: target[:sandboxed] ? nil : target[:base_url]
+        canonical_url: target[:sandboxed] ? nil : target[:base_url],
+        report_url: report_url
       }
     when Event
       {
@@ -103,7 +106,8 @@ class PageTag < LiquidTagBase
         owner_name: owner.title,
         owner_path: Rails.application.routes.url_helpers.event_path(owner.event_name_slug, owner.event_variation_slug),
         owner_avatar_url: owner.organization&.profile_image_90 || owner.user&.profile_image_90 || site_logo_url,
-        canonical_url: target[:sandboxed] ? nil : target[:base_url]
+        canonical_url: target[:sandboxed] ? nil : target[:base_url],
+        report_url: report_url
       }
     else
       {
@@ -111,7 +115,8 @@ class PageTag < LiquidTagBase
         owner_name: Settings::Community.community_name.presence || "Forem",
         owner_path: "/",
         owner_avatar_url: site_logo_url,
-        canonical_url: target[:sandboxed] ? nil : target[:base_url]
+        canonical_url: target[:sandboxed] ? nil : target[:base_url],
+        report_url: report_url
       }
     end
   end
@@ -357,9 +362,7 @@ class PageTag < LiquidTagBase
 
   def self.embed_owner_allowed?(owner)
     case owner
-    when Organization
-      FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[owner])
-    when User
+    when Organization, User
       owner.can_serve_embed_pages?
     else
       false
@@ -507,7 +510,15 @@ class PageTag < LiquidTagBase
     @url = target[:url]
     @title = target[:title]
     @sandboxed = target[:sandboxed] == true
-    @in_article = parse_context.partial_options[:source].is_a?(Article)
+    source = parse_context.partial_options[:source]
+    disallowed_context = source.is_a?(Comment) ||
+      source.is_a?(CommentsController) ||
+      parse_context.partial_options[:liquid_embed]
+    if @sandboxed && disallowed_context
+      raise LiquidTags::Errors::InvalidParseContext, I18n.t("liquid_tags.page_tag.embed_html_invalid_context")
+    end
+
+    @in_article = source.is_a?(Article)
     @attribution = @in_article ? self.class.build_attribution(target) : nil
     options = args.drop(1)
     @frameless = options.any? { |option| option.casecmp?(FRAMELESS_OPTION) }

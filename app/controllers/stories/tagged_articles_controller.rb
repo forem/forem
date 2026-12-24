@@ -31,6 +31,7 @@ module Stories
             page: @page,
             timeframe: params[:timeframe],
             canonical_url: canonical_agent_url,
+            markdown_links: agent_page_context.mode == :reader,
           ),
         )
       end
@@ -72,10 +73,14 @@ module Stories
 
     # @raise [ActiveRecord::NotFound] if we don't have an "established" tag
     def set_stories(number_of_articles:, page:, tag:)
-      stories = Articles::Feeds::Tag.call(tag.name, number_of_articles: number_of_articles, page: page)
+      stories = Articles::Feeds::Tag.call(
+        tag.name,
+        number_of_articles: number_of_articles,
+        page: page,
+        coalesce_published: unbounded_hotness_feed?(tag: tag),
+      )
 
       stories = stories.approved if tag.requires_approval?
-      unfiltered_stories = stories
 
       # Now, apply the filter.
       stories = stories_by_timeframe(stories: stories)
@@ -91,7 +96,7 @@ module Stories
       # NOTE: We want to check if there are any stories regardless of timeframe. Any story on
       # this page is one of those (same tag, approval, subforem and page offset, narrower
       # filters), so the separate existence query only runs when the page came back empty.
-      not_found if @stories.empty? && !established?(stories: unfiltered_stories, tag: tag)
+      not_found if @stories.empty? && !established?(tag: tag, offset: stories.offset_value)
 
       # articles/_single_story calls `story.context_notes.first` and reads
       # public_reaction_categories for every story with reactions; batch-preload
@@ -120,15 +125,25 @@ module Stories
 
     # Do we have an established tag?  That means it's supported OR we have at least one published story.
     #
-    # @param stories [ActiveRecord::Relation<Article>]
+    # Probe `tag.articles` via `taggings_idx` instead of `Article.cached_tagged_with` (`tags_array` GIN),
+    # avoiding GIN pending-list scans on rare tags and `articles` sequential scans on high-volume tags.
+    # When `OPTIMIZED_TAGGABLE_QUERY` is enabled, also filter fetched `articles` tuples via
+    # `array_position` (not `@>` or `ANY`, to preserve the `taggings_idx` plan) so unbackfilled
+    # `tags_array` rows match `Articles::Feeds::Tag`.
+    #
     # @param tag [Tag]
-    # @return [TrueClass] if we have published stories for this tag
-    # @return [FalseClass] if we do not
-    def established?(stories:, tag:)
+    # @param offset [Integer, nil]
+    # @return [Boolean] whether the tag is supported or has a published story at this offset
+    def established?(tag:, offset: 0)
       return true if tag.supported?
-      return true if stories.from_subforem.exists?
 
-      false
+      scope = tag.articles.published.from_subforem.where(taggings: { context: "tags" })
+      if ENV["OPTIMIZED_TAGGABLE_QUERY"] == "true"
+        scope = scope.where("array_position(articles.tags_array, ?) IS NOT NULL", tag.name)
+      end
+      scope = scope.approved if tag.requires_approval?
+      scope = scope.offset(offset) if offset&.positive?
+      scope.exists?
     end
 
     def stories_by_timeframe(stories:)
@@ -136,7 +151,7 @@ module Stories
         if params[:timeframe] != "infinity"
           stories = stories.where("published_at > ?", Timeframe.datetime(params[:timeframe]))
         end
-        stories.where(score: -20..).order(score: :desc)
+        stories.where(score: -20..).order(score: :desc, id: :desc)
       elsif params[:timeframe] == Timeframe::LATEST_TIMEFRAME
         stories.where(score: -20..).order(published_at: :desc)
       else
@@ -144,11 +159,22 @@ module Stories
         # can narrow the scan before sorting by hotness_score. Supported tags always
         # have plenty of recent content, so this is safe and avoids scanning the
         # full history of a high-volume tag.
-        if @page == 1 && (!user_signed_in? || agent_page_request?)
-          stories = stories.where("published_at > ?", 3.months.ago)
-        end
+        stories = stories.where("published_at > ?", 3.months.ago) if recent_hotness_window?
         stories.order(hotness_score: :desc).where(home_feed_eligibility_clause)
       end
+    end
+
+    def recent_hotness_window?
+      @page == 1 && (!user_signed_in? || agent_page_request?)
+    end
+
+    # Keeps Postgres from BitmapAnd-ing tags_array with full-history published/published_at
+    # bitmaps when no approval or timeframe/recency partial index applies.
+    def unbounded_hotness_feed?(tag:)
+      !tag.requires_approval? &&
+        Timeframe::FILTER_TIMEFRAMES.exclude?(params[:timeframe]) &&
+        params[:timeframe] != Timeframe::LATEST_TIMEFRAME &&
+        !recent_hotness_window?
     end
 
     # Same rows as Article.with_at_least_home_feed_minimum_score, but `score + 0` keeps

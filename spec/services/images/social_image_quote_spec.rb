@@ -7,8 +7,7 @@ RSpec.describe Images::SocialImageQuote do
 
   describe ".call" do
     it "reads the article's processed HTML and title" do
-      article = build(:article, title: "Title")
-      article.processed_html = "<p>#{'Opening words. ' * 6}</p>"
+      article = Article.new(title: "Title", processed_html: "<p>#{'Opening words. ' * 6}</p>")
       expect(described_class.call(article)).to start_with("Opening words.")
     end
   end

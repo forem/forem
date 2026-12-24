@@ -50,6 +50,17 @@ describe('getAutocompleteWordData', () => {
     expect(indexOfAutocompleteStart).toEqual(-1);
   });
 
+  it('returns no autocomplete trigger for a long unbroken word', () => {
+    const value = 'x'.repeat(20000);
+
+    expect(
+      getAutocompleteWordData({
+        textArea: { selectionStart: value.length, value },
+        triggerCharacter: '@',
+      }),
+    ).toEqual({ isTriggered: false, indexOfAutocompleteStart: -1 });
+  });
+
   it('returns isTriggered true and correct index for an @ mention at beginning of input', () => {
     const textArea = {
       selectionStart: 3,
@@ -120,6 +131,18 @@ describe('getLastIndexOfCharacter', () => {
     ).toEqual(1);
   });
 
+  it('finds an opening character before long unbroken text', () => {
+    const content = '[' + 'x'.repeat(20000);
+
+    expect(
+      getLastIndexOfCharacter({
+        content,
+        selectionIndex: content.length,
+        character: '[',
+      }),
+    ).toEqual(0);
+  });
+
   it('halts the search when encountering a break character', () => {
     expect(
       getLastIndexOfCharacter({
@@ -171,6 +194,18 @@ describe('getNextIndexOfCharacter', () => {
         character: 'f',
       }),
     ).toEqual(7);
+  });
+
+  it('finds a closing character after long unbroken text', () => {
+    const content = 'x'.repeat(20000) + ']';
+
+    expect(
+      getNextIndexOfCharacter({
+        content,
+        selectionIndex: 0,
+        character: ']',
+      }),
+    ).toEqual(content.length - 1);
   });
 
   it('halts the search when encountering a break character', () => {
