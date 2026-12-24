@@ -1,16 +1,20 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Trends" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let!(:trend) { create(:trend, name: "Ruby 3.4 release", score: 15.5, description: "Discussions around the latest Ruby 3.4 features") }
-  let!(:article) { create(:article, published: true, title: "Ruby 3.4 features deep dive") }
+  before_all { RequestStore.clear! }
 
-  before do
+  let_it_be(:trend) { create(:trend, name: "Ruby 3.4 release", score: 15.5, description: "Discussions around the latest Ruby 3.4 features") }
+  let_it_be(:article) { create(:article, published: true, title: "Ruby 3.4 features deep dive") }
+
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
+
+  before_all do
     create(:trend_membership, trend: trend, article: article, distance: 0.05)
   end
 
