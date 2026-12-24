@@ -146,6 +146,16 @@ RSpec.describe "Tags", :proper_status do
       expect(count_tag_queries { get "http://#{subforem.domain}/tags?sort=popular" }).to eq(1)
       expect(rendered_tag_names(Nokogiri::HTML(response.body))).to eq(%w[rust])
     end
+
+    it "displays only published article count on the tag list page" do
+      create(:tag, name: "javascript")
+      create(:published_article, title: "My Published Article", tag_list: "javascript")
+      create(:unpublished_article, title: "My Unpublished Article", tag_list: "javascript")
+
+      get tags_path
+      expect(response.body).to include("1 post")
+      expect(response.body).not_to include("2 posts")
+    end
   end
 
   describe "GET /tags/bulk" do
