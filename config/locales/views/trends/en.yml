@@ -10,7 +10,25 @@ en:
       active_ago: "Active %{time} ago"
       active_recently: "Active recently"
       all_trends: "All Trends"
+      all_followed_tags: "All my tags"
       tag_filters_nav_label: "Filter trends by tag"
+      scope:
+        aria_label: "Trend feed"
+        explore: "Explore"
+        following: "My tags"
+      sort:
+        aria_label: "Sort trends"
+        top: "Top"
+        posts: "Most posts"
+        latest: "Latest"
+      empty:
+        tag: "No active trends for #%{tag} in the last 7 days."
+        following_tag: "No active trends for #%{tag} in your followed tags over the last 7 days."
+        no_followed_tags: "Follow tags to see emerging trends tailored to your interests."
+        following_no_trends: "None of your followed tags have active trends in the last 7 days."
+        explore_all: "Explore all trends"
+        show_my_tags: "View all my tags"
+        explore_tags: "Explore tags"
       posts_count:
         one: "1 post in the last 7 days"
         other: "%{count} posts in the last 7 days"

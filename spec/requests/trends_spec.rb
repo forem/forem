@@ -51,6 +51,144 @@ RSpec.describe "Trends" do
       expect(response.body).not_to include("Python 3.13 release")
       expect(response.body).not_to include("AI Agent Revolution")
     end
+
+    it "shows an empty state with recovery link when a tag has no active trends", :aggregate_failures do
+      get trending_index_path, params: { tag: "nonexistent", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("No active trends for #nonexistent in the last 7 days.")
+      expect(response.body).not_to include("AI Agent Revolution")
+      expect(response.body).to include('href="/trending?sort=posts"')
+
+      get trending_index_path, params: { tag: "visit scam.example for prizes" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Ruby 3.4 release", "Python 3.13 release")
+      expect(response.body).not_to include("scam.example")
+    end
+  end
+
+  describe "GET /trending sorting and followed tags" do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:tag_ruby) { create(:tag, name: "ruby") }
+    let_it_be(:tag_python) { create(:tag, name: "python") }
+    let_it_be(:tag_go) { create(:tag, name: "go") }
+    let_it_be(:tag_rust) { create(:tag, name: "rust") }
+    let_it_be(:ruby_trend) do
+      create(:trend, name: "Ruby Signals", tag: tag_ruby, score: 50, articles_count: 4,
+                     last_observed_at: 3.days.ago, cover_image: "https://example.com/ruby.png")
+    end
+    let_it_be(:python_trend) do
+      create(:trend, name: "Python Packaging", tag: tag_python, score: 20, articles_count: 18,
+                     last_observed_at: 2.days.ago, cover_image: "https://example.com/python.png")
+    end
+    let_it_be(:go_trend) do
+      create(:trend, name: "Go Concurrency", tag: tag_go, score: 10, articles_count: 7,
+                     last_observed_at: 1.hour.ago, cover_image: "https://example.com/go.png")
+    end
+
+    def sign_in_with_fastly_cookie(member)
+      login_as(member, scope: :user, run_callbacks: false)
+      cookies["remember_user_token"] = "token"
+    end
+
+    it "sorts trends by top, posts, and latest while falling back on invalid sort values", :aggregate_failures do
+      get trending_index_path, params: { sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body.index("Python Packaging")).to be < response.body.index("Go Concurrency")
+      expect(response.body.index("Go Concurrency")).to be < response.body.index("Ruby Signals")
+      expect(response.body).to include('aria-current="page" href="/trending?sort=posts"')
+      expect(response.body).to include('href="/trending?sort=posts&amp;tag=ruby"')
+      expect(response.body).to include('alt="Cover image for Python Packaging" loading="eager"')
+      expect(response.body).to include('alt="Cover image for Ruby Signals" loading="lazy"')
+      expect(response.body).not_to include("loading=&quot;lazy&quot;")
+
+      get trending_index_path, params: { sort: "latest" }
+      expect(response.body.index("Go Concurrency")).to be < response.body.index("Python Packaging")
+      expect(response.body.index("Python Packaging")).to be < response.body.index("Ruby Signals")
+
+      get trending_index_path, params: { sort: ["posts"] }
+      expect(response).to have_http_status(:ok)
+      expect(response.body.index("Ruby Signals")).to be < response.body.index("Python Packaging")
+    end
+
+    it "falls back to the public edge-cached view when signed out with filter=following", :aggregate_failures do
+      get trending_index_path, params: { filter: "following" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Ruby Signals", "Python Packaging", "Go Concurrency")
+      expect(response.body).not_to include('data-testid="trends-scope-nav"')
+      expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+      expect(response.headers["Surrogate-Control"]).to include("max-age=")
+      expect(response.headers["Surrogate-Key"]).to include("trends", ruby_trend.record_key)
+    end
+
+    it "filters to followed tags (excluding hidden tags) with private no-store caching", :aggregate_failures do
+      user.follow(tag_ruby)
+      user.follow(tag_python).update!(explicit_points: -1.0)
+      sign_in_with_fastly_cookie(user)
+
+      get trending_index_path, params: { tag: "ruby", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('data-testid="trends-scope-nav"', "Ruby Signals")
+      expect(response.body).to include('href="/trending?filter=following&amp;sort=posts"')
+      expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+      expect(response.headers["Surrogate-Control"]).to include("max-age=")
+      expect(response.headers["Surrogate-Key"]).to include("trends")
+      expect(response.headers["Set-Cookie"]).to be_blank
+
+      get trending_index_path, params: { filter: "following", sort: "latest" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Ruby Signals", "#ruby", "All my tags")
+      expect(response.body).not_to include("Python Packaging", "Go Concurrency", "#python", "#go")
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Key"]).to be_nil
+      expect(response.headers["Surrogate-Control"]).to be_nil
+
+      get trending_index_path, params: { filter: "following", tag: "ruby", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Ruby Signals", 'href="/trending?sort=posts&amp;tag=ruby"')
+
+      get trending_index_path, params: { filter: "following", tag: "python", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("No active trends for #python in your followed tags over the last 7 days.")
+      expect(response.body).to include(
+        'href="/trending?filter=following&amp;sort=posts"', 'href="/trending?sort=posts"'
+      )
+    end
+
+    it "renders contextual empty states for My tags with recovery links", :aggregate_failures do
+      sign_in_with_fastly_cookie(user)
+
+      get trending_index_path, params: { filter: "following" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Follow tags to see emerging trends tailored to your interests.")
+      expect(response.body).to include('href="/tags"', 'href="/trending"')
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+
+      user.follow(tag_rust)
+      get trending_index_path, params: { filter: "following", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("None of your followed tags have active trends in the last 7 days.")
+      expect(response.body).to include('href="/trending?sort=posts"', 'href="/tags"')
+    end
+
+    it "preserves active locale prefixes across scope, sort, tag, card, and recovery links", :aggregate_failures do
+      user.follow(tag_ruby)
+      sign_in_with_fastly_cookie(user)
+
+      get trending_index_path(locale: :fr), params: { filter: "following", sort: "posts" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Mes tags", "Plus de publications", "Tous mes tags")
+      expect(response.body).to include('href="/locale/fr/trending?sort=posts"')
+      expect(response.body).to include('href="/locale/fr/trending?filter=following&amp;sort=posts&amp;tag=ruby"')
+      expect(response.body).to include(%(href="/locale/fr/trending/#{ruby_trend.slug}"))
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to be_nil
+      expect(response.headers["Surrogate-Key"]).to be_nil
+
+      get trending_index_path(locale: :pt), params: { tag: "nonexistent", sort: "latest" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Nenhuma tendência ativa para #nonexistent nos últimos 7 dias.")
+      expect(response.body).to include("Explorar todas as tendências", 'href="/locale/pt/trending?sort=latest"')
+    end
   end
 
   describe "GET /trending/:slug" do
