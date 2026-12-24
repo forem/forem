@@ -1,6 +1,9 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::TrendDetector do
+  before_all { RequestStore.clear! }
+
   let(:detector) { described_class.new }
   let(:ai_client) { instance_double(Ai::Base) }
 
@@ -28,15 +31,15 @@ RSpec.describe Ai::TrendDetector do
   end
 
   describe "#call" do
-    let(:embedding1) { Array.new(768, 0.1) }
-    let(:embedding2) { Array.new(768, 0.11) }
-    let(:embedding3) { Array.new(768, 0.09) }
-    let(:shared_author) { nil }
-    let(:background_tags) { [] }
+    let_it_be(:embedding1) { Array.new(768, 0.1) }
+    let_it_be(:embedding2) { Array.new(768, 0.11) }
+    let_it_be(:embedding3) { Array.new(768, 0.09) }
+    let_it_be(:authors) { create_list(:user, 3, :without_profile, profile_image: nil) }
+    let_it_be(:background_tags) { %w[javascript html discuss] }
 
-    let!(:article1) { create_trend_article(score: 20, embedding: embedding1) }
-    let!(:article2) { create_trend_article(score: 25, embedding: embedding2) }
-    let!(:article3) { create_trend_article(score: 30, embedding: embedding3) }
+    let_it_be(:article1, refind: true) { create_trend_article(20, embedding1, author: authors[0]) }
+    let_it_be(:article2, refind: true) { create_trend_article(25, embedding2, author: authors[1]) }
+    let_it_be(:article3, refind: true) { create_trend_article(30, embedding3, author: authors[2]) }
 
     let(:mock_gemini_response) do
       <<~JSON
@@ -52,8 +55,8 @@ RSpec.describe Ai::TrendDetector do
       allow(ai_client).to receive(:call).and_return(mock_gemini_response)
     end
 
-    def create_trend_article(score:, embedding:, tag_list: background_tags)
-      author = shared_author || create(:user, :without_profile, profile_image: nil)
+    def create_trend_article(score, embedding, author: nil, tag_list: background_tags)
+      author ||= create(:user, :without_profile, profile_image: nil)
       create(:article, user: author, published: true, score: score, semantic_embedding: embedding,
                        with_main_image: false, with_tags: false, tag_list: tag_list)
     end
@@ -127,7 +130,10 @@ RSpec.describe Ai::TrendDetector do
     end
 
     context "when all articles have the same author" do
-      let(:shared_author) { create(:user, :without_profile, profile_image: nil) }
+      before do
+        article2.update_columns(user_id: authors[0].id)
+        article3.update_columns(user_id: authors[0].id)
+      end
 
       it "does not create a trend if the number of unique authors is below min_unique_authors" do
         expect do
@@ -201,7 +207,7 @@ RSpec.describe Ai::TrendDetector do
 
       it "creates a trend if there are 4 unique authors" do
         embedding4 = Array.new(768, 0.105)
-        create_trend_article(score: 15, embedding: embedding4)
+        create_trend_article(15, embedding4)
 
         expect do
           detector.call(min_articles: 4, min_score: 10)
@@ -220,16 +226,15 @@ RSpec.describe Ai::TrendDetector do
         allow(Tag).to receive(:direct).and_return(Tag.where(name: %w[ruby python]))
       end
 
-      let(:background_tags) { %w[javascript html discuss] }
-      let!(:tag_ruby) { create(:tag, name: "ruby", hotness_score: 100) }
-      let!(:tag_python) { create(:tag, name: "python", hotness_score: 50) }
+      let_it_be(:tag_ruby) { create(:tag, name: "ruby", hotness_score: 100) }
+      let_it_be(:tag_python) { create(:tag, name: "python", hotness_score: 50) }
 
-      let!(:ruby_article1) { create_trend_article(score: 20, embedding: embedding1, tag_list: "ruby") }
-      let!(:ruby_article2) { create_trend_article(score: 25, embedding: embedding2, tag_list: "ruby") }
-      let!(:ruby_article3) { create_trend_article(score: 30, embedding: embedding3, tag_list: "ruby") }
+      let_it_be(:ruby_article1) { create_trend_article(20, embedding1, author: authors[0], tag_list: "ruby") }
+      let_it_be(:ruby_article2) { create_trend_article(25, embedding2, author: authors[1], tag_list: "ruby") }
+      let_it_be(:ruby_article3) { create_trend_article(30, embedding3, author: authors[2], tag_list: "ruby") }
 
-      let!(:python_article1) { create_trend_article(score: 20, embedding: embedding1, tag_list: "python") }
-      let!(:python_article2) { create_trend_article(score: 25, embedding: embedding2, tag_list: "python") }
+      let_it_be(:python_article1) { create_trend_article(20, embedding1, author: authors[0], tag_list: "python") }
+      let_it_be(:python_article2) { create_trend_article(25, embedding2, author: authors[1], tag_list: "python") }
 
       it "detects trends for the hottest tags that satisfy min_articles" do
         expect do
