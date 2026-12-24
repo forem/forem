@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ReactionHandler, type: :service do
   # existing reaction by other user
@@ -7,16 +8,29 @@ RSpec.describe ReactionHandler, type: :service do
   # existing reaction = no-op
   # existing contradictory mod reaction
 
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, with_tags: false, with_main_image: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:moderator, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: article_author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: article_author) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:org_author, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |author|
+      create(:organization_membership, user: author, organization: organization, type_of_user: "member")
+    end
+  end
+  let_it_be(:org_article, refind: true) do
+    create(:article, organization: organization, user: org_author, with_tags: false, with_main_image: false)
+  end
   let(:category) { "like" }
 
   let(:other_category) { article.reactions.create! user: user, category: "hands" }
-  let(:other_existing) do
-    article.reactions.create! user: create(:user, :without_profile, profile_image: nil), category: "like"
-  end
-
-  let(:moderator) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let(:other_existing) { article.reactions.create! user: other_user, category: "like" }
   let(:contradictory_mod) { article.reactions.create! user: moderator, category: "thumbsup" }
 
   let(:params) do
@@ -73,11 +87,7 @@ RSpec.describe ReactionHandler, type: :service do
     end
 
     context "when the article is written for an organization" do
-      let(:org_author) { create(:user, :org_member) }
-      let(:organization) { org_author.organizations.first }
-      let(:article) do
-        create(:article, organization: organization, user: org_author, with_tags: false, with_main_image: false)
-      end
+      let(:article) { org_article }
 
       it "sends a notification to both the author and the organization" do
         author = { klass: "User", id: article.user.id }
@@ -169,7 +179,6 @@ RSpec.describe ReactionHandler, type: :service do
 
     context "when the reactable is a comment" do
       let(:user) { moderator }
-      let(:comment) { create(:comment, commentable: article, user: article.user) }
       let!(:contradictory_mod) { comment.reactions.create! user: moderator, category: "thumbsup" }
       let(:params) do
         {
@@ -239,8 +248,6 @@ RSpec.describe ReactionHandler, type: :service do
 
       it "reuses current_user and skips loading the article author or organization when notification is skipped",
          :aggregate_failures do
-        org = create(:organization)
-        org_article = create(:article, organization: org, with_tags: false, with_main_image: false)
         bookmark_params = { reactable_id: org_article.id, reactable_type: "Article", category: "readinglist" }
         user
 
@@ -280,11 +287,7 @@ RSpec.describe ReactionHandler, type: :service do
     end
 
     context "when the article is written for an organization" do
-      let(:org_author) { create(:user, :org_member) }
-      let(:organization) { org_author.organizations.first }
-      let(:article) do
-        create(:article, organization: organization, user: org_author, with_tags: false, with_main_image: false)
-      end
+      let(:article) { org_article }
 
       it "sends a notification to both the author and the organization" do
         author = { klass: "User", id: article.user.id }
@@ -320,7 +323,6 @@ RSpec.describe ReactionHandler, type: :service do
 
     context "when the reactable is a comment" do
       let(:user) { moderator }
-      let(:comment) { create(:comment, commentable: article, user: article.user) }
       let!(:contradictory_mod) { comment.reactions.create! user: moderator, category: "thumbsup" }
       let(:params) do
         {
@@ -339,8 +341,8 @@ RSpec.describe ReactionHandler, type: :service do
 
     # Regression test for https://github.com/forem/forem/issues/22803
     context "when repeatedly toggling reactions on own post" do
-      let(:author) { create(:user, :without_profile, profile_image: nil) }
-      let(:own_article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+      let(:author) { article_author }
+      let(:own_article) { article }
       let(:params) do
         {
           reactable_id: own_article.id,

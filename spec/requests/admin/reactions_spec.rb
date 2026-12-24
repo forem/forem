@@ -1,20 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/reactions" do
-  let(:user)             { create(:user) }
-  let(:article)          { create(:article, user: user) }
-  let(:admin)            { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:support_admin, refind: true) { create(:user, :support_admin, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
+  let_it_be(:article_reaction, refind: true) { create(:reaction, category: "vomit", user: user, reactable: article) }
+  let_it_be(:comment_reaction, refind: true) { create(:reaction, category: "vomit", user: user, reactable: comment) }
 
   describe "PUT /admin/reactions as admin" do
     before do
-      user.add_role(:trusted)
       sign_in admin
     end
 
-    let(:reaction) { create(:reaction, category: "vomit", user: user, reactable: article) }
+    let(:reaction) { article_reaction }
 
-    it "updates reaction to be confirmed" do
+    it "updates reaction to be confirmed and returns HTTP 200 with success JSON", :aggregate_failures do
       put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmed" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq("outcome" => "Success")
       expect(reaction.reload.status).to eq("confirmed")
     end
 
@@ -27,43 +36,22 @@ RSpec.describe "/admin/reactions" do
       expect(reaction.reload.status).to eq("invalid")
     end
 
-    it "does not set a non-valid status" do
+    it "does not set a non-valid status and returns HTTP 422 with an error", :aggregate_failures do
       put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmedsssss" }
-      expect(reaction.reload.status).not_to eq("confirmedsssss")
-    end
 
-    it "returns HTTP Status 200 upon status update" do
-      put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmed" }
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "returns HTTP Status 422 upon status update failure" do
-      put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmedsssss" }
       expect(response).to have_http_status(:unprocessable_entity)
-    end
-
-    it "returns expected JSON upon status update" do
-      put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmed" }
-      expect(response.parsed_body).to eq("outcome" => "Success")
-    end
-
-    it "returns error upon status update failure" do
-      put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "confirmedsssss" }
       expect(response.parsed_body).to include("error")
+      expect(reaction.reload.status).not_to eq("confirmedsssss")
     end
   end
 
   describe "PUT /admin/reactions as support admin" do
-    let(:support_admin) { create(:user, :support_admin) }
-    let(:comment)       { create(:comment, commentable: article) }
-
     before do
-      user.add_role(:trusted)
       sign_in support_admin
     end
 
     context "when the reaction is on a comment" do
-      let(:reaction) { create(:reaction, category: "vomit", user: user, reactable: comment) }
+      let(:reaction) { comment_reaction }
 
       it "invalidates the flag so the comment's score can recover" do
         put admin_reaction_path(reaction.id), params: { id: reaction.id, status: "invalid" }
@@ -84,7 +72,7 @@ RSpec.describe "/admin/reactions" do
     end
 
     context "when the reaction is not on a comment" do
-      let(:reaction) { create(:reaction, category: "vomit", user: user, reactable: article) }
+      let(:reaction) { article_reaction }
 
       it "does not allow the update" do
         expect do
@@ -98,11 +86,10 @@ RSpec.describe "/admin/reactions" do
 
   describe "PUT /admin/reactions as non-admin" do
     before do
-      user.add_role(:trusted)
       sign_in user
     end
 
-    let(:reaction) { create(:reaction, category: "vomit", user_id: user.id, reactable: article) }
+    let(:reaction) { article_reaction }
 
     it "updates reaction to be confirmed" do
       invalid_request = lambda do
