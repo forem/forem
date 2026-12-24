@@ -1,10 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/moderation/reports" do
-  let(:feedback_message)  { create(:feedback_message, :abuse_report) }
-  let(:user)              { create(:user) }
-  let(:trusted_user)      { create(:user, :trusted) }
-  let(:admin)             { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:single_resource_admin, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: FeedbackMessage)
+  end
+  let(:feedback_message) { create(:feedback_message, :abuse_report) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -26,8 +32,6 @@ RSpec.describe "/admin/moderation/reports" do
   end
 
   describe "GET /admin/moderation/reports" do
-    let(:single_resource_admin) { create(:user, :single_resource_admin, resource: FeedbackMessage) }
-
     context "when the user is a single resource admin" do
       it "renders with status 200 and zero open flag reactions when none exist", :aggregate_failures do
         sign_in single_resource_admin
@@ -188,8 +192,6 @@ RSpec.describe "/admin/moderation/reports" do
   end
 
   describe "GET /admin/moderation/reports/flag_reactions" do
-    let(:single_resource_admin) { create(:user, :single_resource_admin, resource: FeedbackMessage) }
-
     before do
       sign_in single_resource_admin
     end
@@ -315,8 +317,8 @@ RSpec.describe "/admin/moderation/reports" do
   end
 
   describe "restricted FeedbackMessage sub-permission parity" do
-    let(:restricted_bot) do
-      create(:user).tap do |u|
+    let_it_be(:restricted_bot, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap do |u|
         u.add_role(:single_resource_admin, FeedbackMessage)
         SubPermissions.update_grant(
           user: u,
