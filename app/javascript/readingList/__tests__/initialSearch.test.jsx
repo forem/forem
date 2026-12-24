@@ -134,6 +134,34 @@ describe('Reading list search retries', () => {
     },
   );
 
+  it('keeps focus on the results region while retrying and after the results load', async () => {
+    let resolveRetry;
+    const retryResponse = new Promise((resolve) => {
+      resolveRetry = resolve;
+    });
+    fetch
+      .mockResponseOnce('Service unavailable', { status: 503 })
+      .mockResponseOnce(() => retryResponse);
+
+    render(<ReadingList availableTags={[]} />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+
+    expect(document.body).not.toHaveFocus();
+    const results = screen.getByRole('region', { name: 'Reading list' });
+    expect(results).toHaveFocus();
+
+    await act(async () => {
+      resolveRetry(itemResponse(1, 'Restored item'));
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Restored item' }),
+    ).toBeInTheDocument();
+    expect(results).toHaveFocus();
+  });
+
   it('retries a failed text search with the same query and paginates those results', async () => {
     fetch
       .mockResponseOnce('Service unavailable', { status: 503 })

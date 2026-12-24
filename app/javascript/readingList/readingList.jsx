@@ -1,4 +1,4 @@
-import { h, Component, Fragment } from 'preact';
+import { h, Component, createRef, Fragment } from 'preact';
 import PropTypes from 'prop-types';
 
 import {
@@ -97,7 +97,13 @@ export class ReadingList extends Component {
     });
   };
 
-  retrySearch = () => {
+  resultsRef = createRef();
+
+  retrySearch = (event) => {
+    if (event.currentTarget === document.activeElement) {
+      this.resultsRef.current?.focus();
+    }
+
     const { searchError, query, selectedTag, statusView } = this.state;
     if (searchError === 'initial') {
       return this.loadInitialItems();
@@ -238,7 +244,7 @@ export class ReadingList extends Component {
       >
         <header className="crayons-page-header block s:flex">
           <div className="flex justify-between items-center flex-1 mb-2 s:mb-0">
-            <h1 class="crayons-title flex-1">
+            <h1 id="reading-list-title" class="crayons-title flex-1">
               {isStatusViewValid ? 'Reading list' : 'Archive'}
               {itemsLoaded ? ` (${itemsTotal})` : ''}
             </h1>
@@ -296,7 +302,13 @@ export class ReadingList extends Component {
                     />
                   </div>
                 )}
-                <section className="crayons-layout__content crayons-card pb-4" style={{ minHeight: 'calc(100vh - 146px)' }}>
+                <section
+                  ref={this.resultsRef}
+                  aria-labelledby="reading-list-title"
+                  tabIndex={-1}
+                  className="crayons-layout__content crayons-card pb-4"
+                  style={{ minHeight: 'calc(100vh - 146px)' }}
+                >
                   {items.length > 0 ? (
                     <Fragment>
                       <ItemList
