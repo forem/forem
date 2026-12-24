@@ -47,4 +47,47 @@ RSpec.describe "Event chapters and timestamp seeking" do
     expect(response).to have_http_status(:ok)
     expect(Nokogiri::HTML(response.body).at_css(".event-chapters")).to be_nil
   end
+
+  it "skips malformed or out-of-bounds chapters and escapes chapter text" do
+    mixed = create(
+      :event,
+      type_of: :live_stream,
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      data: {
+        "chapters" => [
+          "not-a-hash",
+          { "seconds" => -5, "title" => "Negative" },
+          { "seconds" => "abc", "title" => "Non-numeric" },
+          { "seconds" => 999_999, "title" => "Out of bounds" },
+          { "seconds" => 10, "title" => "   " },
+          { "seconds" => 42, "title" => "<b>Safe</b>", "summary" => "<script>alert(1)</script>" },
+        ]
+      },
+    )
+
+    get mixed.path
+
+    expect(response).to have_http_status(:ok)
+    doc = Nokogiri::HTML(response.body)
+    rows = doc.css(".event-chapters a.event-chapter-row")
+    expect(rows.size).to eq(1)
+    expect(rows.first["href"]).to eq("https://www.youtube.com/watch?v=M7lc1UVf-VE&t=42s")
+    expect(rows.first.at_css(".event-chapter-row__title").text).to eq("<b>Safe</b>")
+    expect(rows.first.at_css(".event-chapter-row__summary").text).to eq("<script>alert(1)</script>")
+    expect(response.body).not_to include("<script>alert(1)</script>")
+  end
+
+  it "omits the chapters section when all chapter entries are invalid" do
+    invalid_only = create(
+      :event,
+      type_of: :live_stream,
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      data: { "chapters" => [{ "seconds" => -1, "title" => "Bad" }, "junk"] },
+    )
+
+    get invalid_only.path
+
+    expect(response).to have_http_status(:ok)
+    expect(Nokogiri::HTML(response.body).at_css(".event-chapters")).to be_nil
+  end
 end

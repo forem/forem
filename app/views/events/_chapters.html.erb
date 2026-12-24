@@ -1,16 +1,37 @@
-<% chapters = Array(event.data&.dig("chapters") || event.data&.dig(:chapters))
-   return if chapters.empty?
-   yt_match = event.primary_stream_url.to_s.match(%r{(?:v=|/embed/|youtu\.be/)([A-Za-z0-9_-]{11})})
+<% raw_chapters = event.data&.dig("chapters") || event.data&.dig(:chapters)
+   max_chapter_seconds = 86_400
+   valid_chapters = Array(raw_chapters).filter_map do |ch|
+     next unless ch.is_a?(Hash)
+
+     raw_sec = ch.key?("seconds") ? ch["seconds"] : ch[:seconds]
+     sec = case raw_sec
+           when Integer
+             raw_sec
+           when String
+             raw_sec.strip.match?(/\A\d+\z/) ? raw_sec.strip.to_i : nil
+           end
+     next if sec.nil? || sec.negative? || sec > max_chapter_seconds
+
+     title = (ch["title"] || ch[:title]).to_s.strip
+     next if title.blank?
+
+     summary = (ch["summary"] || ch[:summary]).to_s.strip
+     { seconds: sec, title: title, summary: summary }
+   end
+   return if valid_chapters.empty?
+
+   yt_match = event.primary_stream_url.to_s.match(
+     %r{\Ahttps://(?:(?:www\.|m\.)?youtube(?:-nocookie)?\.com/(?:embed/|watch\?(?:[^#]*&)?v=)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[/?&#]|\z)}i,
+   )
    yt_id = yt_match && yt_match[1] %>
 <section class="event-chapters" aria-labelledby="event-chapters-heading">
   <h3 id="event-chapters-heading" class="event-chapters__heading">Chapters</h3>
   <span class="screen-reader-only" id="event-chapters-status-<%= event.id %>" aria-live="polite"></span>
   <ol class="event-chapters__list">
-    <% chapters.each do |ch| %>
-      <% sec = (ch["seconds"] || ch[:seconds]).to_i
-         title = (ch["title"] || ch[:title]).to_s.strip
-         summary = (ch["summary"] || ch[:summary]).to_s.strip
-         next if title.blank?
+    <% valid_chapters.each do |ch| %>
+      <% sec = ch[:seconds]
+         title = ch[:title]
+         summary = ch[:summary]
          mm, ss = sec.divmod(60)
          label = format("%02d:%02d", mm, ss)
          href = yt_id ? "https://www.youtube.com/watch?v=#{yt_id}&t=#{sec}s" : "#stream-stage-#{event.id}" %>
