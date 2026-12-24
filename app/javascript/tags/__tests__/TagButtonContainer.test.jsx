@@ -26,17 +26,23 @@ describe('Tag card actions', () => {
     );
     const following = getByRole('button', { name: 'Following tag: ruby' });
     const hide = getByRole('button', { name: 'Hide tag: ruby' });
+    following.focus();
+    fireEvent.click(following);
     fireEvent.click(following);
     fireEvent.click(hide);
 
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(following).toBeDisabled();
-    expect(hide).toBeDisabled();
+    expect(following).toHaveFocus();
+    expect(following).toBeEnabled();
+    expect(hide).toBeEnabled();
+    expect(following).toHaveAttribute('aria-disabled', 'true');
+    expect(hide).toHaveAttribute('aria-disabled', 'true');
     resolve({ ok: true });
 
     await waitFor(() => {
-      expect(getByRole('button', { name: 'Follow tag: ruby' })).toBeEnabled();
-      expect(hide).toBeEnabled();
+      expect(getByRole('button', { name: 'Follow tag: ruby' })).toHaveFocus();
+      expect(following).toHaveAttribute('aria-disabled', 'false');
+      expect(hide).toHaveAttribute('aria-disabled', 'false');
     });
     expect(global.browserStoreCache).toHaveBeenCalledTimes(1);
   });
@@ -75,6 +81,7 @@ describe('Tag card actions', () => {
       <Tag id="1" name="ruby" isFollowing={false} isHidden={false} />,
     );
     const hide = getByRole('button', { name: 'Hide tag: ruby' });
+    hide.focus();
     fireEvent.click(hide);
 
     await waitFor(() =>
@@ -83,13 +90,14 @@ describe('Tag card actions', () => {
         addCloseButton: true,
       }),
     );
-    expect(hide).toBeEnabled();
+    expect(hide).toHaveFocus();
+    expect(hide).toHaveAttribute('aria-disabled', 'false');
     expect(getByRole('button', { name: 'Follow tag: ruby' })).toBeEnabled();
     expect(global.browserStoreCache).not.toHaveBeenCalled();
 
     fireEvent.click(hide);
     await waitFor(() =>
-      expect(getByRole('button', { name: 'Unhide tag: ruby' })).toBeEnabled(),
+      expect(getByRole('button', { name: 'Unhide tag: ruby' })).toHaveFocus(),
     );
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
       verb: 'follow',

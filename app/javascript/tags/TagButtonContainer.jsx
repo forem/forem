@@ -104,7 +104,7 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
     followingButton = (
       <button
         onClick={toggleFollowButton}
-        disabled={pending}
+        aria-disabled={pending}
         className={`${
           following
             ? 'crayons-btn crayons-btn--outlined'
@@ -119,11 +119,11 @@ export const Tag = ({ id, name, isFollowing, isHidden }) => {
   }
 
   return (
-    <div className="flex gap-2">
+    <div className="tag-card__actions flex gap-2">
       {followingButton}
       <button
         onClick={toggleHideButton}
-        disabled={pending}
+        aria-disabled={pending}
         className={`c-btn ${hidden ? 'c-btn--primary c-btn--destructive' : ''}`}
         aria-label={`${hideButtonLabel} tag: ${name}`}
       >
