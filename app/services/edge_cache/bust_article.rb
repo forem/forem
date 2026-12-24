@@ -82,9 +82,11 @@ module EdgeCache
         fallback_paths << "/top/#{interval}"
       end
 
-      if article.published && article.published_at > 1.hour.ago
+      if article.published && article.published_at.present? && article.published_at > 1.hour.ago
         keys << "stories-latest"
+        keys << "api-articles-latest"
         fallback_paths << "/latest"
+        fallback_paths << "/api/articles/latest"
       end
 
       return unless at_least_as_hot(Article.published, article)
