@@ -1,0 +1,50 @@
+require "rails_helper"
+
+RSpec.describe "Event chapters and timestamp seeking" do
+  let(:talk) do
+    create(
+      :event,
+      type_of: :live_stream,
+      title: "Scaling SQLite in Production",
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      start_time: 2.days.ago,
+      end_time: 2.days.ago + 45.minutes,
+      data: {
+        "chapters" => [
+          { "seconds" => 0, "title" => "Introduction", "summary" => "Why SQLite works for read-heavy workloads." },
+          { "seconds" => 125, "title" => "WAL Mode & Indexing", "summary" => "Tuning FTS5 and concurrent reads." },
+        ]
+      },
+    )
+  end
+
+  it "appends enablejsapi=1 to YouTube embed URLs and renders accessible chapter links" do
+    expect(talk.stream_embed_url).to include("enablejsapi=1")
+    expect(talk.stream_embed_url.scan("enablejsapi=").size).to eq(1)
+
+    get talk.path
+
+    expect(response).to have_http_status(:ok)
+    doc = Nokogiri::HTML(response.body)
+    rows = doc.css(".event-chapters a.event-chapter-row")
+    expect(rows.size).to eq(2)
+    expect(rows.first["href"]).to eq("https://www.youtube.com/watch?v=M7lc1UVf-VE&t=0s")
+    expect(rows.first["aria-label"]).to eq("Jump to 00:00: Introduction")
+    expect(rows.last["href"]).to eq("https://www.youtube.com/watch?v=M7lc1UVf-VE&t=125s")
+    expect(rows.last.text).to include("02:05", "WAL Mode & Indexing", "Tuning FTS5 and concurrent reads.")
+  end
+
+  it "omits the chapters section when an event has no chapters" do
+    plain = create(
+      :event,
+      type_of: :live_stream,
+      primary_stream_url: "https://www.youtube.com/embed/M7lc1UVf-VE",
+      data: {},
+    )
+
+    get plain.path
+
+    expect(response).to have_http_status(:ok)
+    expect(Nokogiri::HTML(response.body).at_css(".event-chapters")).to be_nil
+  end
+end

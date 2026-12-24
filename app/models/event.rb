@@ -265,7 +265,7 @@ class Event < ApplicationRecord
           else
             primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
           end
-    if url.match?(%r{\Ahttps://(?:www\.)?youtube(?:-nocookie)?\.com/embed/}) && !url.include?("enablejsapi=")
+    if url.match?(%r{\Ahttps://(?:www\.)?youtube(?:-nocookie)?\.com/embed/}) && url.exclude?("enablejsapi=")
       sep = url.include?("?") ? "&" : "?"
       url = "#{url}#{sep}enablejsapi=1"
     end
