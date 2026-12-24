@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Events" do
-  let(:default_author)  { create(:user) }
-  let(:published_event) { create(:event, title: "Super Cool Launch Event", published: true) }
-  let(:draft_event)     { create(:event, title: "Secret Internal Test", published: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:default_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:published_event, refind: true) { create(:event, title: "Super Cool Launch Event", published: true) }
+  let_it_be(:draft_event) { create(:event, title: "Secret Internal Test", published: false) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -149,13 +153,13 @@ RSpec.describe "Events" do
 
       # rubocop:disable RSpec/NestedGroups
       context "when the event has associated articles via tags" do
-        let(:tag) { create(:tag, name: "awstest") }
-        let(:article) { create(:article, title: "A Custom Event Article", tag_list: tag.name, published: true) }
-
-        before do
-          published_event.tags << tag
-          article # force article creation in DB so it can be queried
+        let_it_be(:tag) { create(:tag, name: "awstest") }
+        let_it_be(:article) do
+          create(:article, user: default_author, title: "A Custom Event Article",
+                           tag_list: tag.name, published: true, with_main_image: false)
         end
+
+        before { published_event.tags << tag }
 
         it "renders the articles as native crayons-story cards with their tags without throwing NoMethodError" do
           get event_path(published_event.event_name_slug, published_event.event_variation_slug)
@@ -172,12 +176,10 @@ RSpec.describe "Events" do
         end
 
         it "batches story card associations, skips body columns, and avoids duplicate tag/signup queries" do
-          second_author = create(:user)
           second_article = create(
-            :article, user: second_author, title: "Second Event Article", tag_list: tag.name, published: true
+            :article, user: super_admin, title: "Second Event Article", tag_list: tag.name, published: true
           )
-          viewer = create(:user)
-          login_as(viewer)
+          login_as(default_author)
 
           queries = []
           callback = lambda { |_name, _start, _finish, _id, payload|
@@ -232,8 +234,8 @@ RSpec.describe "Events" do
     end
 
     context "when an event allows tagged articles" do
-      let(:admin) { create(:user, :super_admin) }
-      let(:tag) { create(:tag, name: "eventtagtest") }
+      let_it_be(:tag) { create(:tag, name: "eventtagtest") }
+      let(:admin) { super_admin }
 
       it "does not show admin pre-tagged articles or run an extra article query before start_time" do
         upcoming = create(:event, published: true, allow_articles: true, title: "Upcoming Event",
@@ -321,8 +323,8 @@ RSpec.describe "Events" do
         live_event = create(:event, published: true, allow_articles: true, title: "Batched Summit",
                                     start_time: 1.hour.ago, end_time: 1.hour.from_now)
         live_event.tags << tag
-        create(:article, user: create(:user), event: live_event, title: "Event Author Post", published: true)
-        create(:article, user: create(:user), title: "Community Author Post", tag_list: tag.name, published: true)
+        create(:article, user: default_author, event: live_event, title: "Event Author Post", published: true)
+        create(:article, user: super_admin, title: "Community Author Post", tag_list: tag.name, published: true)
 
         queries = []
         callback = lambda { |_name, _start, _finish, _id, payload|
@@ -584,12 +586,12 @@ RSpec.describe "Events" do
           get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
         end.to raise_error(ActionController::RoutingError, "Not Found")
 
-        login_as(create(:user))
+        login_as(default_author)
         expect do
           get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
         end.to raise_error(ActionController::RoutingError, "Not Found")
 
-        login_as(create(:user, :super_admin))
+        login_as(super_admin)
         get event_path(draft_event.event_name_slug, draft_event.event_variation_slug)
 
         expect(response).to have_http_status(:success)
@@ -626,7 +628,7 @@ RSpec.describe "Events" do
           get "/events/hidden-slug/2026"
         end.to raise_error(ActionController::RoutingError, "Not Found")
 
-        login_as(create(:user, :super_admin))
+        login_as(super_admin)
         get "/events/hidden-slug/2026"
         expect(response).to have_http_status(:success)
       end

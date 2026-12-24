@@ -70,6 +70,11 @@ module AgentPages
       agent? && request.get? && @params[:bb_test_id].blank?
     end
 
+    # A page served to a real client, rather than a preview, a fetcher crawl or a HEAD check.
+    def live_read?
+      (agent? || @mode == :reader) && request.get?
+    end
+
     # When previewing `?agent_view=1` directly in a desktop/mobile browser, serving
     # `text/plain; charset=utf-8` renders the Markdown inline in the browser tab
     # instead of triggering a file download. Explicit `?agent_view=md` / `curl` /

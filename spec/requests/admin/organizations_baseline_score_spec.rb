@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Update Organization Baseline Score", type: :request do
-  let(:super_admin) { create(:user, :super_admin) }
-  let(:organization) { create(:organization, baseline_score: 0) }
+RSpec.describe "Update Organization Baseline Score" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization, baseline_score: 0) }
 
   before do
     sign_in(super_admin)

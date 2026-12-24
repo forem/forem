@@ -9,6 +9,7 @@ import {
   selectTag,
   checkForPersistedTag,
   clearSelectedTags,
+  getReadingListPath,
 } from '../searchableItemList/searchableItemList';
 import { addSnackbarItem } from '../Snackbar';
 import { ItemListItem } from './components/ItemListItem';
@@ -112,7 +113,11 @@ export class ReadingList extends Component {
     });
 
     // change path in the address bar
-    window.history.replaceState(null, null, newPath);
+    window.history.replaceState(
+      null,
+      null,
+      getReadingListPath(newPath, selectedTag),
+    );
   };
 
   toggleArchiveStatus = (event, item) => {

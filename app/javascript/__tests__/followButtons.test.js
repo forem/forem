@@ -36,6 +36,7 @@ describe('followButtons', () => {
     jest.resetModules();
     window.localStorage.clear();
     document.head.innerHTML = '';
+    document.body.replaceWith(document.createElement('body'));
     document.body.innerHTML = `
       <div
         id="i18n-translations"
@@ -133,5 +134,53 @@ describe('followButtons', () => {
     expect(cacheAfterClick === null || !JSON.parse(cacheAfterClick)['User:42']).toBe(true);
 
     await flushPromises();
+  });
+
+  it.each([
+    ['mutual', 'true'],
+    ['follow-back', 'false'],
+  ])(
+    'clears cached %s context after receiving status %s',
+    async (cachedStatus, fetchedStatus) => {
+      window.localStorage.setItem(
+        FOLLOW_BUTTON_STATUS_CACHE_KEY,
+        JSON.stringify({
+          'User:42': { status: cachedStatus, updatedAt: Date.now() },
+        }),
+      );
+      global.fetch.mockResolvedValue({
+        json: () => Promise.resolve({ 42: fetchedStatus }),
+      });
+
+      require('../packs/followButtons');
+      const button = document.querySelector('.follow-action-button');
+      await flushPromises();
+
+      if (fetchedStatus === 'false') {
+        button.click();
+        await flushPromises();
+        expect(button.textContent).toBe('Following');
+      }
+
+      button.click();
+      await flushPromises();
+      expect(button.textContent).toBe('Follow');
+      expect(button).toHaveAttribute('aria-label', 'Follow user: Sloan');
+    },
+  );
+
+  it('still offers Follow back after unfollowing a mutual follower', async () => {
+    global.fetch.mockResolvedValue({
+      json: () => Promise.resolve({ 42: 'mutual' }),
+    });
+    require('../packs/followButtons');
+    const button = document.querySelector('.follow-action-button');
+    await flushPromises();
+
+    button.click();
+    await flushPromises();
+
+    expect(button.textContent).toBe('Follow back');
+    expect(button).toHaveAttribute('aria-label', 'Follow user back: Sloan');
   });
 });

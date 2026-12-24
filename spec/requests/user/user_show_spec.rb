@@ -1,14 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserShow" do
-  let(:profile) do
-    create(
-      :profile,
-      :with_DEV_info,
-      user: create(:user, :without_profile, profile_image: nil),
-    )
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
   end
-  let(:user) { profile.user }
+  let_it_be(:profile, refind: true) { create(:profile, :with_DEV_info, user: user) }
 
   describe "GET /:slug (user)" do
     before do
@@ -16,12 +14,14 @@ RSpec.describe "UserShow" do
       FeatureFlag.enable(:subscriber_icon)
     end
 
-    it "returns 200 and renders the proper JSON-LD for an unauthenticated visitor", :aggregate_failures do
+    it "renders Person JSON-LD without email and omits the icon wrapper when the user has no icons",
+       :aggregate_failures do
+      user.setting.update!(display_email_on_profile: true)
       get user.path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("application/ld+json")
-      text = Nokogiri::HTML(response.body).at('script[type="application/ld+json"]').text
-      response_json = JSON.parse(text)
+      doc = Nokogiri::HTML(response.body)
+      response_json = JSON.parse(doc.at('script[type="application/ld+json"]').text)
       expect(response_json).to include(
         "@context" => "http://schema.org",
         "@type" => "Person",
@@ -39,27 +39,17 @@ RSpec.describe "UserShow" do
         "name" => user.name,
         "description" => user.tag_line,
       )
-    end
-
-    it "does not include email in JSON-LD structured data even when display_email_on_profile is enabled" do
-      user.setting.update(display_email_on_profile: true)
-      get user.path
-      text = Nokogiri::HTML(response.body).at('script[type="application/ld+json"]').text
-      response_json = JSON.parse(text)
       expect(response_json.key?("email")).to be(false)
+      expect(response.body).not_to include('class="subscription-icon"')
+      title = doc.at(".js-username-container h1")
+      expect(title).not_to be_nil
+      expect(title.at_css("span.ml-2")).to be_nil
     end
 
     context "when rendering the icons next to the profile name" do
       let(:title) { Nokogiri::HTML(response.body).at(".js-username-container h1") }
 
       after { FeatureFlag.remove(:community_favorites) }
-
-      it "does not render a subscription icon or icon wrapper when the user has no icons", :aggregate_failures do
-        get user.path
-        expect(response.body).not_to include('class="subscription-icon"')
-        expect(title).not_to be_nil
-        expect(title.at_css("span.ml-2")).to be_nil
-      end
 
       it "includes and wraps a subscription icon in a spaced span when subscribed", :aggregate_failures do
         user.add_role("base_subscriber")
@@ -166,8 +156,8 @@ RSpec.describe "UserShow" do
   end
 
   context "when redirecting inactive user in subforem" do
-    let!(:default_subforem) { create(:subforem, domain: "www.example.com") }
-    let!(:other_subforem)   { create(:subforem, domain: "other.com") }
+    let_it_be(:default_subforem) { create(:subforem, domain: "www.example.com") }
+    let_it_be(:other_subforem)   { create(:subforem, domain: "other.com") }
 
     context "when user is 'inactive' in the current subforem" do
       after do
@@ -186,7 +176,7 @@ RSpec.describe "UserShow" do
 
     context "when user has pinned stories, stories, or comments for the subforem" do
       before do
-        create(:article, user: user, subforem: other_subforem, with_tags: false)
+        create(:article, user: user, subforem: other_subforem, with_tags: false, with_main_image: false)
       end
 
       after do
@@ -204,7 +194,7 @@ RSpec.describe "UserShow" do
 
     context "when the user has pinned stories, stories, or comments for the default subforem" do
       before do
-        create(:article, user: user, subforem: default_subforem, with_tags: false)
+        create(:article, user: user, subforem: default_subforem, with_tags: false, with_main_image: false)
       end
 
       after do
@@ -260,7 +250,7 @@ RSpec.describe "UserShow" do
     end
 
     it "loads signed-in profile comments via user_id index without heavy columns", :aggregate_failures do
-      article = create(:article, user: user, with_tags: false)
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
       comment = create(:comment, user: user, commentable: article)
       sign_in user
 
@@ -287,17 +277,9 @@ RSpec.describe "UserShow" do
       expect(loaded_comment.association(:commentable)).to be_loaded
       expect(loaded_comment.commentable.has_attribute?(:body_markdown)).to be(false)
       expect(loaded_comment.commentable.has_attribute?(:processed_html)).to be(false)
-    end
 
-    it "skips the profile comments fetch query when user_profile_comments_count is zero", :aggregate_failures do
-      article = create(:article, user: user, with_tags: false)
-      create(:comment, user: user, commentable: article)
       article.update_column(:published, false)
-      sign_in user
-
-      queries = []
-      callback = ->(_n, _s, _f, _id, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
-
+      queries.clear
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         get user.path
       end

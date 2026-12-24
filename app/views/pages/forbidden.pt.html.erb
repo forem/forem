@@ -1,12 +1,24 @@
 <main id="main-content" class="crayons-layout crayons-layout--limited-l">
   <div class="crayons-card text-styles text-padding">
-    <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Acesso proibido</h1>
+    <% if current_user&.actively_spam_or_suspended? && !current_user.actively_suspended? %>
+      <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Verificação rápida contra spam antes de publicar</h1>
 
-    <p>
-      Sua conta foi suspensa e tem acesso limitado.
-      Sua capacidade de publicar e comentar pode estar limitada.
-    </p>
+      <p>
+        Desculpe pela interrupção! Nossa proteção automática contra spam pausou temporariamente publicações e comentários na sua conta para manter bots e spam fora da comunidade.
+      </p>
 
-    <p class="mb-0">Para mais informações, você pode enviar uma mensagem para <%= contact_link %> ou <%= link_to "enviar um recurso", appeal_path %>.</p>
+      <p class="mb-0">
+        Se sinalizamos você por engano, <%= link_to "solicite uma revisão rápida", appeal_path %> (falsos positivos claros costumam ser restaurados em menos de um minuto) ou envie uma mensagem para <%= contact_link %>.
+      </p>
+    <% else %>
+      <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Acesso proibido</h1>
+
+      <p>
+        Sua conta foi suspensa e tem acesso limitado.
+        Sua capacidade de publicar e comentar pode estar limitada.
+      </p>
+
+      <p class="mb-0">Para mais informações, você pode enviar uma mensagem para <%= contact_link %> ou <%= link_to "enviar um recurso", appeal_path %>.</p>
+    <% end %>
   </div>
 </main>

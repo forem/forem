@@ -125,6 +125,7 @@ module AgentPageRenderable
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
 
     render plain: body, content_type: agent_page_context.wire_content_type, status: :ok
+    AgentPageRead.record(document: document, context: agent_page_context)
   end
 
   def render_fallback_agent_page
@@ -154,6 +155,7 @@ module AgentPageRenderable
     apply_agent_response_headers(document: document, ad_unit: ad_unit)
     response.content_type = agent_page_context.wire_content_type
     response.body = body
+    AgentPageRead.record(document: document, context: agent_page_context)
   end
 
   # A URL that serves HTML to browsers and another type by Accept must say so, or the edge can

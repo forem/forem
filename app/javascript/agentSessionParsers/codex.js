@@ -16,7 +16,6 @@ export function parse(rawContent) {
     switch (record.type) {
       case 'event_msg':
         handleEventMsg(record, messages, currentAssistantBlocks, sessionModel);
-        currentAssistantBlocks = [];
         break;
       case 'response_item':
         currentAssistantBlocks = handleResponseItem(record, messages, currentAssistantBlocks, sessionModel);

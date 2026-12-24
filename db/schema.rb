@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -19,6 +19,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
   enable_extension "pgcrypto"
   enable_extension "unaccent"
   enable_extension "vector"
+
+  create_table "agent_page_reads", force: :cascade do |t|
+    t.string "agent"
+    t.string "agent_type", null: false
+    t.bigint "article_id"
+    t.string "content_format", null: false
+    t.integer "counts_for", default: 1, null: false
+    t.datetime "created_at", null: false
+    t.string "page_type", null: false
+    t.string "path"
+    t.string "user_agent"
+    t.index ["article_id", "created_at"], name: "index_agent_page_reads_on_article_id_and_created_at"
+    t.index ["created_at"], name: "index_agent_page_reads_on_created_at"
+  end
 
   create_table "agent_sessions", force: :cascade do |t|
     t.datetime "created_at", null: false
@@ -192,6 +206,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
     t.integer "comments_count", default: 0, null: false
     t.float "compellingness_score", default: 0.0, null: false
     t.datetime "created_at", precision: nil, null: false
+    t.integer "created_via"
     t.datetime "crossposted_at", precision: nil
     t.string "description"
     t.integer "displayed_comments_count"
@@ -2417,6 +2432,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_18_210000) do
     t.datetime "updated_at", null: false
   end
 
+  add_foreign_key "agent_page_reads", "articles", on_delete: :cascade
   add_foreign_key "agent_sessions", "users", on_delete: :cascade
   add_foreign_key "ahoy_events", "ahoy_visits", column: "visit_id", on_delete: :cascade
   add_foreign_key "ahoy_events", "users", on_delete: :cascade

@@ -33,7 +33,7 @@ RSpec.describe Ai::FunctionConfig do
       expect(selection).to be_gemini_decision
       expect(selection).to be_decision
       expect(selection).not_to be_jev
-      expect(selection.model).to eq("google/gemini-decision-1")
+      expect(selection.model).to eq(Ai::GeminiDecision::Client::DEFAULT_MODEL)
       expect(selection.gemini_model("builtin-model")).to eq("builtin-model")
       expect(selection.decision_client).to be_a(Ai::GeminiDecision::Client)
     end

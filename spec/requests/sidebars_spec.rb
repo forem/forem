@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Sidebars" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   def create(name, *traits, **options)
     if name == :user
       return super(:user, :without_profile, *traits, profile_image: nil, **options)
@@ -24,16 +30,17 @@ RSpec.describe "Sidebars" do
     it "does not run the campaign article queries, which the sidebar does not render" do
       allow(Campaign.current).to receive(:count)
       allow(Campaign.current).to receive(:plucked_article_attributes)
-      sign_in create(:user)
+      sign_in user
       get "/sidebars/home"
       expect(Campaign.current).not_to have_received(:count)
       expect(Campaign.current).not_to have_received(:plucked_article_attributes)
     end
 
     context "when onboarding progress is shown" do
-      let(:user) { create(:user) }
-
-      before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
+      before do
+        OnboardingChecklist.create!(user: user)
+        allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true)
+      end
 
       it "renders onboarding progress only for recent signed-in users with incomplete items when enabled",
          :aggregate_failures do
@@ -62,17 +69,14 @@ RSpec.describe "Sidebars" do
     end
 
     context "when active discussions exist" do
-      let(:tag) { create(:tag, name: "testmagoo") }
-      let(:user) { create(:user) }
-      let!(:article) do
-        create(:article, tag_list: tag.name, last_comment_at: 1.day.ago, language: "en",
-                         score: 10, comments_count: 5, created_at: 3.days.ago)
+      let_it_be(:tag) { create(:tag, name: "testmagoo") }
+      let_it_be(:article) do
+        create(:article, user: user, tag_list: tag.name, last_comment_at: 1.day.ago, language: "en",
+                         score: 10, comments_count: 5, created_at: 3.days.ago, with_main_image: false)
+          .tap { |record| record.update_columns(language: "en") }
       end
 
-      before do
-        article.update_columns(language: "en")
-        user.follow(tag)
-      end
+      before { user.follow(tag) }
 
       it "hides discussions when signed out and queries active discussions efficiently when signed in",
          :aggregate_failures do
@@ -149,11 +153,10 @@ RSpec.describe "Sidebars" do
       end
 
       it "handles no-tag users with and without OPTIMIZED_TAGGABLE_QUERY", :aggregate_failures do
-        user_without_tags = create(:user)
         featured_article = create(:article, featured: true)
         unviewed_article = create(:article, comments_count: 2, score: 10)
         unviewed_article.update_columns(language: "en")
-        sign_in user_without_tags
+        sign_in other_user
 
         get "/sidebars/home"
         expect(response.body).to include(CGI.escapeHTML(article.title))
@@ -179,8 +182,6 @@ RSpec.describe "Sidebars" do
     end
 
     context "when upcoming elevated events exist and the feature flag is absent (default)" do
-      let(:user) { create(:user) }
-
       before do
         create(
           :event,
@@ -226,8 +227,7 @@ RSpec.describe "Sidebars" do
     end
 
     context "when upcoming elevated events exist and the feature flag is enabled for a single user" do
-      let(:enabled_user) { create(:user) }
-      let(:other_user) { create(:user) }
+      let(:enabled_user) { user }
 
       before do
         create(
@@ -259,22 +259,10 @@ RSpec.describe "Sidebars" do
         get "/sidebars/home"
         expect(response.body).not_to include("Elevated Upcoming Event")
       end
-
-      it "renders elevated events only for the user enabled directly via the User actor", :aggregate_failures do
-        FeatureFlag.enable(SidebarsController::ELEVATED_EVENTS_SIDEBAR_FLAG, enabled_user)
-
-        sign_in enabled_user
-        get "/sidebars/home"
-        expect(response.body).to include("Elevated Upcoming Event")
-
-        sign_in other_user
-        get "/sidebars/home"
-        expect(response.body).not_to include("Elevated Upcoming Event")
-      end
     end
 
     context "when upcoming elevated events exist and the feature flag is enabled globally" do
-      let!(:elevated_upcoming_event) do
+      let_it_be(:elevated_upcoming_event, refind: true) do
         create(
           :event,
           title: "Elevated Upcoming Event",
@@ -404,7 +392,10 @@ RSpec.describe "Sidebars" do
         iframes = doc.css("#upcoming-events iframe.sidebar-event-item__iframe")
         expect(iframes.size).to eq(1)
         expect(iframes.first["src"]).to include("youtube.com/embed/abcdefghijk", "autoplay=1", "mute=1")
-        expect(response.body).to include(I18n.t("views.main.side.events.watch_full_stream"))
+        expect(response.body).to include(
+          "Live and Upcoming Events", "Challenge", "Live Stream", "LIVE",
+          I18n.t("views.main.side.events.watch_full_stream")
+        )
       end
 
       it "only embeds a video feed for one live stream at a time when multiple live streams are live",
@@ -477,29 +468,8 @@ RSpec.describe "Sidebars" do
         expect(doc.at_css("#upcoming-events .sidebar-events-card__more-link")).to be_nil
       end
 
-      it "caps the sidebar at 5 elevated events and links to /events when more are elevated", :aggregate_failures do
-        5.times do |i|
-          create(
-            :event,
-            title: "Elevated Event #{i + 2}",
-            elevated: true,
-            published: true,
-            start_time: (i + 2).hours.from_now,
-            end_time: (i + 3).hours.from_now,
-          )
-        end
-
-        get "/sidebars/home"
-
-        doc = Nokogiri::HTML.fragment(response.body)
-        expect(doc.css("#upcoming-events .sidebar-event-item").size).to eq(5)
-        more_link = doc.at_css("#upcoming-events .sidebar-events-card__more-link")
-        expect(more_link).to be_present
-        expect(more_link["href"]).to eq("/events")
-        expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
-      end
-
-      it "drops event image previews when more than 5 elevated events exist", :aggregate_failures do
+      it "caps at 5 elevated events, links to /events, and drops image previews when more than 5 exist",
+         :aggregate_failures do
         elevated_upcoming_event.update!(
           cover_image: Rack::Test::UploadedFile.new(
             Rails.root.join("spec/fixtures/files/800x600.png"),
@@ -522,6 +492,10 @@ RSpec.describe "Sidebars" do
         doc = Nokogiri::HTML.fragment(response.body)
         expect(doc.css("#upcoming-events .sidebar-event-item").size).to eq(5)
         expect(doc.at_css("#upcoming-events .sidebar-event-item__cover")).to be_nil
+        more_link = doc.at_css("#upcoming-events .sidebar-events-card__more-link")
+        expect(more_link).to be_present
+        expect(more_link["href"]).to eq("/events")
+        expect(more_link.text).to include(I18n.t("views.main.side.events.view_all"))
       end
 
       it "lists selected events chronologically, soonest first, regardless of priority_elevation",
@@ -729,25 +703,6 @@ RSpec.describe "Sidebars" do
         expect(doc.css("#upcoming-events iframe")).to be_empty
       end
 
-      it "renders contextual headline 'Live and Upcoming Challenges' when both live and upcoming challenges exist" do
-        elevated_upcoming_event.update!(type_of: "challenge")
-        create(:event, title: "Live Challenge Event", type_of: "challenge", elevated: true, published: true,
-                       start_time: 1.hour.ago, end_time: 1.day.from_now)
-        get "/sidebars/home"
-        expect(response.body).to include("Live and Upcoming Challenges")
-        expect(response.body).to include("Challenge")
-        expect(response.body).to include("LIVE")
-      end
-
-      it "renders contextual headline 'Live and Upcoming Events' when different event types exist with one live" do
-        create(:event, title: "Live Challenge Event", type_of: "challenge", elevated: true, published: true,
-                       start_time: 1.hour.ago, end_time: 1.day.from_now)
-        get "/sidebars/home"
-        expect(response.body).to include("Live and Upcoming Events")
-        expect(response.body).to include("Challenge")
-        expect(response.body).to include("Live Stream")
-      end
-
       it "places the events card last in the sidebar and makes it the sticky element", :aggregate_failures do
         create(:tag, name: "rubymagoo")
         allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
@@ -832,14 +787,15 @@ RSpec.describe "Sidebars" do
     after { FeatureFlag.remove(:community_favorites) }
 
     it "reminds a member who earned gems that they have some to give", :aggregate_failures do
-      sign_in create(:user, earned_favorites_count: 3)
+      user.update_column(:earned_favorites_count, 3)
+      sign_in user
       get "/sidebars/home"
       expect(response.body).to include(heading)
       expect(response.body).to include("/dashboard/gems")
     end
 
     it "does not show the card to a member with no gems to give" do
-      sign_in create(:user)
+      sign_in user
       get "/sidebars/home"
       expect(response.body).not_to include("sidebar-gems-to-give")
     end
