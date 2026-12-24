@@ -495,7 +495,8 @@ module Api
     end
 
     def event_params
-      params.require(:event).permit(
+      event = params.require(:event)
+      permitted = event.permit(
         :title,
         :event_name_slug,
         :event_variation_slug,
@@ -523,7 +524,11 @@ module Api
         :remove_banner_image,
         :tag_list,
         data: {},
+        semantic_embedding: [],
       )
+      # Strong parameters drop malformed arrays. Send those through validation as well.
+      permitted[:semantic_embedding] = [] if event.key?(:semantic_embedding) && !permitted.key?(:semantic_embedding)
+      permitted
     end
   end
 end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_23_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "ltree"
@@ -925,6 +925,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
     t.boolean "priority_elevation", default: false, null: false
     t.text "processed_html"
     t.boolean "published", default: false
+    t.vector "semantic_embedding", limit: 768
     t.datetime "start_time", null: false
     t.text "tags_array", default: [], array: true
     t.string "title", null: false
@@ -935,6 +936,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
     t.index ["event_name_slug", "event_variation_slug"], name: "index_events_on_event_name_slug_and_event_variation_slug", unique: true
     t.index ["organization_id"], name: "index_events_on_organization_id"
     t.index ["page_id"], name: "index_events_on_page_id"
+    t.index ["semantic_embedding"], name: "index_events_on_semantic_embedding", opclass: :vector_cosine_ops, using: :hnsw
     t.index ["start_time", "end_time"], name: "index_events_on_start_time_and_end_time_published", where: "(published = true)"
     t.index ["tags_array"], name: "index_events_on_tags_array", using: :gin
     t.index ["user_id"], name: "index_events_on_user_id"

@@ -1,6 +1,25 @@
 require "rails_helper"
 
 RSpec.describe Event do
+  describe "semantic embedding" do
+    it "ranks events by cosine distance" do
+      create(:event, semantic_embedding: Array.new(768, -0.25))
+      closest = create(:event, semantic_embedding: Array.new(768, 0.25))
+
+      neighbors = described_class.nearest_neighbors(:semantic_embedding, Array.new(768, 0.5), distance: "cosine")
+      expect(neighbors.first).to eq(closest)
+    end
+
+    [Float::NAN, Float::INFINITY, 1e100].each do |value|
+      it "rejects #{value} as a vector component" do
+        event = build(:event, semantic_embedding: Array.new(768, value))
+
+        expect(event).not_to be_valid
+        expect(event.errors[:semantic_embedding]).to be_present
+      end
+    end
+  end
+
   describe "challenge schedule delivery" do
     let(:challenge) { create(:event, type_of: :challenge) }
     let(:worker) { Trackable::DispatchWorker }

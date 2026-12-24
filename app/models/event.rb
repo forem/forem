@@ -3,6 +3,12 @@ class Event < ApplicationRecord
   include Taggable
   acts_as_taggable_on :tags
 
+  begin
+    has_neighbors :semantic_embedding if column_names.include?("semantic_embedding")
+  rescue ActiveRecord::NoDatabaseError, ActiveRecord::ConnectionNotEstablished, ActiveRecord::StatementInvalid
+    # The database or events table may not exist during setup.
+  end
+
   belongs_to :user, optional: true
   belongs_to :organization, optional: true
   belongs_to :page, optional: true
@@ -30,6 +36,7 @@ class Event < ApplicationRecord
   enum :type_of, { live_stream: 0, takeover: 1, other: 2, challenge: 3, meetup: 4, conference: 5 }
   enum :broadcast_config, { no_broadcast: 0, tagged_broadcast: 1, global_broadcast: 2 }
 
+  validate :validate_embedding_values
   validates :title, presence: true
   validates :start_time, presence: true
   validates :end_time, presence: true
@@ -82,6 +89,7 @@ class Event < ApplicationRecord
     )
   }
 
+  MAX_VECTOR_COMPONENT = 3.4028234663852886e38 # pgvector stores single-precision floats.
   DEFAULT_HEX_COLORS = ["#3B49DF", "#0D9488", "#7C3AED", "#DB2777", "#D97706"].freeze
   ACTIVE_BROADCAST_EVENTS_CACHE_KEY = "active_broadcast_events".freeze
   ACTIVE_BROADCAST_EVENTS_MEMORY_TTL = 15.seconds
@@ -221,10 +229,16 @@ class Event < ApplicationRecord
     banner_image.presence&.url || data&.dig("banner_image_url").presence
   end
 
-  # Keep the rendered page body out of the public events API responses.
+  # Neighbor calls finite? on each element. Reject nonnumbers before it casts the vector.
+  def semantic_embedding=(values)
+    @invalid_embedding = !values.nil? && !valid_embedding_values?(values)
+    super(@invalid_embedding ? nil : values)
+  end
+
+  # Keep rendered content and vectors out of event responses.
   def serializable_hash(options = nil)
     options = (options || {}).dup
-    options[:except] = Array(options[:except]) + %i[body_markdown processed_html]
+    options[:except] = Array(options[:except]) + %i[body_markdown processed_html semantic_embedding]
     super
   end
 
@@ -404,6 +418,16 @@ class Event < ApplicationRecord
   end
 
   private
+
+  def valid_embedding_values?(values)
+    values.is_a?(Array) && values.all? do |value|
+      value.is_a?(Numeric) && value.real? && value.to_f.abs <= MAX_VECTOR_COMPONENT
+    end
+  end
+
+  def validate_embedding_values
+    errors.add(:semantic_embedding, :invalid) if @invalid_embedding
+  end
 
   def challenge_schedule_changed?
     challenge? && published? &&
