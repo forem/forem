@@ -527,9 +527,28 @@ module Api
         data: {},
         semantic_embedding: [],
       )
-      # Strong parameters drop malformed arrays. Send those through validation as well.
-      permitted[:semantic_embedding] = [] if event.key?(:semantic_embedding) && !permitted.key?(:semantic_embedding)
+      # Preserve raw JSON arrays (including null elements) and explicit null clears for validation.
+      assign_semantic_embedding_param(permitted, event)
       permitted
+    end
+
+    def assign_semantic_embedding_param(permitted, event)
+      if raw_json_event_hash?
+        raw_event = parsed_raw_json_body["event"]
+        return unless raw_event.key?("semantic_embedding")
+
+        raw_val = raw_event["semantic_embedding"]
+        permitted[:semantic_embedding] =
+          if raw_val.nil?
+            nil
+          elsif raw_val.is_a?(Array) && raw_val.none?(Hash)
+            raw_val
+          else
+            []
+          end
+      elsif event.key?(:semantic_embedding) && !permitted.key?(:semantic_embedding)
+        permitted[:semantic_embedding] = event[:semantic_embedding].nil? ? nil : []
+      end
     end
   end
 end

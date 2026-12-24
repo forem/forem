@@ -46,6 +46,21 @@ RSpec.describe "Event semantic embeddings" do
     expect(response).to have_http_status(:unprocessable_entity)
   end
 
+  it "rejects arrays containing null elements without replacing the stored vector", :aggregate_failures do
+    put "/api/events/#{event.id}", params: { event: { semantic_embedding: [nil, *embedding] } },
+                                   headers: headers, as: :json
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(event.reload.semantic_embedding).to eq(embedding)
+  end
+
+  it "clears a stored embedding when null is explicitly sent", :aggregate_failures do
+    put "/api/events/#{event.id}", params: { event: { semantic_embedding: nil } }, headers: headers, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(event.reload.semantic_embedding).to be_nil
+  end
+
   it "prevents regular users from replacing the embedding" do
     user_headers = public_headers.merge("api-key" => create(:api_secret, user: create(:user)).secret)
     put "/api/events/#{event.id}", params: { event: { semantic_embedding: Array.new(768, 0.5) } },
