@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe LiquidEmbedReference do
   describe "validations" do
@@ -11,16 +12,18 @@ RSpec.describe LiquidEmbedReference do
   end
 
   describe "scopes" do
-    before do
+    # The scopes only filter and sort on reference columns, so one shared host comment is enough.
+    before_all do
+      RequestStore.clear!
+      record = create(:comment)
       described_class.create!(
-        tag_name: "youtube", url: "a", published: true, published_at: 1.day.ago, score: 10, record: create(:comment),
+        tag_name: "youtube", url: "a", published: true, published_at: 1.day.ago, score: 10, record: record,
       )
       described_class.create!(
-        tag_name: "youtube", url: "b", published: true, published_at: 1.day.from_now,
-        score: 50, record: create(:comment)
+        tag_name: "youtube", url: "b", published: true, published_at: 1.day.from_now, score: 50, record: record,
       )
       described_class.create!(
-        tag_name: "youtube", url: "c", published: false, published_at: 1.day.ago, score: 2, record: create(:comment),
+        tag_name: "youtube", url: "c", published: false, published_at: 1.day.ago, score: 2, record: record,
       )
     end
 
@@ -77,7 +80,7 @@ RSpec.describe LiquidEmbedReference do
     end
 
     it "keeps Billboards at 15s and bounds Pages at 5m regardless of age", :aggregate_failures do
-      billboard = create(:billboard)
+      billboard = create(:billboard, organization: nil)
       billboard.update_columns(created_at: 1.year.ago, updated_at: 1.year.ago)
       page = create(:page)
       page.update_columns(created_at: 1.year.ago, updated_at: 1.year.ago)
@@ -92,9 +95,10 @@ RSpec.describe LiquidEmbedReference do
       expired_campaign = BillboardCampaign.create!(name: "Expired", expires_at: 1.minute.ago)
       active_campaign = BillboardCampaign.create!(name: "Active", expires_at: 1.day.from_now)
 
-      expired_bb = create(:billboard, approved: true, published: true)
+      expired_bb = create(:billboard, approved: true, published: true, organization: nil)
       expired_bb.update_column(:billboard_campaign_id, expired_campaign.id)
-      active_bb = create(:billboard, approved: true, published: true, billboard_campaign: active_campaign)
+      active_bb = create(:billboard, approved: true, published: true, organization: nil,
+                                     billboard_campaign: active_campaign)
 
       expect(described_class.record_published?(expired_bb)).to be(false)
       expect(described_class.record_published?(active_bb)).to be(true)
