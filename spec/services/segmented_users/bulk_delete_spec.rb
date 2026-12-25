@@ -1,12 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SegmentedUsers::BulkDelete, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:users, refind: true) { create_list(:user, 5, :without_profile, profile_image: nil) }
+  let_it_be(:retained_users, refind: true) { create_list(:user, 3, :without_profile, profile_image: nil) }
   let(:audience_segment) { AudienceSegment.create!(type_of: "manual") }
-  let(:users) { create_list(:user, 5) }
 
   it "removes only the passed users from the segment" do
-    retained_users = create_list(:user, 3)
-
     audience_segment.users << users
     audience_segment.users << retained_users
 
@@ -21,7 +23,7 @@ RSpec.describe SegmentedUsers::BulkDelete, type: :service do
     user_in_segment = users.first
     audience_segment.users << user_in_segment
 
-    user_not_in_segment = create(:user)
+    user_not_in_segment = retained_users.first
     user_ids = [user_in_segment.id, user_not_in_segment.id, "foo", 1_234_567_890]
 
     result = described_class.call(audience_segment, user_ids: user_ids)
