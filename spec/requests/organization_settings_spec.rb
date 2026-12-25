@@ -1,8 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "OrganizationSettings" do
-  let(:user) { create(:user, :org_admin) }
-  let(:organization) { user.organizations.first }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |admin|
+      create(:organization_membership, organization: organization, user: admin, type_of_user: "admin")
+    end
+  end
+  let_it_be(:member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  after do
+    FeatureFlag.disable(:org_readme, FeatureFlag::Actor[organization])
+    FeatureFlag.disable(:org_verification, FeatureFlag::Actor[organization])
+  end
 
   describe "GET /:slug/settings" do
     context "when signed in as org admin" do
@@ -14,24 +27,25 @@ RSpec.describe "OrganizationSettings" do
         expect(response.body).to include("Organization details")
       end
 
-      context "when org_readme is enabled" do
-        before do
-          FeatureFlag.add(:org_readme)
-          FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
-        end
+      it "renders the organization pages section and existing pages when org_readme is enabled",
+         :aggregate_failures do
+        FeatureFlag.add(:org_readme)
+        FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
 
-        it "renders the organization pages section link and list block" do
-          get "/#{organization.slug}/settings"
-          expect(response.body).to include("section-pages-list")
-          expect(response.body).to include("No custom pages created yet.")
-        end
+        get "/#{organization.slug}/settings"
+        expect(response.body).to include("section-pages-list")
+        expect(response.body).to include("No custom pages created yet.")
 
-        it "renders the list of pages if pages exist" do
-          create(:page, organization: organization, title: "Our Custom Page Title", slug: "#{organization.slug}/readme", template: "full_within_layout")
-          get "/#{organization.slug}/settings"
-          expect(response.body).to include("Our Custom Page Title")
-          expect(response.body).to include("Showcase")
-        end
+        create(
+          :page,
+          organization: organization,
+          title: "Our Custom Page Title",
+          slug: "#{organization.slug}/readme",
+          template: "full_within_layout",
+        )
+        get "/#{organization.slug}/settings"
+        expect(response.body).to include("Our Custom Page Title")
+        expect(response.body).to include("Showcase")
       end
 
       it "shows the remove cover image control when a cover image exists" do
@@ -45,10 +59,10 @@ RSpec.describe "OrganizationSettings" do
       end
 
       it "escapes apostrophes in member and organization names inside confirmation handlers", :aggregate_failures do
-        member = create(:user, name: "Pat O'Connor")
-        pending_user = create(:user, name: "Sam D'Angelo")
-        other_admin = create(:user, name: "Alex O'Brien")
-        create(:organization_membership, organization: organization, user: member, type_of_user: "member")
+        member_user = create(:user, :without_profile, profile_image: nil, name: "Pat O'Connor")
+        pending_user = create(:user, :without_profile, profile_image: nil, name: "Sam D'Angelo")
+        other_admin = create(:user, :without_profile, profile_image: nil, name: "Alex O'Brien")
+        create(:organization_membership, organization: organization, user: member_user, type_of_user: "member")
         create(:organization_membership, organization: organization, user: pending_user, type_of_user: "pending")
         create(:organization_membership, organization: organization, user: other_admin, type_of_user: "admin")
 
@@ -79,8 +93,6 @@ RSpec.describe "OrganizationSettings" do
     end
 
     context "when signed in as non-admin member" do
-      let(:member) { create(:user) }
-
       before do
         create(:organization_membership, organization: organization, user: member, type_of_user: "member")
         sign_in member
@@ -112,7 +124,10 @@ RSpec.describe "OrganizationSettings" do
 
       it "respects the directory listing gate when saving settings" do
         patch "/#{organization.slug}/settings", params: {
-          organization: { directory_intro: "Find community events", directory_categories: ["", "education_community", "mobile", "mobile"] }
+          organization: {
+            directory_intro: "Find community events",
+            directory_categories: ["", "education_community", "mobile", "mobile"]
+          }
         }
 
         expect(organization.reload.directory_intro).to eq("Find community events")
@@ -147,10 +162,13 @@ RSpec.describe "OrganizationSettings" do
 
       it "respects the directory listing gate when saving settings" do
         patch "/#{organization.slug}/settings", params: {
-          organization: { directory_intro: "Find community events", directory_categories: ["", "education_community", "mobile", "mobile"] }
+          organization: {
+            directory_intro: "Find community events",
+            directory_categories: ["", "education_community", "mobile", "mobile"]
+          }
         }
 
-        expect(organization.reload.directory_intro).to eq(nil)
+        expect(organization.reload.directory_intro).to be_nil
         expect(organization.directory_categories).to be_empty
       end
 
@@ -173,8 +191,6 @@ RSpec.describe "OrganizationSettings" do
     end
 
     context "when non-admin" do
-      let(:member) { create(:user) }
-
       before do
         create(:organization_membership, organization: organization, user: member, type_of_user: "member")
         sign_in member

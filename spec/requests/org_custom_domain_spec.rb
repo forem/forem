@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization Custom Domain Routing" do
-  let(:organization) { create(:organization, custom_domain: "custom.org") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization, custom_domain: "custom.org") }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -28,7 +32,6 @@ RSpec.describe "Organization Custom Domain Routing" do
       expect(response).to have_http_status(:success)
       expect(response.body).not_to include(organization.name)
 
-      user = create(:user)
       article = create(:article, organization: organization, user: user, title: "Test Article Content")
 
       get "http://forem.com/#{organization.slug}"
@@ -42,8 +45,17 @@ RSpec.describe "Organization Custom Domain Routing" do
   end
 
   context "when the custom domain feature is enabled" do
+    let_it_be(:article, refind: true) do
+      create(:article, organization: organization, user: user, title: "Test Article Content",
+                       with_tags: false, with_main_image: false)
+    end
+
     before do
       FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
+    end
+
+    after do
+      FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(organization))
     end
 
     it "routes root path to the org profile with canonical links, main-domain header links, and brand topbar styling",
@@ -93,9 +105,6 @@ RSpec.describe "Organization Custom Domain Routing" do
     end
 
     describe "article routing" do
-      let(:user) { create(:user) }
-      let(:article) { create(:article, organization: organization, user: user, title: "Test Article Content") }
-
       it "omits only the configured hidden billboard locations on custom domains", :aggregate_failures do
         url = "http://custom.org/#{article.slug}"
         fixed_bottom = '[data-async-url$="/post_fixed_bottom"]'
@@ -168,7 +177,7 @@ RSpec.describe "Organization Custom Domain Routing" do
       end
 
       it "redirects to the main app domain for articles not belonging to the organization" do
-        other_article = create(:article)
+        other_article = create(:article, user: user)
         get "http://custom.org/#{other_article.slug}"
 
         expect(response).to redirect_to("http://forem.com/#{other_article.slug}")
@@ -179,8 +188,6 @@ RSpec.describe "Organization Custom Domain Routing" do
     describe "feed routing" do
       it "routes /feed and /rss to the organization's feed, returning only organization articles",
          :aggregate_failures do
-        user = create(:user)
-        article = create(:article, organization: organization, user: user, title: "Org Article Title")
         create(:article, user: user, title: "Other Article Title")
 
         %w[/feed /rss].each do |feed_path|
@@ -188,7 +195,7 @@ RSpec.describe "Organization Custom Domain Routing" do
 
           expect(response).to have_http_status(:success)
           expect(response.content_type).to include("application/xml")
-          expect(response.body).to include("Org Article Title")
+          expect(response.body).to include("Test Article Content")
           expect(response.body).not_to include("Other Article Title")
           expect(response.body).to include("<link>http://custom.org</link>")
           expect(response.body).to include("<link>http://custom.org/#{article.slug}</link>")
@@ -202,6 +209,10 @@ RSpec.describe "Organization Custom Domain Routing" do
         FeatureFlag.enable(:org_readme, FeatureFlag::Actor.new(organization))
       end
 
+      after do
+        FeatureFlag.disable(:org_readme, FeatureFlag::Actor.new(organization))
+      end
+
       it "routes /p/:page_suffix to organization custom pages" do
         create(:page, organization: organization, slug: "#{organization.slug}/about", body_markdown: "About Us Content")
 
@@ -213,9 +224,6 @@ RSpec.describe "Organization Custom Domain Routing" do
     end
 
     describe "signed out redirection to custom domain" do
-      let(:user) { create(:user) }
-      let(:article) { create(:article, organization: organization, user: user, title: "Test Article Content") }
-
       it "redirects signed-out main-domain org profile and article requests to the custom domain with query params",
          :aggregate_failures do
         get "http://forem.com/#{organization.slug}"

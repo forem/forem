@@ -1,21 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "OrganizationProfilePins" do
-  let(:organization) { create(:organization) }
-  let(:admin) { create(:user) }
-  let(:member) { create(:user) }
-  let(:outsider) { create(:user) }
-  let(:article) { create(:article, organization: organization, user: admin) }
-  let(:article2) { create(:article, organization: organization, user: admin) }
-  let(:article3) { create(:article, organization: organization, user: admin) }
-  let(:article4) { create(:article, organization: organization, user: admin) }
-  let(:article5) { create(:article, organization: organization, user: admin) }
-  let(:article6) { create(:article, organization: organization, user: admin) }
+  before_all { RequestStore.clear! }
 
-  before do
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:admin, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:outsider, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:articles) do
+    Array.new(6) do
+      create(:article, organization: organization, user: admin, with_tags: false, with_main_image: false)
+    end
+  end
+
+  before_all do
     create(:organization_membership, organization: organization, user: admin, type_of_user: "admin")
     create(:organization_membership, organization: organization, user: member, type_of_user: "member")
   end
+
+  let(:article) { articles.first }
 
   describe "POST /:slug/profile_pins" do
     context "when signed in as an organization admin" do
@@ -34,14 +38,16 @@ RSpec.describe "OrganizationProfilePins" do
       end
 
       it "allows only five pins per organization" do
-        [article, article2, article3, article4, article5, article6].each do |a|
+        articles.each do |a|
           post "/#{organization.slug}/profile_pins", params: { profile_pin: { pinnable_id: a.id } }
         end
         expect(organization.reload.profile_pins.size).to eq(5)
       end
 
       it "does not pin an article that belongs to a different organization" do
-        other_org_article = create(:article, organization: create(:organization), user: admin)
+        other_org_article = create(
+          :article, organization: create(:organization), user: admin, with_tags: false, with_main_image: false
+        )
         post "/#{organization.slug}/profile_pins", params: { profile_pin: { pinnable_id: other_org_article.id } }
         expect(organization.reload.profile_pins.size).to eq(0)
       end
