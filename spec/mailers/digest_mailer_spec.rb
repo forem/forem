@@ -1,7 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe DigestMailer do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:bb_1) do
+    create(:billboard, placement_area: "digest_first", published: true, approved: true, organization: nil)
+  end
+  let_it_be(:bb_2) do
+    create(:billboard, placement_area: "digest_second", published: true, approved: true, organization: nil)
+  end
   let(:article) { digest_article("Test Article Title") }
   let(:from_email_address) { "custom_noreply@forem.com" }
 
@@ -68,9 +79,6 @@ RSpec.describe DigestMailer do
     end
 
     it "includes billboard html in body" do
-      bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
-      bb_2 = create(:billboard, placement_area: "digest_second", published: true, approved: true)
-
       email = described_class.with(user: user, articles: [article], billboards: [bb_1, bb_2]).digest_email
 
       expect(email.body.encoded).to include(bb_1.processed_html)
@@ -92,7 +100,7 @@ RSpec.describe DigestMailer do
     end
 
     it "renders valid href URLs on article links when articles are queried via DIGEST_ARTICLE_COLUMNS select" do
-      created_article = create(:article, title: "Test Article Title")
+      created_article = create(:article, user_id: author.id, title: "Test Article Title", with_tags: false)
       partial_article = Article.select(EmailDigestArticleCollector::DIGEST_ARTICLE_COLUMNS).find(created_article.id)
       email = described_class.with(user: user, articles: [partial_article]).digest_email
 
@@ -102,7 +110,7 @@ RSpec.describe DigestMailer do
     it "renders custom domain URLs for org articles queried via DIGEST_ARTICLE_COLUMNS select" do
       org = create(:organization, custom_domain: "blog.example.com")
       FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org))
-      org_article = create(:article, organization: org)
+      org_article = create(:article, user_id: author.id, organization: org, with_tags: false, with_main_image: false)
       partial_article = Article.select(EmailDigestArticleCollector::DIGEST_ARTICLE_COLUMNS).find(org_article.id)
 
       email = described_class.with(user: user, articles: [partial_article]).digest_email
@@ -113,14 +121,15 @@ RSpec.describe DigestMailer do
 
     it "renders valid href URLs for organization articles in digest email" do
       org = create(:organization)
-      org_article = create(:article, organization: org, title: "Org Article Title")
+      org_article = create(:article, user_id: author.id, organization: org, title: "Org Article Title",
+                                     with_tags: false)
       email = described_class.with(user: user, articles: [org_article]).digest_email
 
       expect(email.body.encoded).to include("href=\"#{URL.article(org_article)}?context=digest")
     end
 
     it "does not raise error or produce blank href when articles are selected without organization_id" do
-      created_article = create(:article, title: "No Org ID Selected")
+      created_article = create(:article, user_id: author.id, title: "No Org ID Selected", with_tags: false)
       partial = Article.select(:id, :title, :description, :path).find(created_article.id)
 
       expect do
@@ -142,13 +151,16 @@ RSpec.describe DigestMailer do
     end
 
     context "when routed through Customer.io" do
+      let_it_be(:mlh_identity) do
+        create(:identity, provider: "mlh", user: user, uid: "core-#{user.id}",
+                          auth_data_dump: OmniauthHelpers::OMNIAUTH_PAYLOAD_MLH.dup)
+      end
       let(:article2) { digest_article("Second Article Title") }
 
       before do
         allow(ApplicationConfig).to receive(:[]).and_call_original
         allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
         FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
-        link_mlh_identity(user)
       end
 
       after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
@@ -220,9 +232,6 @@ RSpec.describe DigestMailer do
       end
 
       it "keys billboards_html by slot so the CIO template can tell first from second" do
-        bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
-        bb_2 = create(:billboard, placement_area: "digest_second", published: true, approved: true)
-
         email = described_class.with(user: user, articles: [article], billboards: [bb_1, bb_2]).digest_email
 
         data = email.message.delivery_method.settings[:message_data]
@@ -237,8 +246,6 @@ RSpec.describe DigestMailer do
       end
 
       it "preserves slot identity when only the second billboard is present" do
-        bb_2 = create(:billboard, placement_area: "digest_second", published: true, approved: true)
-
         email = described_class.with(user: user, articles: [article], billboards: [nil, bb_2]).digest_email
 
         data = email.message.delivery_method.settings[:message_data]
@@ -246,8 +253,6 @@ RSpec.describe DigestMailer do
       end
 
       it "preserves slot identity when only the first billboard is present" do
-        bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
-
         email = described_class.with(user: user, articles: [article], billboards: [bb_1, nil]).digest_email
 
         data = email.message.delivery_method.settings[:message_data]
