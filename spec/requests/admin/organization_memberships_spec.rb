@@ -1,9 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/organization_memberships" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:user) { create(:user) }
-  let(:organization) { create(:organization) }
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
 
   before do
     sign_in(admin)
@@ -11,7 +12,7 @@ RSpec.describe "/admin/organization_memberships" do
 
   describe "#create" do
     context "when interacting via a browser" do
-      it "errors if a param is missing", :aggregate_failures do
+      it "validates params and adds a user to an organization", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -23,9 +24,7 @@ RSpec.describe "/admin/organization_memberships" do
 
         expect(response).to redirect_to(admin_users_path)
         expect(flash[:danger]).to include("does not exist")
-      end
 
-      it "errors if a param is invalid", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -38,9 +37,7 @@ RSpec.describe "/admin/organization_memberships" do
 
         expect(response).to redirect_to(admin_users_path)
         expect(flash[:danger]).to include("not included in the list")
-      end
 
-      it "adds a user to an organization", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -57,7 +54,7 @@ RSpec.describe "/admin/organization_memberships" do
     end
 
     context "when interacting via ajax" do
-      it "returns :unprocessable_entity if a param is missing", :aggregate_failures do
+      it "validates params and adds a user to an organization", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -69,9 +66,7 @@ RSpec.describe "/admin/organization_memberships" do
 
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body["error"]).to include("does not exist")
-      end
 
-      it "returns :unprocessable_entity if a param is invalid", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -84,9 +79,7 @@ RSpec.describe "/admin/organization_memberships" do
 
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body["error"]).to include("not included in the list")
-      end
 
-      it "adds a user to an organization", :aggregate_failures do
         expect do
           post admin_organization_memberships_path, params: {
             organization_membership: {
@@ -104,7 +97,11 @@ RSpec.describe "/admin/organization_memberships" do
   end
 
   describe "#update" do
-    let(:membership) { create(:organization_membership, user: user, organization: organization, type_of_user: :member) }
+    let_it_be(:membership, refind: true) do
+      create(:organization_membership, user: user, organization: organization, type_of_user: :member)
+    end
+    let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:other_organization) { create(:organization) }
 
     it "returns not found for non existing memberships" do
       expect do
@@ -117,102 +114,92 @@ RSpec.describe "/admin/organization_memberships" do
     end
 
     context "when interacting via a browser" do
-      it "errors if a param is invalid", :aggregate_failures do
+      it "validates params, ignores unpermitted foreign keys, and updates type_of_user", :aggregate_failures do
         expect do
           put admin_organization_membership_path(membership.id), params: {
             organization_membership: {
               type_of_user: :a
             }
           }
-        end.to not_change(membership, :type_of_user)
+        end.to not_change { membership.reload.type_of_user }
 
         expect(response).to redirect_to(admin_user_path(user.id))
         expect(flash[:danger]).to include("not included in the list")
-      end
 
-      it "cannot change the user id", :aggregate_failures do
         put admin_organization_membership_path(membership.id), params: {
           organization_membership: {
-            type_of_user: :admin,
-            user_id: create(:user).id
+            type_of_user: :guest,
+            user_id: other_user.id
           }
         }
 
-        expect(membership.reload.user_id).to eq(user.id)
-      end
+        expect(membership.reload).to have_attributes(user_id: user.id, type_of_user: "guest")
 
-      it "cannot change the organization id", :aggregate_failures do
         put admin_organization_membership_path(membership.id), params: {
           organization_membership: {
-            type_of_user: :admin,
-            organization_id: create(:organization).id
+            type_of_user: :member,
+            organization_id: other_organization.id
           }
         }
 
-        expect(membership.reload.organization_id).to eq(organization.id)
-      end
+        expect(membership.reload).to have_attributes(organization_id: organization.id, type_of_user: "member")
 
-      it "changes the membership type of user", :aggregate_failures do
         expect do
           put admin_organization_membership_path(membership.id), params: {
             organization_membership: {
               type_of_user: :admin
             }
           }
-        end.to change(user.organizations, :count).by(1)
+        end.to change { membership.reload.type_of_user }.from("member").to("admin")
 
-        expect(membership.reload.organization_id).to eq(organization.id)
+        expect(membership.organization_id).to eq(organization.id)
+        expect(user.organizations.count).to eq(1)
         expect(response).to redirect_to(admin_user_path(user.id))
         expect(flash[:success]).to include("successfully updated")
       end
     end
 
     context "when interacting via ajax" do
-      it "errors if a param is invalid", :aggregate_failures do
+      it "validates params, ignores unpermitted foreign keys, and updates type_of_user", :aggregate_failures do
         expect do
           put admin_organization_membership_path(membership.id), params: {
             organization_membership: {
               type_of_user: :a
             }
           }, xhr: true
-        end.to not_change(membership, :type_of_user)
+        end.to not_change { membership.reload.type_of_user }
 
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body["error"]).to include("not included in the list")
-      end
 
-      it "cannot change the user id", :aggregate_failures do
         put admin_organization_membership_path(membership.id), params: {
           organization_membership: {
-            type_of_user: :admin,
-            user_id: create(:user).id
+            type_of_user: :guest,
+            user_id: other_user.id
           }
         }, xhr: true
 
-        expect(membership.reload.user_id).to eq(user.id)
-      end
+        expect(membership.reload).to have_attributes(user_id: user.id, type_of_user: "guest")
 
-      it "cannot change the organization id", :aggregate_failures do
         put admin_organization_membership_path(membership.id), params: {
           organization_membership: {
-            type_of_user: :admin,
-            organization_id: create(:organization).id
+            type_of_user: :member,
+            organization_id: other_organization.id
           }
         }, xhr: true
 
-        expect(membership.reload.organization_id).to eq(organization.id)
-      end
+        expect(membership.reload).to have_attributes(organization_id: organization.id, type_of_user: "member")
 
-      it "changes the membership type of user", :aggregate_failures do
         expect do
           put admin_organization_membership_path(membership.id), params: {
             organization_membership: {
               type_of_user: :admin
             }
           }, xhr: true
-        end.to change(user.organizations, :count).by(1)
+        end.to change { membership.reload.type_of_user }.from("member").to("admin")
 
-        expect(membership.reload.organization_id).to eq(organization.id)
+        expect(membership.organization_id).to eq(organization.id)
+        expect(user.organizations.count).to eq(1)
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["result"]).to include("successfully updated")
       end
@@ -220,6 +207,10 @@ RSpec.describe "/admin/organization_memberships" do
   end
 
   describe "#destroy" do
+    let_it_be(:membership, refind: true) do
+      create(:organization_membership, user: user, organization: organization)
+    end
+
     it "returns not found for non existing memberships" do
       expect do
         delete admin_organization_membership_path(9999)
@@ -228,8 +219,6 @@ RSpec.describe "/admin/organization_memberships" do
 
     context "when interacting via a browser" do
       it "removes the membership of the user from an org", :aggregate_failures do
-        membership = create(:organization_membership, user: user, organization: organization)
-
         expect do
           delete admin_organization_membership_path(membership.id)
         end.to change(user.organizations, :count).by(-1)
@@ -241,8 +230,6 @@ RSpec.describe "/admin/organization_memberships" do
 
     context "when interacting via ajax" do
       it "removes the membership of the user from an org", :aggregate_failures do
-        membership = create(:organization_membership, user: user, organization: organization)
-
         expect do
           delete admin_organization_membership_path(membership.id), xhr: true
         end.to change(user.organizations, :count).by(-1)
