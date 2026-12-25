@@ -1,0 +1,32 @@
+---
+ar:
+  views:
+    related_cards:
+      event:
+        details: تفاصيل الفعالية
+        ends: تنتهي في %{date}
+        join_challenge: انضم إلى التحدي
+        labels:
+          challenge: تحديات %{community}
+          live_stream: فعاليات %{community} المباشرة
+          other: فعاليات %{community}
+        types:
+          challenge: تحدٍّ
+          conference: مؤتمر
+          live_stream: بث مباشر
+          meetup: لقاء
+          other: فعالية
+          takeover: استحواذ
+      organization:
+        related: ذات صلة
+        label: مؤسسة ذات صلة
+        latest_from: الأحدث من %{name}
+        open_source_project: مشروع مفتوح المصدر
+        posts:
+          zero: لا توجد منشورات
+          one: '%{count} منشور'
+          two: منشوران
+          few: '%{count} منشورات'
+          many: '%{count} منشورًا'
+          other: '%{count} منشور'
+        view_page: عرض الصفحة

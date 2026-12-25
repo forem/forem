@@ -1,0 +1,5 @@
+---
+ar:
+  views:
+    article_notices:
+      heading: إشعار من %{owner_name}

@@ -1,0 +1,44 @@
+---
+ar:
+  views:
+    liquids:
+      github:
+        view: عرض على GitHub
+      medium:
+        logo: شعار Medium
+      poll:
+        show_results: عرض النتائج فقط
+      reddit:
+        author: 'المؤلف: %{author}'
+        see: عرض المنشور كاملًا
+      stackexchange:
+        answer:
+          text_html: '%{answer} على %{title}'
+          answer: إجابة
+        answers: 'الإجابات: %{count}'
+        comments: 'التعليقات: %{count}'
+        open:
+          answer: فتح الإجابة كاملة
+          article: فتح المنشور كاملًا
+          question: فتح السؤال كاملًا
+      twitter:
+        view: عرض على Twitter
+      user_subscription:
+        confirm:
+          subtitle: تأكيد الاشتراك
+          button_text: تأكيد الاشتراك
+          cancel_text: إلغاء
+          text_html: ستشارك بريدك الإلكتروني واسم المستخدم والاسم ورابط ملفك الشخصي على %{community} مع %{username}. وبعد ذلك لن تتمكن من التراجع عن هذا.
+        logged_out: يجب عليك أولًا تسجيل الدخول إلى %{community}.
+        sign_in: تسجيل الدخول
+        subscribe:
+          apple:
+            button: اشتراك
+            desc_html: مرحبًا! يبدو أنك عند إنشاء حسابك على %{community} سجّلت عبر Apple باستخدام عنوان بريد إلكتروني وسيط خاص. إذا أردت الاشتراك، فيرجى أولًا %{update} إلى عنوان مختلف.
+            update: تحديث عنوان بريدك الإلكتروني في الإعدادات
+          button: اشتراك
+          desc_html: ستشترك باستخدام عنوان البريد الإلكتروني المرتبط بحسابك على %{community}. لاستخدام عنوان بريد إلكتروني مختلف، يمكنك %{update}.
+          update: تحديث عنوان بريدك الإلكتروني في الإعدادات
+      wikipedia:
+        logo: شعار Wikipedia
+        view: عرض على Wikipedia
