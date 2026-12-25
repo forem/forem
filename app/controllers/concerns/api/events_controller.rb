@@ -421,6 +421,7 @@ module Api
       forked.user_id = @user.id
       forked.published = false
       forked.broadcast_ended_at = nil
+      forked.semantic_embedding = nil
       forked.tag_list = @event.tag_list
 
       policy = EventPolicy.new(@user, Event)
@@ -495,7 +496,8 @@ module Api
     end
 
     def event_params
-      params.require(:event).permit(
+      event = params.require(:event)
+      permitted = event.permit(
         :title,
         :event_name_slug,
         :event_variation_slug,
@@ -523,7 +525,30 @@ module Api
         :remove_banner_image,
         :tag_list,
         data: {},
+        semantic_embedding: [],
       )
+      # Preserve raw JSON arrays (including null elements) and explicit null clears for validation.
+      assign_semantic_embedding_param(permitted, event)
+      permitted
+    end
+
+    def assign_semantic_embedding_param(permitted, event)
+      if request.content_mime_type&.json? && request.raw_post.present? && raw_json_event_hash?
+        raw_event = parsed_raw_json_body["event"]
+        return unless raw_event.key?("semantic_embedding")
+
+        raw_val = raw_event["semantic_embedding"]
+        permitted[:semantic_embedding] =
+          if raw_val.nil?
+            nil
+          elsif raw_val.is_a?(Array) && raw_val.none?(Hash)
+            raw_val
+          else
+            []
+          end
+      elsif event.key?(:semantic_embedding) && !permitted.key?(:semantic_embedding)
+        permitted[:semantic_embedding] = event[:semantic_embedding].nil? ? nil : []
+      end
     end
   end
 end
