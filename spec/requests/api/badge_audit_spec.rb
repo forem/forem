@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Badge API audit logs" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:recipient, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:badge, refind: true) { create(:badge) }
+  let_it_be(:awarded_badge, refind: true) { create(:badge) }
+  let_it_be(:achievement, refind: true) { create(:badge_achievement, user: recipient, badge: awarded_badge) }
+
   ["application/json", "application/vnd.forem.api-v1+json"].each do |accept|
     context "with #{accept}" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
       let(:headers) { { "Accept" => accept, "api-key" => api_secret.secret } }
-      let(:badge) { create(:badge) }
-      let(:achievement) { create(:badge_achievement) }
 
       before { Audit::Subscribe.listen :admin_api }
       after { Audit::Subscribe.forget :admin_api }
@@ -30,15 +36,15 @@ RSpec.describe "Badge API audit logs" do
       end
 
       it "logs a badge deletion" do
-        delete api_badge_path(badge.id), headers: headers
+        badge_to_delete = create(:badge)
+        delete api_badge_path(badge_to_delete.id), headers: headers
 
         expect(response).to have_http_status(:no_content)
-        expect(Badge.exists?(badge.id)).to be(false)
-        expect_audit("api_badge_destroy", "badge_id" => badge.id)
+        expect(Badge.exists?(badge_to_delete.id)).to be(false)
+        expect_audit("api_badge_destroy", "badge_id" => badge_to_delete.id)
       end
 
       it "logs an achievement creation with the badge and recipient ids" do
-        recipient = create(:user)
         post api_badge_achievements_path,
              params: { badge_achievement: { user_id: recipient.id, badge_id: badge.id,
                                             rewarding_context_message_markdown: "Award message" } },

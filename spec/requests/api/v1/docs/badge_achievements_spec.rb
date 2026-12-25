@@ -1,15 +1,24 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::BadgeAchievements" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:non_admin, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:non_admin_api_secret) { create(:api_secret, user: non_admin) }
+  let_it_be(:recipient, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:badge, refind: true) { create(:badge) }
+  let_it_be(:other_badge, refind: true) { create(:badge) }
+  let_it_be(:achievement, refind: true) { create(:badge_achievement, user: recipient, badge: badge) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:achievement) { create(:badge_achievement) }
 
   describe "GET /badge_achievements" do
     path "/api/badge_achievements" do
@@ -66,9 +75,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
 
         response "201", "created" do
           let(:"api-key") { admin_api_secret.secret }
-          let(:another_user) { create(:user) }
-          let(:another_badge) { create(:badge) }
-          let(:achievement_params) { { badge_achievement: { user_id: another_user.id, badge_id: another_badge.id, rewarding_context_message_markdown: "Nice job", include_default_description: true } } }
+          let(:achievement_params) { { badge_achievement: { user_id: recipient.id, badge_id: other_badge.id, rewarding_context_message_markdown: "Nice job", include_default_description: true } } }
           schema "$ref": "#/components/schemas/BadgeAchievement"
           add_examples
           run_test!
@@ -76,8 +83,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
 
         response "409", "conflict" do
           let(:"api-key") { admin_api_secret.secret }
-          let(:existing_achievement) { create(:badge_achievement) }
-          let(:achievement_params) { { badge_achievement: { user_id: existing_achievement.user_id, badge_id: existing_achievement.badge_id } } }
+          let(:achievement_params) { { badge_achievement: { user_id: achievement.user_id, badge_id: achievement.badge_id } } }
           schema type: :object,
                  properties: {
                    errors: { type: :array, items: { type: :string } },
@@ -100,9 +106,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
 
         response "429", "Too Many Requests" do
           let(:"api-key") { admin_api_secret.secret }
-          let(:rate_limited_user) { create(:user) }
-          let(:rate_limited_badge) { create(:badge) }
-          let(:achievement_params) { { badge_achievement: { user_id: rate_limited_user.id, badge_id: rate_limited_badge.id } } }
+          let(:achievement_params) { { badge_achievement: { user_id: recipient.id, badge_id: other_badge.id } } }
 
           before do
             allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
@@ -113,8 +117,8 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
         end
 
         response "401", "Unauthorized" do
-          let(:"api-key") { create(:api_secret).secret }
-          let(:achievement_params) { { badge_achievement: { user_id: create(:user).id, badge_id: create(:badge).id } } }
+          let(:"api-key") { non_admin_api_secret.secret }
+          let(:achievement_params) { { badge_achievement: { user_id: recipient.id, badge_id: other_badge.id } } }
           run_test!
         end
       end
@@ -160,7 +164,7 @@ RSpec.describe "Api::V1::Docs::BadgeAchievements" do
         end
 
         response "401", "Unauthorized" do
-          let(:"api-key") { create(:api_secret).secret }
+          let(:"api-key") { non_admin_api_secret.secret }
           let(:id) { achievement.id }
           run_test!
         end

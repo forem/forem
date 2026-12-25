@@ -1,15 +1,19 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Badges" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:badge, refind: true) { create(:badge) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:badge) { create(:badge) }
   let(:tiny_gif_data) do
     "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xFF\xFF\xFF!\xF9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01D\x00;"
   end
@@ -157,7 +161,7 @@ RSpec.describe "Api::V1::Docs::Badges" do
 
         response "204", "no content" do
           let(:"api-key") { admin_api_secret.secret }
-          let(:id) { badge.id }
+          let(:id) { create(:badge).id }
           add_examples
           run_test!
         end
