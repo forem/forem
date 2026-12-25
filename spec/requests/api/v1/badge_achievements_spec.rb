@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/api/badge_achievements" do
-  let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:admin) { create(:user, :admin) }
-  let(:api_secret) { create(:api_secret, user: admin) }
-  let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
+  before_all { RequestStore.clear! }
 
-  let(:user) { create(:user) }
-  let(:single_award_badge) { create(:badge, allow_multiple_awards: false) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:recipient, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_recipient, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:single_award_badge, refind: true) { create(:badge, allow_multiple_awards: false) }
+  let_it_be(:challenge_badge, refind: true) { create(:badge, allow_multiple_awards: false, credits_awarded: 0) }
+
+  let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
+  let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
   let(:badge_achievement) { create(:badge_achievement, user: user, badge: single_award_badge) }
 
   def create(name, *traits, **options)
@@ -30,8 +36,8 @@ RSpec.describe "/api/badge_achievements" do
   end
 
   describe "POST /api/badge_achievements" do
-    let(:award_recipient) { create(:user) }
-    let(:badge_to_award) { create(:badge) }
+    let(:award_recipient) { recipient }
+    let(:badge_to_award) { challenge_badge }
     let(:valid_params) do
       {
         badge_achievement: {
@@ -131,10 +137,7 @@ RSpec.describe "/api/badge_achievements" do
 
   describe "narrow BadgeAchievement sub-permissions (award / revoke)" do
     let(:json_v1_headers) { v1_headers.merge("Content-Type" => "application/json") }
-    let(:recipient) { create(:user) }
-    let(:second_recipient) { create(:user) }
-    let(:third_recipient) { create(:user) }
-    let(:challenge_badge) { create(:badge, allow_multiple_awards: false, credits_awarded: 0) }
+    let(:third_recipient) { user }
 
     before { Audit::Subscribe.listen(:admin_api) }
     after { Audit::Subscribe.forget(:admin_api) }
