@@ -449,6 +449,23 @@
                   <div class="text-sm color-base-60 mb-1"><%= t("views.subforems.edit.navigation_links.form.image.current") %></div>
                   <%= optimized_image_tag(link.image.url, optimizer_options: { width: 48, height: 48, crop: "fill" }, image_options: { alt: "Current icon", style: "width: 48px; height: 48px;" }) %>
                 </div>
+                <div class="crayons-field crayons-field--checkbox mb-2">
+                  <%= hidden_field_tag "navigation_link[remove_image]", "0", id: nil %>
+                  <%= check_box_tag "navigation_link[remove_image]",
+                                    "1",
+                                    false,
+                                    id: "navigation_link_remove_image_#{link.id}",
+                                    class: "crayons-checkbox",
+                                    aria: { describedby: "remove-navigation-link-image-description-#{link.id}" } %>
+                  <div class="mt-0">
+                    <%= label_tag "navigation_link_remove_image_#{link.id}",
+                                  t("views.subforems.edit.navigation_links.form.image.remove"),
+                                  class: "crayons-field__label" %>
+                    <p id="remove-navigation-link-image-description-<%= link.id %>" class="crayons-field__description">
+                      <%= t("views.subforems.edit.navigation_links.form.image.remove_description") %>
+                    </p>
+                  </div>
+                </div>
               <% end %>
               <%= file_field_tag 'navigation_link[image]', accept: "image/png,image/jpg,image/jpeg,.png,.jpg,.jpeg", class: "crayons-textfield" %>
               <p class="crayons-field__description"><%= t("views.subforems.edit.navigation_links.form.image.description_edit") %></p>

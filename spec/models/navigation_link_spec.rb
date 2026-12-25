@@ -286,6 +286,73 @@ RSpec.describe NavigationLink do
     end
   end
 
+  describe "removing an uploaded image" do
+    let(:custom_svg) { "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4'/></svg>" }
+
+    it "falls back to the default SVG icon when removing the image on an image-only link", :aggregate_failures do
+      link = build(:navigation_link, icon: nil)
+      link.image = fixture_file_upload("800x600.png", "image/png")
+      link.save!
+      expect(link.icon).to be_nil
+
+      link.update!(remove_image: "1")
+      link.reload
+
+      expect(link.image).not_to be_present
+      expect(link.icon).to eq(described_class.default_icon_svg)
+      expect(link.icon_display).to eq(described_class.default_icon_svg)
+      expect(link.sanitized_icon).to include("<svg")
+      expect(link.icon_url).to be_nil
+    end
+
+    it "restores the existing SVG icon when removing the image", :aggregate_failures do
+      link = build(:navigation_link, icon: custom_svg)
+      link.image = fixture_file_upload("800x600.png", "image/png")
+      link.save!
+
+      link.update!(remove_image: "1")
+      link.reload
+
+      expect(link.image).not_to be_present
+      expect(link.icon).to eq(custom_svg)
+      expect(link.icon_display).to eq(custom_svg)
+    end
+
+    it "switches to a newly provided SVG icon when removing the image", :aggregate_failures do
+      link = build(:navigation_link, icon: nil)
+      link.image = fixture_file_upload("800x600.png", "image/png")
+      link.save!
+
+      link.update!(remove_image: "1", icon: custom_svg)
+      link.reload
+
+      expect(link.image).not_to be_present
+      expect(link.icon).to eq(custom_svg)
+      expect(link.icon_display).to eq(custom_svg)
+    end
+
+    it "keeps the stored image and blank icon when remove_image is false", :aggregate_failures do
+      link = build(:navigation_link, icon: nil)
+      link.image = fixture_file_upload("800x600.png", "image/png")
+      link.save!
+
+      link.update!(name: "Renamed", icon: "", remove_image: "0")
+      link.reload
+
+      expect(link.image).to be_present
+      expect(link.icon).to be_blank
+    end
+
+    it "does not clear the image when validation fails on a new SVG icon", :aggregate_failures do
+      link = build(:navigation_link, icon: nil)
+      link.image = fixture_file_upload("800x600.png", "image/png")
+      link.save!
+
+      expect(link.update(remove_image: "1", icon: "<svg onload='1'></svg>")).to be(false)
+      expect(link.reload.image).to be_present
+    end
+  end
+
   describe "#sanitized_icon" do
     it "strips unsupported elements and attributes when rendering" do
       raw_icon = "<svg viewBox='0 0 24 24' onload='1'><script>1</script><path d='M0 0'/></svg>"
