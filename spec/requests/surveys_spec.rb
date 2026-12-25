@@ -1,12 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Surveys", type: :request do
+RSpec.describe "Surveys" do
   describe "GET /surveys/:id/votes" do
-    let(:user) { create(:user) }
-    let(:survey) { create(:survey) }
-    let!(:poll_1) { create(:poll, survey_id: survey.id) }
-    let!(:poll_2) { create(:poll, survey_id: survey.id) }
-    let!(:other_poll) { create(:poll) } # A poll not in the survey
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:survey) { create(:survey) }
+    let_it_be(:poll_1) { create(:poll, survey_id: survey.id) }
+    let_it_be(:poll_2) { create(:poll, survey_id: survey.id) }
+    let(:other_poll) { create(:poll, survey: create(:survey)) } # A poll not in the survey
 
     context "when user is not signed in" do
       it "returns an unauthorized status" do
@@ -37,7 +40,7 @@ RSpec.describe "Surveys", type: :request do
         votes = response.parsed_body["votes"]
 
         expect(votes.size).to eq(1)
-        # Note: JSON keys are strings, so we convert poll_1.id to a string.
+        # NOTE: JSON keys are strings, so we convert poll_1.id to a string.
         expect(votes[poll_1.id.to_s]).to eq(option_for_poll_1.id)
         expect(votes).not_to have_key(poll_2.id.to_s)
       end

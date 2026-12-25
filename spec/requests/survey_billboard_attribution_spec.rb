@@ -1,15 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
+# Link/host/malformed-ID/unpublished/fallback rules live in spec/services/survey_completion_service_spec.rb.
 RSpec.describe "Survey billboard attribution" do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey, allow_resubmission: true) }
-  let(:promo) { billboard("[Take the survey](/survey/#{survey.slug})") }
-  let(:inline) { billboard("{% survey #{survey.id} %}") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:respondents) { create_list(:user, 3, :without_profile, profile_image: nil) }
+  let_it_be(:survey, refind: true) { create(:survey, allow_resubmission: true) }
+  let_it_be(:promo, refind: true) do
+    create(:billboard, body_markdown: "[Take the survey](/survey/#{survey.slug})",
+                       approved: true, published: true, organization: nil)
+  end
+  let_it_be(:inline) do
+    create(:billboard, body_markdown: "{% survey #{survey.id} %}",
+                       approved: true, published: true, organization: nil)
+  end
 
   before { sign_in user }
 
   def billboard(markdown)
-    create(:billboard, body_markdown: markdown, approved: true, published: true)
+    create(:billboard, body_markdown: markdown, approved: true, published: true, organization: nil)
   end
 
   def create_survey_poll(*traits)
@@ -107,77 +118,6 @@ RSpec.describe "Survey billboard attribution" do
     expect(completion.reload.billboard_id).to be_nil
   end
 
-  it "credits a survey link with a trailing slash" do
-    source = billboard("[Survey](/survey/#{survey.slug}/)")
-    vote(create_survey_poll, source.id)
-    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
-  end
-
-  it "matches internal hostnames regardless of case" do
-    allow(Subforem).to receive(:cached_domains).and_return(["Community.example.org"])
-    source = billboard("[Survey](https://COMMUNITY.example.org/survey/#{survey.slug})")
-    vote(create_survey_poll, source.id)
-    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
-  end
-
-  context "with a www alias" do
-    before do
-      host! "example.com"
-      allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
-      allow(ApplicationConfig).to receive(:[]).and_call_original
-      allow(ApplicationConfig).to receive(:[]).with("REDIRECT_WWW_TO_ROOT").and_return(redirect)
-    end
-
-    let(:redirect) { "true" }
-    let(:source) { billboard("[Survey](https://WWW.community.example.org/survey/#{survey.slug})") }
-
-    it "credits a link that redirects to a configured host" do
-      vote(create_survey_poll, source.id)
-      expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
-    end
-
-    it "rejects a link that redirects to an unrelated host" do
-      unrelated = billboard("[Survey](https://www.community.example.org.invalid/survey/#{survey.slug})")
-      vote(create_survey_poll, unrelated.id)
-      expect(survey.survey_completions.sole.billboard_id).to be_nil
-    end
-
-    context "when redirects are disabled" do
-      let(:redirect) { "false" }
-
-      it "requires the exact configured hostname" do
-        vote(create_survey_poll, source.id)
-        expect(survey.survey_completions.sole.billboard_id).to be_nil
-      end
-    end
-  end
-
-  it "credits a scheme-relative link to a configured domain" do
-    allow(Subforem).to receive(:cached_domains).and_return(["community.example.org"])
-    html = %(<a href="//community.example.org/survey/#{survey.slug}">Survey</a>)
-    source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
-    vote(create_survey_poll, source.id)
-    expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
-  end
-
-  it "ignores a scheme-relative link to another domain" do
-    html = %(<a href="//example.invalid/survey/#{survey.slug}">Survey</a>)
-    source = create(:billboard, render_mode: :raw, body_markdown: html, approved: true, published: true)
-    vote(create_survey_poll, source.id)
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
-  it "ignores a link to the same path on an unrelated site" do
-    unrelated = billboard("[Take the survey](https://example.invalid/survey/#{survey.slug})")
-    vote(create_survey_poll, unrelated.id)
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
-  it "ignores malformed IDs without losing the response" do
-    vote(create_survey_poll, "#{promo.id}invalid")
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
   it "counts a multiple choice submission once for an absolute survey link" do
     poll = create_survey_poll(:multiple_choice)
     source = billboard("[Take the survey](#{URL.url("/survey/#{survey.slug}")})")
@@ -185,29 +125,9 @@ RSpec.describe "Survey billboard attribution" do
     expect(survey.survey_completions.sole.billboard_id).to eq(source.id)
   end
 
-  it "preserves an unattributed first completion when a later submission comes from a billboard" do
-    poll = create_survey_poll
-    vote(poll, nil)
-    vote(poll, promo.id, session: 2)
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
-  it "ignores an unpublished billboard" do
-    source = create(:billboard, body_markdown: "[Take the survey](/survey/#{survey.slug})", published: false)
-    vote(create_survey_poll, source.id)
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
-  it "preserves the completion when the lookup fails" do
-    poll = create_survey_poll
-    allow(Billboard).to receive(:approved_and_published).and_raise(Timeout::Error)
-    vote(poll, 42)
-    expect(survey.survey_completions.sole.billboard_id).to be_nil
-  end
-
   it "shows the breakdown even when all completions are unattributed" do
     user.add_role(:super_admin)
-    create(:survey_completion, survey: survey)
+    create(:survey_completion, survey: survey, user: respondents[0])
     get admin_survey_path(survey)
     expect(Nokogiri::HTML(response.body).css("dl").text.squish).to include("Unattributed 1")
     expect(response.body).to include("Shared links")
@@ -219,7 +139,7 @@ RSpec.describe "Survey billboard attribution" do
     SubPermissions.update_grant(user: user, resource_type: "Survey",
                                 sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
     draft = create(:survey, draft: true, draft_author: user)
-    create(:survey_completion, survey: draft, billboard_id: promo.id)
+    create(:survey_completion, survey: draft, user: respondents[0], billboard_id: promo.id)
     get admin_survey_path(draft)
     expect(response).to redirect_to(preview_admin_survey_path(draft))
     follow_redirect!
@@ -229,9 +149,9 @@ RSpec.describe "Survey billboard attribution" do
 
   it "counts attributed and unattributed completions within the admin date range", :aggregate_failures do
     user.add_role(:super_admin)
-    create(:survey_completion, survey: survey, billboard_id: promo.id)
-    create(:survey_completion, survey: survey)
-    create(:survey_completion, survey: survey, billboard_id: inline.id, completed_at: 2.weeks.ago)
+    create(:survey_completion, survey: survey, user: respondents[0], billboard_id: promo.id)
+    create(:survey_completion, survey: survey, user: respondents[1])
+    create(:survey_completion, survey: survey, user: respondents[2], billboard_id: inline.id, completed_at: 2.weeks.ago)
     get admin_survey_path(survey), params: { start_date: 1.week.ago.to_date }
     report = Nokogiri::HTML(response.body).css("dl").text.squish
     expect(report).to include("Billboard ##{promo.id} 1", "Unattributed 1")
