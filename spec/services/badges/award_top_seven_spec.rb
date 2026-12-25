@@ -1,168 +1,62 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardTopSeven, type: :service do
-  let(:badge) { create(:badge, title: "Top 7") }
-  let(:user) { create(:user, reputation_modifier: 1.0) }
-  let(:other_user) { create(:user, reputation_modifier: 1.5) }
+  let_it_be(:badge) do
+    RequestStore.clear!
+    create(:badge, title: "Top 7")
+  end
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil, reputation_modifier: 1.0) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil, reputation_modifier: 1.5) }
 
   describe ".call" do
-    before do
-      # Ensure the badge is created before running tests
-      badge
-    end
-
     context "when awarding badges" do
-      it "awards top seven badge to users" do
+      it "awards top seven badges and creates achievements for the given usernames", :aggregate_failures do
         expect do
           described_class.call([user.username, other_user.username])
         end.to change(BadgeAchievement, :count).by(2)
-      end
+          .and change { user.reload.reputation_modifier }.from(1.0).to(2.0)
+          .and change { other_user.reload.reputation_modifier }.from(1.5).to(3.0)
 
-      it "creates badge achievements for the correct users" do
-        described_class.call([user.username, other_user.username])
-        
         expect(BadgeAchievement.where(user: user, badge: badge)).to exist
         expect(BadgeAchievement.where(user: other_user, badge: badge)).to exist
       end
     end
 
-    context "when applying reputation modifier changes" do
-      let(:badge_recipient) { create(:user, reputation_modifier: 1.0) }
-      let(:article) { create(:article, user: badge_recipient, created_at: 3.days.ago) }
-      let(:positive_reactor1) { create(:user, reputation_modifier: 1.0) }
-      let(:positive_reactor2) { create(:user, reputation_modifier: 2.0) }
-      let(:negative_reactor) { create(:user, :trusted, reputation_modifier: 1.0) }
+    # Detailed Top 7 reputation modifier edge cases (4.0 caps, negative reactions,
+    # 1-week window, zero-reaction / no-article recipients, and logging) are covered
+    # directly in spec/models/badge_achievement_spec.rb.
+    context "when awarding multiple recipients with recent reactions" do
+      let_it_be(:reactor1, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:reactor2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:negative_reactor, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
 
-      before do
-        # Create positive reactions
-        create(:reaction, user: positive_reactor1, reactable: article, category: "like")
-        create(:reaction, user: positive_reactor2, reactable: article, category: "unicorn")
-        create(:reaction, user: positive_reactor1, reactable: article, category: "fire")
-        
-        # Create negative reaction (should not be affected)
-        create(:vomit_reaction, user: negative_reactor, reactable: article)
+      before_all do
+        first_article = create(:article, user: user, created_at: 3.days.ago, with_tags: false, with_main_image: false)
+        second_article = create(:article, user: other_user, created_at: 3.days.ago, with_tags: false,
+                                          with_main_image: false)
+        create(:reaction, user: reactor1, reactable: first_article, category: "like")
+        create(:reaction, user: reactor2, reactable: second_article, category: "unicorn")
+        create(:vomit_reaction, user: negative_reactor, reactable: first_article)
       end
 
-      it "doubles the badge recipient's reputation modifier" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { badge_recipient.reload.reputation_modifier }.from(1.0).to(2.0)
-      end
-
-      it "caps the badge recipient's reputation modifier at 4.0" do
-        badge_recipient.update!(reputation_modifier: 3.0)
-        
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { badge_recipient.reload.reputation_modifier }.from(3.0).to(4.0)
-      end
-
-      it "multiplies positive reactors' reputation modifiers by 1.5" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { positive_reactor1.reload.reputation_modifier }.from(1.0).to(1.5)
-      end
-
-      it "caps positive reactors' reputation modifiers at 4.0" do
-        positive_reactor2.update!(reputation_modifier: 3.0)
-        
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { positive_reactor2.reload.reputation_modifier }.from(3.0).to(4.0)
-      end
-
-      it "does not affect users who gave negative reactions" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.not_to change { negative_reactor.reload.reputation_modifier }
-      end
-
-      it "only considers reactions from the last week" do
-        old_article = create(:article, user: badge_recipient, created_at: 2.weeks.ago)
-        old_reactor = create(:user, reputation_modifier: 1.0)
-        create(:reaction, user: old_reactor, reactable: old_article, category: "like")
-        
-        expect do
-          described_class.call([badge_recipient.username])
-        end.not_to change { old_reactor.reload.reputation_modifier }
-      end
-
-      it "handles multiple badge recipients independently" do
-        second_recipient = create(:user, reputation_modifier: 1.0)
-        second_article = create(:article, user: second_recipient, created_at: 3.days.ago)
-        second_reactor = create(:user, reputation_modifier: 1.0)
-        create(:reaction, user: second_reactor, reactable: second_article, category: "like")
-        
-        expect do
-          described_class.call([badge_recipient.username, second_recipient.username])
-        end.to change { badge_recipient.reload.reputation_modifier }.from(1.0).to(2.0)
-        .and change { second_recipient.reload.reputation_modifier }.from(1.0).to(2.0)
-        .and change { positive_reactor1.reload.reputation_modifier }.from(1.0).to(1.5)
-        .and change { second_reactor.reload.reputation_modifier }.from(1.0).to(1.5)
-      end
-
-      it "logs the reputation modifier changes" do
+      it "handles multiple badge recipients and their reactors independently", :aggregate_failures do
         allow(Rails.logger).to receive(:info)
-        
-        described_class.call([badge_recipient.username])
-        
+
+        expect do
+          described_class.call([user.username, other_user.username])
+        end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
+          .and change { other_user.reload.reputation_modifier }.from(1.5).to(3.0)
+          .and change { reactor1.reload.reputation_modifier }.from(1.0).to(1.5)
+          .and change { reactor2.reload.reputation_modifier }.from(1.0).to(1.5)
+          .and(not_change { negative_reactor.reload.reputation_modifier })
+
         expect(Rails.logger).to have_received(:info).with(
-          "Applied reputation modifier changes for Top 7 badge recipient: #{badge_recipient.username}"
+          "Applied reputation modifier changes for Top 7 badge recipient: #{user.username}",
         )
         expect(Rails.logger).to have_received(:info).with(
-          "Updated 2 positive reactors' reputation modifiers"
+          "Applied reputation modifier changes for Top 7 badge recipient: #{other_user.username}",
         )
-      end
-    end
-
-    context "when no positive reactions exist" do
-      let(:badge_recipient) { create(:user, reputation_modifier: 1.0) }
-      let(:article) { create(:article, user: badge_recipient, created_at: 3.days.ago) }
-
-      it "still doubles the badge recipient's reputation modifier" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { badge_recipient.reload.reputation_modifier }.from(1.0).to(2.0)
-      end
-
-      it "logs zero positive reactors" do
-        allow(Rails.logger).to receive(:info)
-        
-        described_class.call([badge_recipient.username])
-        
-        expect(Rails.logger).to have_received(:info).with(
-          "Updated 0 positive reactors' reputation modifiers"
-        )
-      end
-    end
-
-    context "when user has no articles" do
-      let(:badge_recipient) { create(:user, reputation_modifier: 1.0) }
-
-      it "still doubles the badge recipient's reputation modifier" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.to change { badge_recipient.reload.reputation_modifier }.from(1.0).to(2.0)
-      end
-    end
-
-    context "when reputation modifier is already at maximum" do
-      let(:badge_recipient) { create(:user, reputation_modifier: 4.0) }
-      let(:article) { create(:article, user: badge_recipient, created_at: 3.days.ago) }
-      let(:positive_reactor) { create(:user, reputation_modifier: 4.0) }
-
-      before do
-        create(:reaction, user: positive_reactor, reactable: article, category: "like")
-      end
-
-      it "does not change reputation modifiers that are already at maximum" do
-        expect do
-          described_class.call([badge_recipient.username])
-        end.not_to change { badge_recipient.reload.reputation_modifier }
-        
-        expect do
-          described_class.call([badge_recipient.username])
-        end.not_to change { positive_reactor.reload.reputation_modifier }
       end
     end
 
@@ -171,11 +65,11 @@ RSpec.describe Badges::AwardTopSeven, type: :service do
 
       it "uses the custom message" do
         allow(Badges::Award).to receive(:call)
-        
+
         described_class.call([user.username], custom_message)
-        
+
         expect(Badges::Award).to have_received(:call).with(
-          anything, anything, custom_message
+          contain_exactly(user), described_class::BADGE_SLUG, custom_message
         )
       end
     end
@@ -184,7 +78,7 @@ RSpec.describe Badges::AwardTopSeven, type: :service do
   describe ".default_message_markdown" do
     it "returns the default message" do
       expect(described_class.default_message_markdown).to eq(
-        I18n.t("services.badges.congrats", community: Settings::Community.community_name)
+        I18n.t("services.badges.congrats", community: Settings::Community.community_name),
       )
     end
   end

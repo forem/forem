@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::Award, type: :service do
   describe ".call" do
-    let!(:badge) { create(:badge, title: "one-year-club") }
-    let!(:user) { create(:user) }
-    let!(:user2) { create(:user) }
+    let_it_be(:badge) do
+      RequestStore.clear!
+      create(:badge, title: "one-year-club")
+    end
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
     it "awards badges" do
       expect do
