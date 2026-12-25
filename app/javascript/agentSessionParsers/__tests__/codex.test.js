@@ -227,4 +227,22 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].name).toBe('FileChange');
     expect(result.messages[0].content[0].input).toBe('/src/app.js');
   });
+
+  it('truncates long string inputs on completed function_call items', () => {
+    const longInput = 'x'.repeat(500);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parse(input);
+    const block = result.messages[0].content[0];
+    expect(block.type).toBe('tool_call');
+    expect(block.input).toHaveLength(203);
+    expect(block.input.endsWith('...')).toBe(true);
+  });
 });
