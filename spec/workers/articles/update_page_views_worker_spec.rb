@@ -1,12 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:unpublished_article, refind: true) do
+    create(:article, user: author, published: false, published_at: nil, with_tags: false, with_main_image: false)
+  end
+
   let(:worker) { described_class.new }
 
   context "when the article is unpublished" do
-    subject(:perform) { worker.perform(article_id: article.id) }
-
-    let(:article) { create(:article, published: false, published_at: nil) }
+    subject(:perform) { worker.perform(article_id: unpublished_article.id) }
 
     it "does not create a page view" do
       expect { perform }.not_to change(PageView, :count)
@@ -15,8 +26,6 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
 
   context "when the article is published and written by the given user" do
     subject(:perform) { worker.perform(article_id: article.id, user_id: article.user_id) }
-
-    let(:article) { create(:article) }
 
     it "does not create a page view" do
       expect { perform }.not_to change(PageView, :count)
@@ -40,10 +49,7 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
   end
 
   context "when the article exists" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article) }
-
-    context "and the referrer is Google" do
+    context "when the referrer is Google" do
       let(:referrer) { "https://www.google.com/" }
 
       it "creates a page view" do
@@ -67,7 +73,7 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
       end
     end
 
-    context "and the referrer is not Google" do
+    context "when the referrer is not Google" do
       let(:referrer) { "https://www.otherwebsite.com/" }
 
       it "creates a page view" do
@@ -157,8 +163,6 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
   end
 
   context "when filtering bot user agents" do
-    let(:article) { create(:article) }
-
     it "does not create a page view for a crawler whose UA contains 'bot'" do
       expect do
         worker.perform("article_id" => article.id, "user_agent" => "Mozilla/5.0 (compatible; GPTBot/1.2)")
@@ -197,7 +201,6 @@ RSpec.describe Articles::UpdatePageViewsWorker, type: :worker do
   end
 
   context "when no article id is provided (global page view)" do
-    let(:user) { create(:user) }
     let(:region) { "US-CA" }
 
     it "creates a page view with viewable and region" do
