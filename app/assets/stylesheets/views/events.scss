@@ -1580,6 +1580,87 @@ body.default-header:has(#page-content .event-top-nav) {
     }
   }
 
+  .event-chapters {
+    margin: var(--su-5) 0;
+    padding-top: var(--su-4);
+    border-top: 1px solid var(--card-border);
+
+    &__heading {
+      margin: 0 0 var(--su-2);
+      font-size: var(--fs-l);
+      font-weight: 700;
+      color: var(--body-color);
+    }
+
+    &__list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    &__list > li {
+      border-bottom: 1px solid var(--base-10);
+
+      &:last-child {
+        border-bottom: 0;
+      }
+    }
+  }
+
+  .event-chapter-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--su-4);
+    padding: var(--su-3) var(--su-2);
+    border-radius: var(--radius);
+    text-decoration: none;
+    color: inherit;
+    transition: background-color 0.12s ease;
+
+    &.is-active {
+      background: var(--base-0);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    &__time {
+      flex-shrink: 0;
+      min-width: 3.25rem;
+      white-space: nowrap;
+      font-family: var(--ff-monospace);
+      font-size: var(--fs-s);
+      font-weight: 600;
+      color: var(--accent-brand);
+    }
+
+    &__content {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    &__title {
+      font-weight: 600;
+      font-size: var(--fs-base);
+      color: var(--body-color);
+      line-height: 1.35;
+    }
+
+    &__summary {
+      font-size: var(--fs-s);
+      color: var(--base-70);
+      line-height: 1.5;
+    }
+  }
+
+  a.event-chapter-row:hover {
+    background: var(--base-0);
+  }
+
   #event-speakers,
   #event-speaker-roster {
     .profile-preview-card:focus-within > .profile-preview-card__content.crayons-dropdown {

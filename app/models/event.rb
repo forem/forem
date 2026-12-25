@@ -258,9 +258,18 @@ class Event < ApplicationRecord
   end
 
   def stream_embed_url(at: Time.current, forced_live: false)
-    return primary_stream_url if primary_stream_url.blank? || forced_live || !ended?(at)
+    return primary_stream_url if primary_stream_url.blank?
 
-    primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
+    url = if forced_live || !ended?(at)
+            primary_stream_url
+          else
+            primary_stream_url.gsub(/([?&])autoplay=1\b/, '\1autoplay=0')
+          end
+    if url.match?(%r{\Ahttps://(?:www\.)?youtube(?:-nocookie)?\.com/embed/}) && url.exclude?("enablejsapi=")
+      sep = url.include?("?") ? "&" : "?"
+      url = "#{url}#{sep}enablejsapi=1"
+    end
+    url
   end
 
   def articles_visible?(at = Time.current)

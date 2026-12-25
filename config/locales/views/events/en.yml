@@ -9,6 +9,11 @@ en:
           one: "%{count} talk"
           other: "%{count} talks"
         conference_talks: "Conference Talks"
+      chapters:
+        heading: "Chapters"
+        jump_to: "Jump to %{label}: %{title}"
+        requested_jump_to_chapter: "Requested jump to %{label}: %{title}"
+        requested_jump_to_seconds: "Requested jump to %{seconds} seconds"
       interest:
         join: I'm Interested
         joined: Interested

@@ -835,8 +835,10 @@ RSpec.describe Event do
         primary_stream_url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
       )
 
-      expect(event.stream_embed_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0")
-      expect(event.stream_embed_url(forced_live: true)).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1")
+      expect(event.stream_embed_url).to eq("https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&enablejsapi=1")
+      expect(event.stream_embed_url(forced_live: true)).to eq(
+        "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&enablejsapi=1",
+      )
     end
 
     it "matches YouTube live chat URLs case-insensitively" do
