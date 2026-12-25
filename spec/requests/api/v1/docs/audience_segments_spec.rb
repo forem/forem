@@ -1,5 +1,6 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 def id_schema
   {
@@ -14,25 +15,28 @@ end
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::AudienceSegments" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin_api_secret) { create_api_secret(:admin) }
-  let(:regular_api_secret) { create_api_secret }
-  let(:helper_api_secret) do
-    create_api_secret.tap do |key|
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin_api_secret, refind: true) do
+    create(:api_secret, user: create(:user, :without_profile, :admin, profile_image: nil))
+  end
+  let_it_be(:regular_api_secret, refind: true) do
+    create(:api_secret, user: create(:user, :without_profile, profile_image: nil))
+  end
+  let_it_be(:helper_api_secret, refind: true) do
+    create(:api_secret, user: create(:user, :without_profile, profile_image: nil)).tap do |key|
       key.user.add_role(:single_resource_admin, AudienceSegment)
       SubPermissions.update_grant(user: key.user, resource_type: "AudienceSegment",
                                   sub_permissions: SubPermissions.build(allow: %w[manage_own_drafts]))
     end
   end
-  let(:helper_draft) { create(:audience_segment, review_state: :draft, draft_author: helper_api_secret.user) }
-  let(:segment) { AudienceSegment.create!(type_of: "manual") }
-  let(:automatic_segment) { AudienceSegment.create!(type_of: "trusted") }
-  let(:users) { create_list(:user, 3, :without_profile, profile_image: nil) }
-  let(:drafts_enabled) { true }
+  let_it_be(:segment, refind: true) { AudienceSegment.create!(type_of: "manual") }
+  let_it_be(:automatic_segment, refind: true) { AudienceSegment.create!(type_of: "trusted") }
+  let_it_be(:users, refind: true) { create_list(:user, 3, :without_profile, profile_image: nil) }
 
-  def create_api_secret(*user_traits)
-    create(:api_secret, user: create(:user, :without_profile, *user_traits, profile_image: nil))
-  end
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
+  let(:helper_draft) { create(:audience_segment, review_state: :draft, draft_author: helper_api_secret.user) }
+  let(:drafts_enabled) { true }
 
   before do
     FeatureFlag.enable(:audience_segment_drafts) if drafts_enabled
@@ -64,7 +68,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
 
           before do
             segment.users << users
-            second_segment.users << create(:user, :without_profile, profile_image: nil)
+            second_segment.users << regular_api_secret.user
           end
 
           add_examples
@@ -269,7 +273,7 @@ The endpoint supports pagination, and each page will contain `30` segments by de
         response "409", "Audience segment in use, or draft still has members" do
           let(:"api-key") { admin_api_secret.secret }
           let(:id) { segment.id }
-          let(:billboard) { create(:billboard, published: true, approved: true) }
+          let(:billboard) { create(:billboard, published: true, approved: true, organization: nil) }
 
           before do
             billboard.update!(audience_segment: segment)

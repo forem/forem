@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:users, refind: true) { create_list(:user, 5, :without_profile, profile_image: nil) }
+  let_it_be(:existing_users, refind: true) { create_list(:user, 3, :without_profile, profile_image: nil) }
   let(:audience_segment) { AudienceSegment.create!(type_of: "manual") }
-  let(:users) { create_list(:user, 5) }
 
   it "adds the users to the segment" do
     user_ids = users.map(&:id)
@@ -13,7 +17,7 @@ RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
   end
 
   it "retains any existing users in the segment" do
-    existing_user = create(:user)
+    existing_user = existing_users.first
     audience_segment.users << [existing_user]
 
     user_ids = users.map(&:id)
@@ -26,7 +30,6 @@ RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
   it "only touches segmented users already in the list" do
     created_time = Time.current
     upsert_time = 3.days.from_now
-    existing_users = create_list(:user, 3)
     existing_user_ids = existing_users.map(&:id)
 
     Timecop.freeze(created_time) do
@@ -46,7 +49,7 @@ RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
   end
 
   it "only touches the segment if any users were successfully upserted" do
-    user = create(:user)
+    user = users.first
     time = Time.current
 
     Timecop.freeze(time) do
@@ -66,7 +69,7 @@ RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
   end
 
   it "gracefully handles users that don't exist" do
-    real_user = create(:user)
+    real_user = users.first
     user_ids = [real_user.id, "foo", 1_234_567_890]
     result = described_class.call(audience_segment, user_ids: user_ids)
 
