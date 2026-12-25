@@ -1,10 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Podcast do
-  let(:podcast) { create(:podcast) }
+  let_it_be(:podcast, refind: true) do
+    RequestStore.clear!
+    create(:podcast)
+  end
+  let_it_be(:other_podcast) { create(:podcast) }
+  let_it_be(:unpublished_podcast) { create(:podcast, published: false) }
+
+  describe "factory" do
+    it "supports attributes_for, build, build_stubbed, and create with a valid image", :aggregate_failures do
+      expect(attributes_for(:podcast)[:image]).to be_a(CarrierWave::SanitizedFile)
+      expect { build(:podcast) }.not_to change(described_class, :count)
+      expect { build_stubbed(:podcast) }.not_to change(described_class, :count)
+
+      created = create(:podcast)
+      expect(created).to be_persisted
+      expect(created.image.file).to be_present
+      expect(created.image_url).to be_present
+    end
+  end
 
   it "has a creator" do
-    user = build(:user)
+    user = build(:user, :without_profile, profile_image: nil)
     pod = create(:podcast, creator: user)
     expect(pod.creator).to eq(user)
   end
@@ -17,13 +36,13 @@ RSpec.describe Podcast do
     end
 
     it "enqueues cache busts for both the new and previous slug when slug changes" do
-      existing = create(:podcast, slug: "oldpodslug")
+      previous_slug = podcast.slug
       allow(Podcasts::BustCacheWorker).to receive(:perform_async)
 
-      existing.update!(slug: "newpodslug")
+      podcast.update!(slug: "newpodslug")
 
       expect(Podcasts::BustCacheWorker).to have_received(:perform_async).with("newpodslug")
-      expect(Podcasts::BustCacheWorker).to have_received(:perform_async).with("oldpodslug")
+      expect(Podcasts::BustCacheWorker).to have_received(:perform_async).with(previous_slug)
     end
 
     it "triggers cache busting on destroy" do
@@ -79,10 +98,12 @@ RSpec.describe Podcast do
     end
 
     it "rejects javascript: URLs in website_url and platform URLs" do
+      invalid_podcast = build(:podcast)
       %i[website_url itunes_url overcast_url android_url soundcloud_url].each do |field|
-        invalid_podcast = build(:podcast, field => "javascript:alert(1)")
+        invalid_podcast.public_send(:"#{field}=", "javascript:alert(1)")
         expect(invalid_podcast).not_to be_valid
         expect(invalid_podcast.errors[field]).to be_present
+        invalid_podcast.public_send(:"#{field}=", nil)
       end
     end
 
@@ -100,7 +121,7 @@ RSpec.describe Podcast do
     end
 
     it "is invalid when a user with a username equal to the podcast slug exists" do
-      create(:user, username: "annabu")
+      create(:user, :without_profile, profile_image: nil, username: "annabu")
       user_podcast = build(:podcast, slug: "annabu")
       expect(user_podcast).not_to be_valid
       expect(user_podcast.errors[:slug]).to be_present
@@ -124,22 +145,19 @@ RSpec.describe Podcast do
   describe ".reachable" do
     it "is reachable when it has a reachable episode" do
       expect do
-        create(:podcast_episode, reachable: true)
-        create(:podcast, published: true)
+        create(:podcast_episode, podcast: podcast, reachable: true)
       end.to change(described_class.reachable, :count).by(1)
     end
 
     it "is reachable when it has a reachable episode even if it is unpublished" do
       expect do
-        create(:podcast_episode, reachable: true)
-        create(:podcast, published: false)
+        create(:podcast_episode, podcast: unpublished_podcast, reachable: true)
       end.to change(described_class.reachable, :count).by(1)
     end
 
     it "is not reachable when it has an unreachable episode" do
       expect do
-        create(:podcast_episode, reachable: false)
-        create(:podcast, published: true)
+        create(:podcast_episode, podcast: podcast, reachable: false)
       end.not_to change(described_class.reachable, :count)
     end
   end
@@ -147,21 +165,19 @@ RSpec.describe Podcast do
   describe ".available" do
     it "is available when it has a reachable episode and it is published" do
       expect do
-        create(:podcast_episode, reachable: true)
-        create(:podcast, published: true)
+        create(:podcast_episode, podcast: podcast, reachable: true)
       end.to change(described_class.available, :count).by(1)
     end
 
     it "is not available when it has an unreachable episode" do
       expect do
-        create(:podcast_episode, reachable: false)
-        create(:podcast, published: true)
+        create(:podcast_episode, podcast: podcast, reachable: false)
       end.not_to change(described_class.available, :count)
     end
 
     it "is not available when it is not published" do
       expect do
-        create(:podcast, published: false)
+        create(:podcast_episode, podcast: unpublished_podcast, reachable: true)
       end.not_to change(described_class.available, :count)
     end
   end
@@ -205,12 +221,12 @@ RSpec.describe Podcast do
     end
 
     it "doesn't match an episode with the same title from another podcast" do
-      create(:podcast_episode, podcast: create(:podcast), title: "lightalloy's podcast")
+      create(:podcast_episode, podcast: other_podcast, title: "lightalloy's podcast")
       expect(podcast.existing_episode(item)).to be_nil
     end
 
     it "doesn't match an episode with the same website_url from another podcast" do
-      create(:podcast_episode, podcast: create(:podcast), website_url: "https://litealloy.ru")
+      create(:podcast_episode, podcast: other_podcast, website_url: "https://litealloy.ru")
       expect(podcast.existing_episode(item)).to be_nil
     end
 
@@ -228,7 +244,7 @@ RSpec.describe Podcast do
   end
 
   describe "#admins" do
-    let(:user) { create(:user) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
     it "returns podcast admins" do
       user.add_role(:podcast_admin, podcast)
@@ -236,7 +252,6 @@ RSpec.describe Podcast do
     end
 
     it "does not return admins for other podcasts" do
-      other_podcast = create(:podcast)
       user.add_role(:podcast_admin, other_podcast)
       expect(podcast.admins).to be_empty
     end
