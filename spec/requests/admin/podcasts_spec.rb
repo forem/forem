@@ -1,35 +1,31 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/podcasts" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:podcast) { create(:podcast, published: false) }
-  let(:user) { create(:user) }
-  let(:podcast_ownership) { create(:podcast_ownership) }
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:podcast, refind: true) { create(:podcast, published: false) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   before do
     sign_in admin
   end
 
   describe "GET /admin/content_manager/podcasts" do
-    let!(:no_eps_podcast) { create(:podcast, title: Faker::Book.title) }
+    let_it_be(:no_eps_podcast) { create(:podcast, title: Faker::Book.title) }
+    let_it_be(:podcast_episode) { create(:podcast_episode, podcast: podcast) }
 
-    before do
-      create(:podcast_episode, podcast: podcast)
-    end
-
-    it "renders success" do
+    it "renders success and displays podcasts with and without episodes", :aggregate_failures do
       get admin_podcasts_path
       expect(response).to be_successful
-    end
-
-    it "displays podcasts with and without episodes" do
-      get admin_podcasts_path
       expect(response.body).to include(CGI.escapeHTML(no_eps_podcast.title))
       expect(response.body).to include(CGI.escapeHTML(podcast.title))
     end
 
     it "counts podcasts without a grouped episodes join and preloads owners without N+1 queries" do
-      second_owner = create(:user)
+      second_owner = create(:user, :without_profile, profile_image: nil)
       create(:podcast_ownership, podcast: podcast, owner: user)
       create(:podcast_ownership, podcast: no_eps_podcast, owner: second_owner)
 
@@ -95,6 +91,7 @@ RSpec.describe "/admin/content_manager/podcasts" do
   end
 
   describe "Updating" do
+    let(:updatable_podcast) { create(:podcast, published: false) }
     let(:update_params) do
       {
         title: "hello",
@@ -115,36 +112,29 @@ RSpec.describe "/admin/content_manager/podcasts" do
       }
     end
 
-    # rubocop:disable RSpec/MultipleExpectations
-    it "updates the podcast" do
-      put admin_podcast_path(podcast), params: { podcast: update_params }
-      podcast.reload
-      expect(podcast.title).to eq("hello")
-      expect(podcast.feed_url).to eq("https://pod.example.com/rss.rss")
-      expect(podcast.description).to eq("Description")
-      expect(podcast.itunes_url).to eq("https://itunes.example.com")
-      expect(podcast.overcast_url).to eq("https://overcast.example.com")
-      expect(podcast.android_url).to eq("https://android.example.com")
-      expect(podcast.soundcloud_url).to eq("https://soundcloud.example.com")
-      expect(podcast.website_url).to eq("https://example.com")
-      expect(podcast.twitter_username).to eq("@ThePracticalDev")
-      expect(podcast.main_color_hex).to eq("ffffff")
-      expect(podcast.slug).to eq("postcast-test-url")
-      expect(podcast.reachable).to be(true)
-      expect(podcast.published).to be(true)
-    end
-    # rubocop:enable RSpec/MultipleExpectations
-
-    it "updates image & pattern_image" do
+    it "updates the podcast attributes, uploads images, and redirects", :aggregate_failures do
       expect do
-        put admin_podcast_path(podcast), params: { podcast: update_params }
-        podcast.reload
-      end.to change(podcast, :image) && change(podcast, :pattern_image)
-    end
+        put admin_podcast_path(updatable_podcast), params: { podcast: update_params }
+        updatable_podcast.reload
+      end.to change(updatable_podcast, :image)
+        .and change(updatable_podcast, :pattern_image)
 
-    it "redirects after update" do
-      put admin_podcast_path(podcast), params: { podcast: update_params }
-      expect(response).to redirect_to(edit_admin_podcast_path(podcast))
+      expect(response).to redirect_to(edit_admin_podcast_path(updatable_podcast))
+      expect(updatable_podcast).to have_attributes(
+        title: "hello",
+        feed_url: "https://pod.example.com/rss.rss",
+        description: "Description",
+        itunes_url: "https://itunes.example.com",
+        overcast_url: "https://overcast.example.com",
+        android_url: "https://android.example.com",
+        soundcloud_url: "https://soundcloud.example.com",
+        website_url: "https://example.com",
+        twitter_username: "@ThePracticalDev",
+        main_color_hex: "ffffff",
+        slug: "postcast-test-url",
+        reachable: true,
+        published: true,
+      )
     end
   end
 

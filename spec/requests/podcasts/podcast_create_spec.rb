@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Podcast Create" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
 
   context "when unauthorized user" do
     it "redirects" do
@@ -33,40 +37,23 @@ RSpec.describe "Podcast Create" do
       expect(response).to be_successful
     end
 
-    it "creates a podcast with valid attributes" do
+    it "creates an unpublished podcast with the submitted attributes, creator, and no admin role",
+       :aggregate_failures do
       expect do
-        post podcasts_path, params: { podcast: valid_attributes }
+        post podcasts_path, params: { podcast: valid_attributes, i_am_owner: "" }
       end.to change(Podcast, :count).by(1)
-    end
 
-    it "creates an unpublished podcast" do
-      post podcasts_path, params: { podcast: valid_attributes }
-      pod = Podcast.find_by(slug: valid_attributes[:slug])
-      expect(pod.published).to be false
-    end
-
-    it "creates a podcast with correct attributes" do
-      post podcasts_path, params: { podcast: valid_attributes }
-      pod = Podcast.find_by(slug: valid_attributes[:slug])
+      pod = Podcast.find_by!(slug: valid_attributes[:slug])
+      expect(pod.published).to be(false)
       expect(pod.title).to eq(valid_attributes[:title])
+      expect(pod.creator).to eq(user)
+      expect(user.podcast_admin_for?(pod)).to be(false)
     end
 
     it "creates a podcast_admin role when created by an owner" do
       post podcasts_path, params: { podcast: valid_attributes, i_am_owner: "1" }
       pod = Podcast.find_by(title: valid_attributes[:title])
       expect(user.podcast_admin_for?(pod)).to be true
-    end
-
-    it "doesn't create a podcast_admin role when not created by an owner" do
-      post podcasts_path, params: { podcast: valid_attributes, i_am_owner: "" }
-      pod = Podcast.find_by(title: valid_attributes[:title])
-      expect(user.podcast_admin_for?(pod)).to be false
-    end
-
-    it "sets the creator" do
-      post podcasts_path, params: { podcast: valid_attributes }
-      pod = Podcast.find_by(title: valid_attributes[:title])
-      expect(pod.creator).to eq(user)
     end
 
     it "doesn't create with invalid attributes" do
