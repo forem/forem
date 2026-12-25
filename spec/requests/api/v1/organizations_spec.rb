@@ -1,9 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/NestedGroups
 
 RSpec.describe "Api::V1::Organizations" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:org_user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:org_membership) { create(:organization_membership, user: org_user, organization: organization) }
+  let_it_be(:regular_secret) { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)) }
+  let_it_be(:admin_secret) { create(:api_secret, user: create(:user, :admin, :without_profile, profile_image: nil)) }
+  let_it_be(:super_admin_secret) do
+    create(:api_secret, user: create(:user, :super_admin, :without_profile, profile_image: nil))
+  end
+
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
+  let(:admin_headers) { headers.merge("api-key" => admin_secret.secret) }
+  let(:super_admin_headers) { headers.merge("api-key" => super_admin_secret.secret) }
 
   def create(name, *traits, **options)
     overrides = traits.last.is_a?(Hash) ? traits.pop.dup : options.dup
@@ -29,8 +43,6 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     context "when unauthorized and requesting from an admin-only endpoint" do
-      let(:organization) { create(:organization) }
-
       it "rejects requests without an authorization token" do
         expect do
           put api_organization_path(organization.id), params: { organization: org_params }, headers: headers
@@ -40,22 +52,16 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       it "rejects requests with a non-admin token" do
-        api_secret = create(:api_secret, user: create(:user, :without_profile))
-        admin_headers = headers.merge({ "api-key" => api_secret.secret })
-
         expect do
           put api_organization_path(organization.id),
               params: { organization: org_params.merge({ summary: "new summary" }) },
-              headers: admin_headers
+              headers: headers.merge("api-key" => regular_secret.secret)
         end.not_to change(organization, :summary)
 
         expect(response).to have_http_status(:unauthorized)
       end
 
       it "rejects delete requests with a regular admin token" do
-        api_secret = create(:api_secret, user: create(:user, :admin, :without_profile))
-        admin_headers = headers.merge({ "api-key" => api_secret.secret })
-
         expect do
           delete api_organization_path(organization.id), headers: admin_headers
         end.not_to change(User, :count)
@@ -65,10 +71,6 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     describe "POST /api/organizations" do
-      let(:user) { create(:user, :super_admin, :without_profile) }
-      let(:api_secret) { create(:api_secret, user: user) }
-      let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
-
       context "when user has site admin privileges and params are valid" do
         before do
           # mock around the remote image url retreival and upload
@@ -83,7 +85,7 @@ RSpec.describe "Api::V1::Organizations" do
 
         it "accepts request and creates the organization" do
           expect do
-            post api_organizations_path, params: { organization: org_params }, headers: admin_headers
+            post api_organizations_path, params: { organization: org_params }, headers: super_admin_headers
           end.to change(Organization, :count).by(1)
 
           expect(response).to have_http_status(:created)
@@ -91,10 +93,6 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       context "when user does not have site-admin-level privileges" do
-        let(:user) { create(:user, :admin, :without_profile) }
-        let(:api_secret) { create(:api_secret, user: user) }
-        let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
-
         it "returns a 401 and does not create the organization" do
           expect do
             post api_organizations_path, params: { organization: org_params }, headers: admin_headers
@@ -107,7 +105,7 @@ RSpec.describe "Api::V1::Organizations" do
       context "when params are invalid" do
         it "returns a 422 and does not create the organization" do
           expect do
-            post api_organizations_path, params: {}, headers: admin_headers
+            post api_organizations_path, params: {}, headers: super_admin_headers
           end.not_to change(Organization, :count)
 
           expect(response).to have_http_status(:unprocessable_entity)
@@ -116,11 +114,6 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     describe "PUT /api/organizations/:id" do
-      let!(:org_admin) { create(:user, :org_admin, :admin, :without_profile) }
-      let(:api_secret) { create(:api_secret, user: org_admin) }
-      let!(:organization) { org_admin.organizations.first }
-      let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
-
       it "accepts request and updates the organization with valid params" do
         expect do
           put api_organization_path(organization.id), headers: admin_headers, params: {
@@ -144,11 +137,6 @@ RSpec.describe "Api::V1::Organizations" do
 
     describe "DELETE /api/organizations/:id" do
       context "when the user is a super admin" do
-        let!(:super_admin) { create(:user, :org_admin, :super_admin, :without_profile) }
-        let(:super_api_secret) { create(:api_secret, user: super_admin) }
-        let!(:organization) { super_admin.organizations.first }
-        let(:super_admin_headers) { headers.merge({ "api-key" => super_api_secret.secret }) }
-
         it "accepts request and schedules the organization for deletion when found" do
           expect do
             delete api_organization_path(organization.id), headers: super_admin_headers
@@ -170,11 +158,6 @@ RSpec.describe "Api::V1::Organizations" do
       end
 
       context "when the user is not a super admin" do
-        let!(:org_admin) { create(:user, :org_admin, :admin, :without_profile) }
-        let(:api_secret) { create(:api_secret, user: org_admin) }
-        let(:admin_headers) { headers.merge({ "api-key" => api_secret.secret }) }
-        let!(:organization) { org_admin.organizations.first }
-
         it "responds with an error" do
           expect do
             delete api_organization_path(organization.id), headers: admin_headers
@@ -187,10 +170,9 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations" do
-    before { create(:organization) }
-
     it "retrieves all organizations and renders the collection as json" do
       get api_organizations_path, headers: headers
+      expect(controller).to be_a(Api::V1::OrganizationsController)
       expect(response).to have_http_status(:success)
       expect(response.parsed_body.size).to eq(1)
       expect(response.parsed_body.first.keys).to match_array(%w[id name profile_image slug summary tag_line url])
@@ -198,10 +180,9 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:id" do
-    let(:organization) { create(:organization) }
-
     it "returns the correct json representation of the organization", :aggregate_failures do
       get api_organization_path(organization.id), headers: headers
+      expect(controller).to be_a(Api::V1::OrganizationsController)
       response_organization = response.parsed_body
       expect(response_organization).to include(
         {
@@ -247,8 +228,6 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:username" do
-    let(:organization) { create(:organization) }
-
     it "returns 404 if the organizations username is not found" do
       get "/api/organizations/invalid-username", headers: headers
       expect(response).to have_http_status(:not_found)
@@ -275,11 +254,9 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:organization_id_or_slug/users" do
-    let(:org_user) { create(:user, :org_member) }
-    let(:organization) { org_user.organizations.first }
-
     it "returns the organization's users by ID or username and 404 when missing", :aggregate_failures do
       get api_organization_users_path(organization.id), headers: headers
+      expect(controller).to be_a(Api::V1::OrganizationsController)
       expect(response).to have_http_status(:ok)
       id_body = response.body
       response_org_users = response.parsed_body.first
@@ -353,8 +330,6 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:organization_id_or_slug/listings" do
-    let(:organization) { create(:organization) }
-
     it "returns 404 if the organization is not found" do
       get "/api/organizations/invalid-id-or-username/listings", headers: headers
       expect(response).to have_http_status(:not_found)
@@ -371,13 +346,11 @@ RSpec.describe "Api::V1::Organizations" do
   end
 
   describe "GET /api/organizations/:organization_id_or_slug/articles" do
-    let(:org_user) { create(:user, :org_member) }
-    let(:organization) { org_user.organizations.first }
-
     it "returns the organization's articles by ID or username and 404 when missing", :aggregate_failures do
       article = create(:article, user: org_user, organization: organization, with_tags: true)
 
       get api_organization_articles_path(organization.id), headers: headers
+      expect(controller).to be_a(Api::V1::OrganizationsController)
       expect(response).to have_http_status(:ok)
       id_body = response.body
       response_article = response.parsed_body.first
@@ -427,7 +400,7 @@ RSpec.describe "Api::V1::Organizations" do
     end
 
     it "eager-loads user profiles without N+1 queries across multiple authors", :aggregate_failures do
-      authors = create_list(:user, 3)
+      authors = [org_user, *create_list(:user, 2)]
       authors.each do |author|
         create(:article, user: author, organization: organization, with_tags: false, with_main_image: false)
       end

@@ -1,14 +1,33 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::Organizations" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_organization, refind: true) { create(:organization) }
+  let_it_be(:member_users) { create_list(:user, 2, profile_image: nil) }
+  let_it_be(:shared_memberships) do
+    member_users.map { |member| create(:organization_membership, user: member, organization: shared_organization) }
+  end
+  let_it_be(:shared_article) do
+    create(:article, user: member_users.first, organization: shared_organization, with_main_image: false)
+  end
+  let_it_be(:shared_super_api_secret) do
+    create(:api_secret, user: create(:user, :super_admin, :without_profile, profile_image: nil))
+  end
+  let_it_be(:shared_admin_api_secret) do
+    create(:api_secret, user: create(:user, :admin, :without_profile, profile_image: nil))
+  end
+  let_it_be(:shared_member_api_secret) { create(:api_secret, user: member_users.first) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   describe "GET /api/organizations/{username}" do
-    let!(:organization) { create(:organization) }
+    let(:organization) { shared_organization }
 
     path "/api/organizations/{username}" do
       get "An organization (by username)" do
@@ -41,7 +60,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
     end
 
     path "/api/organizations/{organization_id_or_username}/users" do
-      let!(:memberships) { create_list(:organization_membership, 2, organization: organization) }
+      let(:memberships) { shared_memberships }
 
       get "Organization's users" do
         tags "organizations", "users"
@@ -128,7 +147,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
     end
 
     path "/api/organizations/{organization_id_or_username}/articles" do
-      let!(:article) { create(:article, organization: organization) }
+      let(:article) { shared_article }
 
       get "Organization's Articles" do
         tags "organizations", "articles"
@@ -176,10 +195,6 @@ RSpec.describe "Api::V1::Docs::Organizations" do
   end
 
   describe "GET /api/organizations" do
-    before do
-      create(:organization)
-    end
-
     path "/api/organizations" do
       get "Organizations" do
         tags "organizations"
@@ -204,7 +219,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
   end
 
   describe "GET /api/organizations/{id}" do
-    let!(:organization) { create(:organization) }
+    let(:organization) { shared_organization }
 
     path "/api/organizations/{id}" do
       get "An organization (by id)" do
@@ -235,7 +250,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
   end
 
   describe "POST /api/organizations" do
-    let(:api_secret) { create(:api_secret, user: create(:user, :super_admin)) }
+    let(:api_secret) { shared_super_api_secret }
     let(:image_url) { "https://dummyimage.com/800x600.jpg" }
     let(:org_params) do
       {
@@ -293,9 +308,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
 
         response "401", "Unauthorized" do
           # Only site admins can create organizations through the v1 api
-          let(:reg_admin_user) { create(:user, :admin) }
-          let(:api_secret) { create(:api_secret, user: reg_admin_user) }
-          let(:"api-key") { api_secret.secret }
+          let(:"api-key") { shared_admin_api_secret.secret }
           let(:organization) { {} }
           examples
           run_test!
@@ -312,9 +325,8 @@ RSpec.describe "Api::V1::Docs::Organizations" do
   end
 
   describe "PUT /api/organizations/{id}" do
-    let!(:org_admin) { create(:user, :org_admin, :admin) }
-    let(:api_secret) { create(:api_secret, user: org_admin) }
-    let!(:org_to_update) { org_admin.organizations.first }
+    let(:api_secret) { shared_admin_api_secret }
+    let(:org_to_update) { shared_organization }
 
     path "/api/organizations/{id}" do
       put "Update an organization by id" do
@@ -356,8 +368,7 @@ RSpec.describe "Api::V1::Docs::Organizations" do
         end
 
         response "401", "Unauthorized" do
-          let!(:org_admin) { create(:user, :org_member) }
-          let(:"api-key") { api_secret.secret }
+          let(:"api-key") { shared_member_api_secret.secret }
           let(:id) { org_to_update.id }
           let(:organization) { org_to_update.assign_attributes(summary: "won't update, non-admin user privileges") }
 
@@ -379,9 +390,8 @@ RSpec.describe "Api::V1::Docs::Organizations" do
   end
 
   describe "DELETE /api/organizations/{id}" do
-    let!(:super_admin) { create(:user, :org_admin, :super_admin) }
-    let(:super_api_secret) { create(:api_secret, user: super_admin) }
-    let!(:org_to_delete) { super_admin.organizations.first }
+    let(:super_api_secret) { shared_super_api_secret }
+    let(:org_to_delete) { shared_organization }
 
     path "/api/organizations/{id}" do
       delete "Delete an Organization by id" do

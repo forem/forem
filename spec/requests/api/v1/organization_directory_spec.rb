@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "PATCH /api/organizations/:id/directory" do
-  let(:organization) { create(:organization) }
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:headers) do
-    { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => create(:api_secret, user: user).secret }
+    { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret }
   end
   let(:fields) do
     { "directory_categories" => %w[security], "directory_priority" => 5,
@@ -36,8 +40,14 @@ RSpec.describe "PATCH /api/organizations/:id/directory" do
   end
 
   context "with a directory grant" do
+    let_it_be(:granted_user, refind: true) do
+      create(:user, :single_resource_admin, :without_profile, resource: OrganizationDirectory, profile_image: nil)
+    end
+    let_it_be(:granted_secret) { create(:api_secret, user: granted_user) }
+    let(:user) { granted_user }
+    let(:api_secret) { granted_secret }
+
     before do
-      user.add_role(:single_resource_admin, OrganizationDirectory)
       Audit::Subscribe.listen :admin_api
     end
 
