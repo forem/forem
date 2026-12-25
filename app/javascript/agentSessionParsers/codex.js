@@ -114,14 +114,14 @@ function handleItemCompleted(record, messages, currentBlocks, sessionModel) {
       currentBlocks = flushTextBlocks(messages, currentBlocks, sessionModel);
       const name = item.name || item.command || 'command';
       const input = item.arguments || item.input || item.command;
-      const rawOutput = item.output || item.result;
+      const rawOutput = item.output ?? item.result;
       const outputText = unwrapJsonOutput(rawOutput);
       const inputStr = typeof input === 'string' ? input : truncateStr(JSON.stringify(input), 200);
       const outputStr = typeof outputText === 'string' ? outputText : JSON.stringify(outputText);
       currentBlocks.push(toolCallBlock({
         name,
         input: inputStr,
-        output: truncateOutput(outputStr),
+        output: outputText == null ? undefined : truncateOutput(outputStr),
       }));
       flushAssistantBlocks(messages, currentBlocks, sessionModel);
       currentBlocks = [];
@@ -169,20 +169,20 @@ function extractMessageText(item) {
 }
 
 function extractOutputContent(payload) {
-  const raw = payload.output || payload.result;
+  const raw = payload.output ?? payload.result;
   return unwrapJsonOutput(raw);
 }
 
 function unwrapJsonOutput(raw) {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    return raw.output || raw.content || JSON.stringify(raw);
+    return raw.output ?? raw.content ?? JSON.stringify(raw);
   }
   if (typeof raw === 'string') {
     if (raw.trim().startsWith('{')) {
       try {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
-          return parsed.output || parsed.content || raw;
+          return parsed.output ?? parsed.content ?? raw;
         }
       } catch {
         // Not JSON
