@@ -160,6 +160,16 @@ RSpec.describe "Api::V0::Organizations" do
         expect(fallback_queries.grep(/FROM "profiles"/i)).to be_empty
       end
     end
+
+    it "excludes users with pending invitations", :aggregate_failures do
+      pending_user = create(:user)
+      create(:organization_membership, user: pending_user, organization: organization, type_of_user: "pending")
+
+      get api_organization_users_path(organization.username)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.pluck("id")).to contain_exactly(org_user.id)
+    end
   end
 
   describe "GET /api/organizations/:username/listings" do
