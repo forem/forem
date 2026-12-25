@@ -1,14 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Concepts::ThresholdEvaluator, type: :service do
-  let!(:concept) { create(:concept, similarity_threshold: 0.28) }
-  let!(:article1) { create(:article, published: true) }
-  let!(:article2) { create(:article, published: true) }
+  before_all { RequestStore.clear! }
 
-  let!(:membership1) do
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:concept, refind: true) { create(:concept, similarity_threshold: 0.28) }
+  let_it_be(:article1, refind: true) do
+    create(:article, user: author, published: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:article2, refind: true) do
+    create(:article, user: author, published: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:membership1, refind: true) do
     create(:concept_membership, concept: concept, record: article1, created_at: 1.hour.ago)
   end
-  let!(:membership2) do
+  let_it_be(:membership2, refind: true) do
     create(:concept_membership, concept: concept, record: article2, created_at: 1.hour.ago)
   end
 
@@ -50,8 +57,9 @@ RSpec.describe Concepts::ThresholdEvaluator, type: :service do
       end
 
       it "deletes the inappropriate concept membership" do
+        membership2_id = membership2.id
         described_class.new(concept).call
-        expect(ConceptMembership.exists?(membership2.id)).to be(false)
+        expect(ConceptMembership.exists?(membership2_id)).to be(false)
         expect(ConceptMembership.exists?(membership1.id)).to be(true)
       end
     end
@@ -103,7 +111,8 @@ RSpec.describe Concepts::ThresholdEvaluator, type: :service do
 
     context "when there are no memberships within the lookback period" do
       before do
-        create(:concept_membership, concept: concept, record: create(:article), created_at: 5.hours.ago)
+        old_article = create(:article, user: author, with_tags: false, with_main_image: false)
+        create(:concept_membership, concept: concept, record: old_article, created_at: 5.hours.ago)
         membership1.update_column(:created_at, 5.hours.ago)
         membership2.update_column(:created_at, 5.hours.ago)
       end
