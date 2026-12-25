@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::ArticleCheck, type: :service do
-  let(:user) { create(:user, :trusted) }
-  let(:article) { create(:article, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :trusted, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user, tags: "javascript", with_main_image: false) }
   let(:ai_client) { instance_double(Ai::Base) }
 
   before do
@@ -35,7 +39,9 @@ RSpec.describe Ai::ArticleCheck, type: :service do
     end
 
     context "when article has tags with custom moderation instructions" do
-      let(:tag_with_instructions) { create(:tag, name: "testtag", moderation_instructions: "Assure it does not contain spoilers.") }
+      let(:tag_with_instructions) do
+        create(:tag, name: "testtag", moderation_instructions: "Assure it does not contain spoilers.")
+      end
 
       before do
         article.tags << tag_with_instructions
@@ -44,7 +50,7 @@ RSpec.describe Ai::ArticleCheck, type: :service do
 
       it "includes the custom moderation instructions in the prompt" do
         checker = described_class.new(article)
-        prompt = checker.send(:build_prompt)
+        prompt = checker.__send__(:build_prompt)
         expect(prompt).to include("Custom Tag Moderation Instructions:")
         expect(prompt).to include("- #testtag: Assure it does not contain spoilers.")
       end
@@ -52,15 +58,15 @@ RSpec.describe Ai::ArticleCheck, type: :service do
 
     context "when expanded_content_advisement_spec is configured" do
       before do
-        allow(Settings::RateLimit).to receive(:internal_content_description_spec)
-          .and_return("DEV software community.")
-        allow(Settings::RateLimit).to receive(:expanded_content_advisement_spec)
-          .and_return("The DEV Content Playbook: reward real code.")
+        allow(Settings::RateLimit).to receive_messages(
+          internal_content_description_spec: "DEV software community.",
+          expanded_content_advisement_spec: "The DEV Content Playbook: reward real code.",
+        )
         allow(ai_client).to receive(:call).and_return("NO")
       end
 
       it "includes both the internal spec and expanded advisement playbook in the prompt" do
-        prompt = described_class.new(article).send(:build_prompt)
+        prompt = described_class.new(article).__send__(:build_prompt)
         expect(prompt).to include("DEV software community.")
         expect(prompt).to include("Content Advisement Playbook:")
         expect(prompt).to include("The DEV Content Playbook: reward real code.")
@@ -113,7 +119,7 @@ RSpec.describe Ai::ArticleCheck, type: :service do
     end
 
     it "flags repetitive link-vehicle spam" do
-      create(:article, user: user, title: "Prior promotional post")
+      create(:article, user: user, title: "Prior promotional post", with_tags: false, with_main_image: false)
       stub_jev(repetitive_promotion: 0.9, link_vehicle: 0.6, good_faith: 0.6)
       expect(described_class.new(article).spam?).to be(true)
     end

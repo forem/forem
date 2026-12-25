@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::CommentCheck, type: :service do
-  let(:article) { create(:article) }
-  let(:comment) { create(:comment, commentable: article, body_markdown: "Great post, thanks for sharing!") }
+  let_it_be(:article_author) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:commenter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: article_author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment) do
+    create(:comment, user: commenter, commentable: article, body_markdown: "Great post, thanks for sharing!")
+  end
   let(:ai_client) { instance_double(Ai::Base) }
 
   before do
@@ -54,7 +62,8 @@ RSpec.describe Ai::CommentCheck, type: :service do
     end
 
     it "uses history only to confirm a comment that already looks spammy" do
-      create(:comment, user: comment.user, commentable: create(:article), body_markdown: "Buy cheap followers here")
+      other_article = create(:article, user: article_author, with_tags: false, with_main_image: false)
+      create(:comment, user: comment.user, commentable: other_article, body_markdown: "Buy cheap followers here")
 
       stub_jev(repetitive_promotion: 0.95, advertisement: 0.1)
       expect(described_class.new(comment).spam?).to be(false)
