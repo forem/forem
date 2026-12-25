@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization Pages Controller Backend Protection" do
-  let(:organization) { create(:organization) }
-  let(:admin_user) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:admin_user, refind: true) do
     create(:user, :without_profile, profile_image: nil).tap do |user|
       create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
     end
@@ -103,10 +106,10 @@ RSpec.describe "Organization Pages Controller Backend Protection" do
   describe "PATCH /:slug/settings/pages/:id" do
     before { FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization]) }
 
-    let!(:readme_page) do
+    let_it_be(:readme_page, refind: true) do
       create(:page, organization: organization, slug: "#{organization.slug}/readme", template: "full_within_layout")
     end
-    let!(:custom_page) do
+    let_it_be(:custom_page, refind: true) do
       create(:page, organization: organization, slug: "#{organization.slug}/about", template: "full_within_layout")
     end
 

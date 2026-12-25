@@ -1,11 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "PATCH /api/organizations/:id/page_management" do
-  let(:organization) { create(:organization) }
-  let(:user) { create(:user, :single_resource_admin, resource: OrganizationPageManagement) }
-  let(:headers) do
-    { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => create(:api_secret, user: user).secret }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: OrganizationPageManagement, profile_image: nil)
   end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
   let(:path) { "/api/organizations/#{organization.id}/page_management" }
   let(:actor) { FeatureFlag::Actor[organization] }
 
@@ -98,7 +100,9 @@ RSpec.describe "PATCH /api/organizations/:id/page_management" do
   end
 
   context "when the organization is verified" do
-    let(:organization) { create(:organization, verified: true, verified_at: Time.current, url: "https://example.org") }
+    let_it_be(:organization, refind: true) do
+      create(:organization, verified: true, verified_at: Time.current, url: "https://example.org")
+    end
 
     before do
       SubPermissions.update_grant(user: user, resource_type: "OrganizationPageManagement",
