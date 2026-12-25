@@ -17,7 +17,8 @@ export function parse(rawContent) {
     if (!role) continue;
 
     if (role === 'user') {
-      const blocks = extractContentBlocks(entry);
+      const blocks = extractContentBlocks(entry)
+        .filter(b => !(isOrphanOutput(b) && attachOrphanOutput(messages, b)));
       if (blocks.length > 0) {
         messages.push(buildMessage({
           role: 'user',
@@ -116,6 +117,9 @@ function emitAssistantMessages(entry, messages, sessionModel) {
   // Handle inline functionCall/functionResponse in content arrays
   const toolCallContentBlocks = contentBlocks.filter(b => b.type === 'tool_call');
   for (const tcBlock of toolCallContentBlocks) {
+    // A bare functionResponse is the output of an earlier call, not a new
+    // call: attach it to the matching block instead of emitting an orphan.
+    if (isOrphanOutput(tcBlock) && attachOrphanOutput(messages, tcBlock)) continue;
     messages.push(buildMessage({
       role: 'assistant',
       contentBlocks: [tcBlock],
@@ -123,6 +127,41 @@ function emitAssistantMessages(entry, messages, sessionModel) {
       model: sessionModel,
     }));
   }
+}
+
+function isOrphanOutput(block) {
+  return block.type === 'tool_call' && block.input == null && block.output != null;
+}
+
+// Per-parse index of assistant tool_call blocks still waiting for output,
+// grouped by tool name. Avoids rescanning every message for each orphan.
+const pendingCalls = new WeakMap();
+
+function attachOrphanOutput(messages, orphan) {
+  let state = pendingCalls.get(messages);
+  if (!state) {
+    state = { scanned: 0, byName: new Map() };
+    pendingCalls.set(messages, state);
+  }
+  for (; state.scanned < messages.length; state.scanned += 1) {
+    const message = messages[state.scanned];
+    if (message.role !== 'assistant') continue;
+    for (const block of message.content || []) {
+      if (block.type !== 'tool_call' || block.output != null) continue;
+      const queue = state.byName.get(block.name) || [];
+      queue.push(block);
+      state.byName.set(block.name, queue);
+    }
+  }
+  const queue = state.byName.get(orphan.name);
+  while (queue?.length) {
+    const block = queue.shift();
+    if (block.output == null) {
+      block.output = orphan.output;
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractToolOutput(toolCall) {
