@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Authentication::Authenticator, type: :service do
   def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, **options) if name == :user
+    if name == :user
+      options = { profile_image: nil }.merge(options) unless traits.include?(:with_identity)
+      return super(:user, :without_profile, *traits, **options)
+    end
 
     super
   end
@@ -132,16 +136,35 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     describe "existing user" do
-      let(:user) { create(:user, :with_identity, identities: [:apple]) }
+      before_all do
+        RequestStore.clear!
+        omniauth_mock_providers_payload
+      end
+
+      let_it_be(:user, refind: true) { create(:user, :with_identity, :without_profile, identities: [:apple]) }
 
       before do
         auth_payload.info.email = user.email
       end
 
-      it "doesn't create a new user" do
+      it "reuses the existing user and identity, sets remember_me, and preserves username when first_name is nil",
+         :aggregate_failures do
+        allow(ForemStatsClient).to receive(:increment)
+        user.update_columns(remember_token: nil, remember_created_at: nil)
+        previous_username = user.apple_username
+        auth_payload.info.first_name = nil
+
+        returned_user = nil
         expect do
-          service.call
-        end.not_to change(User, :count)
+          returned_user = service.call
+        end.to not_change(User, :count).and not_change(Identity, :count)
+
+        expect(ForemStatsClient).not_to have_received(:increment)
+        expect(returned_user.apple_username).to eq(previous_username)
+        user.reload
+        expect(user.remember_me).to be(true)
+        expect(user.remember_token).to be_present
+        expect(user.remember_created_at).to be_present
       end
 
       it "creates a new identity if the user doesn't have one" do
@@ -152,26 +175,18 @@ RSpec.describe Authentication::Authenticator, type: :service do
         end.to change(Identity, :count).by(1)
       end
 
-      it "does not create a new identity if the user has one" do
-        expect do
-          service.call
-        end.not_to change(Identity, :count)
-      end
-
-      it "does not record an identity creation metric" do
-        allow(ForemStatsClient).to receive(:increment)
-        service.call
-
-        expect(ForemStatsClient).not_to have_received(:increment)
-      end
-
-      it "updates the proper data from the auth payload" do
-        # simulate changing apple data
+      it "updates apple_username and profile_updated_at when first_name changes on the provider",
+         :aggregate_failures do
+        original_profile_updated_at = user.profile_updated_at
         auth_payload.info.first_name = "Newname"
 
-        expect do
-          described_class.call(auth_payload)
-        end.to change { user.reload.apple_username }.to("newname")
+        Timecop.travel(1.minute.from_now) do
+          expect do
+            described_class.call(auth_payload)
+          end.to change { user.reload.apple_username }.to("newname")
+        end
+
+        expect(user.reload.profile_updated_at.to_i).to be > original_profile_updated_at.to_i
       end
 
       # rubocop:disable RSpec/AnyInstance
@@ -191,51 +206,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
         expect(user.reload.unconfirmed_email).to be_nil
       end
       # rubocop:enable RSpec/AnyInstance
-
-      it "sets remember_me for the existing user" do
-        user.update_columns(remember_token: nil, remember_created_at: nil)
-
-        service.call
-        user.reload
-
-        expect(user.remember_me).to be(true)
-        expect(user.remember_token).to be_present
-        expect(user.remember_created_at).to be_present
-      end
-
-      it "updates the username when it is changed on the provider" do
-        new_username = "new_username#{rand(1000)}"
-        auth_payload.info.first_name = new_username
-
-        user = described_class.call(auth_payload)
-
-        expect(user.apple_username).to eq(new_username)
-      end
-
-      it "does not update the username when the first_name is nil" do
-        previous_username = user.apple_username
-        auth_payload.info.first_name = nil
-
-        user = described_class.call(auth_payload)
-
-        expect(user.apple_username).to eq(previous_username)
-      end
-
-      it "updates profile_updated_at when the username is changed" do
-        original_profile_updated_at = user.profile_updated_at
-
-        new_username = "new_username#{rand(1000)}"
-        auth_payload.info.first_name = new_username
-
-        Timecop.travel(1.minute.from_now) do
-          described_class.call(auth_payload)
-        end
-
-        user.reload
-        expect(
-          user.profile_updated_at.to_i > original_profile_updated_at.to_i,
-        ).to be(true)
-      end
     end
   end
 
@@ -344,7 +314,12 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     describe "existing user" do
-      let(:user) { create(:user, :with_identity, identities: [:github]) }
+      before_all do
+        RequestStore.clear!
+        omniauth_mock_providers_payload
+      end
+
+      let_it_be(:user, refind: true) { create(:user, :with_identity, :without_profile, identities: [:github]) }
 
       before do
         auth_payload.info.email = user.email
@@ -496,7 +471,12 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     describe "existing user" do
-      let(:user) { create(:user, :with_identity, identities: [:twitter]) }
+      before_all do
+        RequestStore.clear!
+        omniauth_mock_providers_payload
+      end
+
+      let_it_be(:user, refind: true) { create(:user, :with_identity, :without_profile, identities: [:twitter]) }
 
       before do
         auth_payload.info.email = user.email
@@ -573,7 +553,12 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     describe "existing user" do
-      let(:user) { create(:user, :with_identity, identities: [:forem]) }
+      before_all do
+        RequestStore.clear!
+        omniauth_mock_providers_payload
+      end
+
+      let_it_be(:user, refind: true) { create(:user, :with_identity, :without_profile, identities: [:forem]) }
 
       before do
         auth_payload.info.email = user.email
@@ -691,7 +676,14 @@ RSpec.describe Authentication::Authenticator, type: :service do
     # Identities created through the admin API carry only a uid: no token, no
     # payload. A completed re-auth is the only opportunity to backfill them.
     describe "relinking a uid-only identity" do
-      let(:user) { create(:user, email: auth_payload.info.email) }
+      before_all do
+        RequestStore.clear!
+        omniauth_mock_mlh_payload
+      end
+
+      let_it_be(:user, refind: true) do
+        create(:user, :without_profile, email: OmniAuth.config.mock_auth[:mlh].info.email)
+      end
 
       it "refreshes the stored payload and token" do
         identity = Identity.create!(user: user, provider: "mlh", uid: auth_payload.uid)
@@ -1176,8 +1168,17 @@ RSpec.describe Authentication::Authenticator, type: :service do
   end
 
   describe "reclaiming an unconfirmed account" do
-    let(:shared_email) { "victim@example.com" }
-    let(:attacker_password) { "attacker-password-123" }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:shared_email) { "victim@example.com" }
+    let_it_be(:attacker_password) { "attacker-password-123" }
+    let_it_be(:unconfirmed_user, refind: true) do
+      create(
+        :user, :without_profile, profile_image: nil, email: shared_email,
+                                 password: attacker_password, password_confirmation: attacker_password,
+                                 confirmed_at: nil, registered: true, registered_at: Time.current
+      )
+    end
     let(:auth_payload) do
       payload = OmniAuth.config.mock_auth[:github].deep_dup
       payload.uid = "github-victim-uid-123"
@@ -1189,15 +1190,7 @@ RSpec.describe Authentication::Authenticator, type: :service do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)
 
-      attacker_account = create(
-        :user,
-        email: shared_email,
-        password: attacker_password,
-        password_confirmation: attacker_password,
-        confirmed_at: nil,
-        registered: true,
-        registered_at: Time.current,
-      )
+      attacker_account = unconfirmed_user
       old_confirmation_token = "old-confirm-token-123"
       old_remember_token = "old-remember-token-123"
       attacker_account.update_columns(
@@ -1244,13 +1237,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
 
     it "rotates credentials and confirms when an unconfirmed account already has a linked identity with matching email",
        :aggregate_failures do
-      unconfirmed_user = create(
-        :user,
-        email: shared_email,
-        password: attacker_password,
-        password_confirmation: attacker_password,
-        confirmed_at: nil,
-      )
       Identity.create!(user: unconfirmed_user, provider: "github", uid: auth_payload.uid)
 
       returned_user = described_class.call(auth_payload)
@@ -1264,13 +1250,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
 
     it "does not confirm an unconfirmed account with a linked identity when the provider email does not match",
        :aggregate_failures do
-      unconfirmed_user = create(
-        :user,
-        email: shared_email,
-        password: attacker_password,
-        password_confirmation: attacker_password,
-        confirmed_at: nil,
-      )
       Identity.create!(user: unconfirmed_user, provider: "github", uid: auth_payload.uid)
       auth_payload.info.email = "different@example.com"
 
@@ -1284,54 +1263,33 @@ RSpec.describe Authentication::Authenticator, type: :service do
 
     it "preserves the password of an already-confirmed user when linking a new OAuth provider",
        :aggregate_failures do
-      user_password = "legit-user-password-123"
-      confirmed_user = create(
-        :user,
-        email: shared_email,
-        password: user_password,
-        password_confirmation: user_password,
-        confirmed_at: 1.day.ago,
-      )
+      unconfirmed_user.update_columns(confirmed_at: 1.day.ago)
+      confirmed_user = unconfirmed_user
 
       returned_user = described_class.call(auth_payload)
       returned_user.reload
 
       expect(returned_user.id).to eq(confirmed_user.id)
       expect(returned_user.confirmed?).to be(true)
-      expect(returned_user.valid_password?(user_password)).to be(true)
+      expect(returned_user.valid_password?(attacker_password)).to be(true)
     end
 
     it "preserves the password when an already signed-in unconfirmed user connects a provider",
        :aggregate_failures do
-      user_password = "signed-in-unconfirmed-pass"
-      unconfirmed_user = create(
-        :user,
-        email: shared_email,
-        password: user_password,
-        password_confirmation: user_password,
-        confirmed_at: nil,
-      )
-
       returned_user = described_class.call(auth_payload, current_user: unconfirmed_user)
       returned_user.reload
 
       expect(returned_user.id).to eq(unconfirmed_user.id)
       expect(returned_user.confirmed?).to be(false)
-      expect(returned_user.valid_password?(user_password)).to be(true)
+      expect(returned_user.valid_password?(attacker_password)).to be(true)
     end
 
     it "rotates credentials without confirming or mutating provider handles for a suspended unconfirmed account",
        :aggregate_failures do
-      suspended_unconfirmed = create(
-        :user,
-        email: shared_email,
-        password: attacker_password,
-        password_confirmation: attacker_password,
-        confirmed_at: nil,
-        github_username: "original_handle",
-      )
+      suspended_unconfirmed = unconfirmed_user
       suspended_unconfirmed.add_role(:suspended)
-      suspended_unconfirmed.update_columns(confirmation_token: "suspended-confirm-tok")
+      suspended_unconfirmed.update_columns(github_username: "original_handle",
+                                           confirmation_token: "suspended-confirm-tok")
       auth_payload.info.nickname = "changed_handle"
 
       returned_user = described_class.call(auth_payload)
@@ -1345,8 +1303,9 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     it "accepts and confirms a pending admin invitation when claimed via OAuth", :aggregate_failures do
+      auth_payload.info.email = "  Invited-Victim@Example.com "
       invited_user = User.invite!(
-        { email: shared_email, username: "invited_dev", registered: false },
+        { email: "invited-victim@example.com", username: "invited_dev", registered: false },
         nil,
       )
       raw_invitation_token = invited_user.raw_invitation_token
@@ -1366,13 +1325,7 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     it "unlocks, rotates credentials, and confirms a locked unconfirmed account", :aggregate_failures do
-      locked_unconfirmed = create(
-        :user,
-        email: shared_email,
-        password: attacker_password,
-        password_confirmation: attacker_password,
-        confirmed_at: nil,
-      )
+      locked_unconfirmed = unconfirmed_user
       locked_unconfirmed.lock_access!(send_instructions: false)
 
       returned_user = described_class.call(auth_payload)
