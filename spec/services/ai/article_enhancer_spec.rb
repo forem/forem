@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::ArticleEnhancer, type: :service do
-  let(:user) { create(:user, :trusted) }
-  let(:article) { create(:article, user: user, title: "How to Build Amazing Apps", with_tags: false) }
+  let_it_be(:user) do
+    RequestStore.clear!
+    create(:user, :trusted, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, title: "How to Build Amazing Apps", with_tags: false, with_main_image: false)
+  end
   let(:ai_client) { instance_double(Ai::Base) }
 
   before do
@@ -83,14 +89,14 @@ RSpec.describe Ai::ArticleEnhancer, type: :service do
   end
 
   describe "#generate_tags" do
-    let!(:javascript_tag) do
+    let_it_be(:javascript_tag) do
       create(:tag, name: "javascript", supported: true, hotness_score: 100,
                    short_summary: "JavaScript programming language")
     end
-    let!(:webdev_tag) do
+    let_it_be(:webdev_tag) do
       create(:tag, name: "webdev", supported: true, hotness_score: 90, short_summary: "Web development topics")
     end
-    let!(:react_tag) do
+    let_it_be(:react_tag) do
       create(:tag, name: "react", supported: true, hotness_score: 80, short_summary: "React JavaScript library")
     end
 
@@ -118,15 +124,13 @@ RSpec.describe Ai::ArticleEnhancer, type: :service do
     end
 
     context "when article already has tags" do
-      let(:article_with_tags) { create(:article, user: user, title: "How to Build Amazing Apps", with_tags: false) }
-
       before do
-        article_with_tags.update_column(:cached_tag_list, "existing,tags")
+        article.update_column(:cached_tag_list, "existing,tags")
         allow(ai_client).to receive(:call)
       end
 
       it "returns empty array without calling AI" do
-        result = described_class.new(article_with_tags.reload, ai_client: ai_client).generate_tags
+        result = described_class.new(article.reload, ai_client: ai_client).generate_tags
         expect(result).to eq([])
         expect(ai_client).not_to have_received(:call)
       end
@@ -227,7 +231,9 @@ RSpec.describe Ai::ArticleEnhancer, type: :service do
     end
 
     describe "#generate_tags" do
-      let(:tags) { %w[javascript ruby discuss career webdev].map { |name| create(:tag, name: name, supported: true) } }
+      let_it_be(:tags) do
+        %w[javascript ruby discuss career webdev].map { |name| create(:tag, name: name, supported: true) }
+      end
 
       before do
         enable_jev_for(:article_tag_suggestion)
