@@ -1,10 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe PageViewRollup, type: :service do
-  let(:article1) { create(:article) }
-  let(:article2) { create(:article) }
-  let(:user1) { create(:user) }
-  let(:user2) { create(:user) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article1, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:article2, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:user1, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def days_ago_as_range(num)
     (Date.current - num.days).all_day
@@ -50,9 +59,12 @@ RSpec.describe PageViewRollup, type: :service do
     end
 
     it "does not compact views outside of the same hour" do
-      24.times do |hour|
-        create(:page_view, article: article1, user: nil, created_at: 2.days.ago.change(hour: hour))
-      end
+      now = Time.current
+      PageView.insert_all!(
+        Array.new(24) do |hour|
+          { article_id: article1.id, user_id: nil, created_at: 2.days.ago.change(hour: hour), updated_at: now }
+        end,
+      )
 
       expect do
         described_class.rollup(2.days.ago)
@@ -60,10 +72,12 @@ RSpec.describe PageViewRollup, type: :service do
     end
 
     it "does not compact views with different viewable attributes" do
-      create(:page_view, article: article1, user: nil, created_at: 2.days.ago, viewable_type: "User", viewable_id: user1.id)
-      create(:page_view, article: article1, user: nil, created_at: 2.days.ago, viewable_type: "User", viewable_id: user1.id)
-      
-      create(:page_view, article: article1, user: nil, created_at: 2.days.ago, viewable_type: "User", viewable_id: user2.id)
+      create(:page_view, article: article1, user: nil, created_at: 2.days.ago,
+                         viewable_type: "User", viewable_id: user1.id)
+      create(:page_view, article: article1, user: nil, created_at: 2.days.ago,
+                         viewable_type: "User", viewable_id: user1.id)
+      create(:page_view, article: article1, user: nil, created_at: 2.days.ago,
+                         viewable_type: "User", viewable_id: user2.id)
 
       expect do
         described_class.rollup(2.days.ago)
