@@ -102,7 +102,7 @@ describe ArticlesHelper do
   end
 
   describe "#has_vid?" do
-    let(:article) { build(:article, processed_html: "<p>Hello world</p>", comments_count: 1) }
+    let(:article) { build_stubbed(:article, processed_html: "<p>Hello world</p>", comments_count: 1) }
 
     it "returns true when article processed_html contains youtube without calling comments_blob" do
       article.processed_html = '<iframe src="https://www.youtube.com/embed/123"></iframe>'
@@ -113,8 +113,8 @@ describe ArticlesHelper do
     end
 
     it "checks already-loaded comment trees in memory, including nested replies" do
-      root = build(:comment, body_markdown: "Nice post")
-      reply = build(:comment, body_markdown: "Check out https://www.youtube.com/watch?v=abc")
+      root = build_stubbed(:comment, body_markdown: "Nice post")
+      reply = build_stubbed(:comment, body_markdown: "Check out https://www.youtube.com/watch?v=abc")
       allow(Comments::Tree).to receive(:for_commentable).and_return({ root => { reply => {} } })
       article.comment_tree(limit: 10, order: "top", include_negative: false)
       allow(article).to receive(:comments_blob)
@@ -124,7 +124,8 @@ describe ArticlesHelper do
     end
 
     it "returns false from loaded comment trees without youtube links" do
-      allow(Comments::Tree).to receive(:for_commentable).and_return({ build(:comment, body_markdown: "hi") => {} })
+      comment = build_stubbed(:comment, body_markdown: "hi")
+      allow(Comments::Tree).to receive(:for_commentable).and_return({ comment => {} })
       article.comment_tree(limit: 10, order: "top", include_negative: false)
       allow(article).to receive(:comments_blob)
 
@@ -150,7 +151,7 @@ describe ArticlesHelper do
 
   describe "#should_show_updated_on?" do
     let(:article) do
-      build(
+      build_stubbed(
         :article,
         published_from_feed: false,
         published_at: 1.hour.ago,
@@ -221,9 +222,9 @@ describe ArticlesHelper do
     before { allow(Rails).to receive(:cache).and_return(memory_store) }
 
     it "uses ForemNative without Nokogiri and skips caching blank bodies" do
-      plain = build(:article, id: 101, processed_html: "<p>Hello &amp; world</p>")
-      panel = build(:article, id: 102, processed_html: '<div class="highlight__panel">x</div><p>Code</p>')
-      blank_article = build(:article, id: 104, processed_html: nil)
+      plain = build_stubbed(:article, id: 101, processed_html: "<p>Hello &amp; world</p>")
+      panel = build_stubbed(:article, id: 102, processed_html: '<div class="highlight__panel">x</div><p>Code</p>')
+      blank_article = build_stubbed(:article, id: 104, processed_html: nil)
 
       allow(Nokogiri::HTML).to receive(:fragment).and_call_original
       allow(memory_store).to receive(:write_multi).and_call_original
@@ -246,15 +247,15 @@ describe ArticlesHelper do
     it "reuses cached descriptions across duplicate bodies while sanitizing only misses" do
       warm_html = "<p>Cached body</p>"
       new_html = "<p>Fresh &mdash; body</p>"
-      helper.feed_item_descriptions([build(:article, id: 105, processed_html: warm_html)],
+      helper.feed_item_descriptions([build_stubbed(:article, id: 105, processed_html: warm_html)],
                                     scrubber: FeedMarkdownScrubber.new)
 
       allow(helper).to receive(:sanitize).and_call_original
       allow(memory_store).to receive(:write_multi).and_call_original
 
-      first_cached = build(:article, id: 106, processed_html: warm_html)
-      second_cached = build(:article, id: 107, processed_html: warm_html)
-      uncached = build(:article, id: 108, processed_html: new_html)
+      first_cached = build_stubbed(:article, id: 106, processed_html: warm_html)
+      second_cached = build_stubbed(:article, id: 107, processed_html: warm_html)
+      uncached = build_stubbed(:article, id: 108, processed_html: new_html)
 
       descriptions = helper.feed_item_descriptions([first_cached, second_cached, uncached],
                                                    scrubber: FeedMarkdownScrubber.new)
