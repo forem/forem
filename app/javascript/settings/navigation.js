@@ -114,6 +114,20 @@ function setupSearch(root, links, signal) {
   search();
 }
 
+// Section links land their card at the scroll container's `scroll-padding-top` plus the
+// card's `scroll-margin-top` (see `:root` in article-show.scss and `.crayons-card--content-rows`
+// in settings_page.scss). Use that same line to decide which section is current: a hardcoded
+// offset marked the previous section as current right after every jump (issue #25454).
+// Read the offsets on every update: settings_page.css is scoped to #page-content and may
+// still be loading during an InstantClick transition, and CSS variable changes (e.g. zen
+// mode hiding the header) also move the line.
+function sectionLine(card, scrollPaddingTop) {
+  const scrollMarginTop =
+    parseFloat(getComputedStyle(card).scrollMarginTop) || 0;
+  // 1px tolerance for subpixel rounding when the browser lands exactly on the line.
+  return scrollPaddingTop + scrollMarginTop + 1;
+}
+
 export function initializeSettingsNavigation(root, signal) {
   const links = [...root.querySelectorAll('.settings-nav__link')];
   setupSearch(root, links, signal);
@@ -136,20 +150,95 @@ export function initializeSettingsNavigation(root, signal) {
     .filter(([, card]) => card);
   if (!sections.length) return;
 
+  // At maximum scroll the bottom rule below picks the last section. If the user just
+  // clicked an earlier section whose card cannot reach the activation line because the
+  // page ends, keep the clicked section current until the next user-initiated scroll.
+  // The pin only applies while at the bottom and only until a later section has crossed
+  // the activation line, so native scrollbar drags that fire no wheel/key/mousedown event
+  // still hand control back to the scroll position.
+  const isAtBottom = () =>
+    window.scrollY + window.innerHeight >=
+    document.documentElement.scrollHeight - 1;
+  let clickedLink = null;
+  sections.forEach(([link]) => {
+    listenUntilAbort(signal, link, 'click', (event) => {
+      // Modified clicks and canceled clicks (e.g. open in a new tab) never navigate this page.
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      clickedLink = link;
+      updateSection();
+    });
+  });
+  const clearClickedLink = () => {
+    clickedLink = null;
+  };
+  listenUntilAbort(signal, window, 'mousedown', clearClickedLink);
+  listenUntilAbort(signal, window, 'wheel', clearClickedLink);
+  listenUntilAbort(signal, window, 'touchmove', clearClickedLink);
+  listenUntilAbort(signal, window, 'keydown', clearClickedLink);
+  // Same-document Back/Forward restores a scroll position without any of those events.
+  listenUntilAbort(signal, window, 'popstate', () => {
+    // A fragment click fires popstate before its scroll; keep that click's pin.
+    if (clickedLink && window.location.hash === clickedLink.hash) return;
+    clickedLink = null;
+    updateSection();
+  });
+
   function updateSection() {
-    const bottom =
-      window.scrollY + window.innerHeight >=
-      document.documentElement.scrollHeight - 1;
-    const active =
-      sections
-        .filter(([, card]) => bottom || card.getBoundingClientRect().top <= 90)
-        .pop() || sections[0];
+    const bottom = isAtBottom();
+    let active;
+    if (bottom && !clickedLink) {
+      active = sections[sections.length - 1];
+    } else {
+      const scrollPaddingTop =
+        parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingTop,
+        ) || 0;
+      const reached = sections.filter(
+        ([, card]) =>
+          card.getBoundingClientRect().top <=
+          sectionLine(card, scrollPaddingTop),
+      );
+      const clicked =
+        bottom &&
+        clickedLink &&
+        sections.find(([link]) => link === clickedLink);
+      if (
+        clicked &&
+        (!reached.length ||
+          sections.indexOf(clicked) >=
+            sections.indexOf(reached[reached.length - 1]))
+      ) {
+        active = clicked;
+      } else {
+        active =
+          (bottom ? sections[sections.length - 1] : reached.pop()) ||
+          sections[0];
+      }
+    }
     if (active[0].hasAttribute('aria-current')) return;
     sections.forEach(([link]) => link.removeAttribute('aria-current'));
     active[0].setAttribute('aria-current', 'location');
     select.value = active[0].hash;
   }
-  listenUntilAbort(signal, window, 'scroll', updateSection);
+  // On InstantClick navigations the page stylesheet can still be loading when this runs,
+  // so re-check once it has applied.
+  const stylesheet = root.querySelector('link[rel="stylesheet"]');
+  if (stylesheet && !stylesheet.sheet) {
+    listenUntilAbort(signal, stylesheet, 'load', updateSection);
+  }
+  listenUntilAbort(signal, window, 'scroll', () => {
+    if (!isAtBottom()) clickedLink = null;
+    updateSection();
+  });
   listenUntilAbort(signal, window, 'resize', updateSection);
   updateSection();
 }
