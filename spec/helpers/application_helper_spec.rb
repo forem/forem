@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ApplicationHelper do
   include CloudinaryHelper
@@ -379,7 +380,13 @@ RSpec.describe ApplicationHelper do
   end
 
   describe "#collection_link" do
-    let(:collection) { create(:collection, :with_articles) }
+    let_it_be(:collection) do
+      RequestStore.clear!
+      author = create(:user, :without_profile, profile_image: nil)
+      collection = create(:collection, user: author)
+      create_list(:article, 3, user: author, with_collection: collection, with_tags: false, with_main_image: false)
+      collection
+    end
 
     it "returns an 'a' tag" do
       expect(helper.collection_link(collection)).to have_link
@@ -465,7 +472,7 @@ RSpec.describe ApplicationHelper do
     end
   end
 
-  describe "#cloudinary", cloudinary: true do
+  describe "#cloudinary", :cloudinary do
     it "returns cloudinary-manipulated link" do
       image = helper.optimized_image_url(Faker::Placeholdit.image)
       expect(image).to start_with("https://res.cloudinary.com")
@@ -496,7 +503,7 @@ RSpec.describe ApplicationHelper do
   end
 
   describe "#optimized_image_tag" do
-    it "works just like cl_image_tag", cloudinary: true do
+    it "works just like cl_image_tag", :cloudinary do
       image_url = "https://i.imgur.com/fKYKgo4.png"
       cloudinary_image_tag = cl_image_tag(image_url,
                                           type: "fetch", crop: "fill",
@@ -526,15 +533,16 @@ RSpec.describe ApplicationHelper do
 
   describe "#tag_colors" do
     context "when given a Tag object with color attributes" do
-      let(:tag) { create(:tag, bg_color_hex: "#ff0000", text_color_hex: "#ffffff") }
+      let_it_be(:tag) { create(:tag, bg_color_hex: "#ff0000", text_color_hex: "#ffffff") }
 
       it "returns colors directly from the object" do
         expect(helper.tag_colors(tag)).to eq(background: "#ff0000", color: "#ffffff")
       end
 
       it "does not call Tag.find_by (no DB lookup)" do
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         helper.tag_colors(tag)
+        expect(Tag).not_to have_received(:find_by)
       end
 
       it "memoizes the tag's colors by name so subsequent string lookups skip cache and DB", :aggregate_failures do
@@ -549,7 +557,7 @@ RSpec.describe ApplicationHelper do
     end
 
     context "when given an ActsAsTaggableOn::Tag object (as returned by follow.followable)" do
-      let(:forem_tag) { create(:tag, bg_color_hex: "#00ff00", text_color_hex: "#000000") }
+      let_it_be(:forem_tag) { create(:tag, bg_color_hex: "#00ff00", text_color_hex: "#000000") }
       let(:acts_as_tag) { ActsAsTaggableOn::Tag.find(forem_tag.id) }
 
       it "returns colors directly from the object" do
@@ -558,13 +566,14 @@ RSpec.describe ApplicationHelper do
 
       it "does not call Tag.find_by (no DB lookup)" do
         preloaded = acts_as_tag
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         helper.tag_colors(preloaded)
+        expect(Tag).not_to have_received(:find_by)
       end
     end
 
     context "when given a string tag name" do
-      let!(:tag) { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
+      let_it_be(:tag) { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
 
       it "looks up color by name" do
         Rails.cache.delete("view-helper-ruby/tag_colors")
@@ -575,8 +584,9 @@ RSpec.describe ApplicationHelper do
         Rails.cache.delete("view-helper-ruby/tag_colors")
         allow(Rails.cache).to receive(:fetch).and_call_original
         expect(helper.tag_colors("ruby")).to eq(background: "#cc0000", color: "#ffffff")
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         expect(helper.tag_colors("ruby")).to eq(background: "#cc0000", color: "#ffffff")
+        expect(Tag).not_to have_received(:find_by)
         expect(Rails.cache).to have_received(:fetch).with("view-helper-ruby/tag_colors", expires_in: 5.hours).once
       end
 
@@ -587,31 +597,32 @@ RSpec.describe ApplicationHelper do
     end
 
     context "when given an object with a name method but no color attributes" do
-      let(:name_only_obj) { double("TagLike", name: "python") }
-      let!(:tag) { create(:tag, name: "python", bg_color_hex: "#3572a5", text_color_hex: "#ffffff") }
+      let(:name_only_obj) { Struct.new(:name).new("python") }
 
       it "uses the name method to look up the tag in DB" do
+        create(:tag, name: "python", bg_color_hex: "#3572a5", text_color_hex: "#ffffff")
         Rails.cache.delete("view-helper-python/tag_colors")
         expect(helper.tag_colors(name_only_obj)).to eq(background: "#3572a5", color: "#ffffff")
       end
     end
 
     context "when tag has nil color attributes" do
-      let(:tag) { create(:tag, bg_color_hex: nil, text_color_hex: nil) }
+      let(:tag) { build_stubbed(:tag, bg_color_hex: nil, text_color_hex: nil) }
 
       it "returns nil background and color directly from the object" do
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         expect(helper.tag_colors(tag)).to eq(background: nil, color: nil)
+        expect(Tag).not_to have_received(:find_by)
       end
     end
   end
 
   describe "#preload_tag_colors" do
-    before { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
+    let_it_be(:ruby_tag) { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
 
-    let(:story) { build(:article, cached_tag_list: "ruby, unknowntag").decorate }
-    let(:other_story) { build(:article, cached_tag_list: "ruby").decorate }
-    let(:status_story) { build(:article, type_of: "status", cached_tag_list: "python").decorate }
+    let(:story) { build_stubbed(:article, cached_tag_list: "ruby, unknowntag").decorate }
+    let(:other_story) { build_stubbed(:article, cached_tag_list: "ruby").decorate }
+    let(:status_story) { build_stubbed(:article, type_of: "status", cached_tag_list: "python").decorate }
 
     it "reads every distinct tag's colors in one batch for the story list" do
       allow(Rails.cache).to receive(:fetch_multi).and_call_original
@@ -625,7 +636,7 @@ RSpec.describe ApplicationHelper do
       Rails.cache.delete("view-helper-ruby/tag_colors")
       Rails.cache.delete("view-helper-javascript/tag_colors")
       Rails.cache.delete("view-helper-unknowntag/tag_colors")
-      multi_tag_story = build(:article, cached_tag_list: "ruby, javascript, unknowntag").decorate
+      multi_tag_story = build_stubbed(:article, cached_tag_list: "ruby, javascript, unknowntag").decorate
 
       allow(Tag).to receive(:where).and_call_original
       allow(Tag).to receive(:find_by).and_call_original
@@ -665,7 +676,7 @@ RSpec.describe ApplicationHelper do
 
   describe "#render_tag_link" do
     context "when given a string" do
-      let!(:tag) { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
+      let_it_be(:tag) { create(:tag, name: "ruby", bg_color_hex: "#cc0000", text_color_hex: "#ffffff") }
 
       it "renders a tag link with the correct href" do
         Rails.cache.delete("view-helper-ruby/tag_colors")
@@ -681,7 +692,7 @@ RSpec.describe ApplicationHelper do
     end
 
     context "when given a Tag object" do
-      let(:tag) { create(:tag, :with_colors) }
+      let_it_be(:tag, refind: true) { create(:tag, :with_colors) }
 
       it "renders the correct href using the tag name" do
         result = helper.render_tag_link(tag)
@@ -689,8 +700,9 @@ RSpec.describe ApplicationHelper do
       end
 
       it "does not call Tag.find_by for color lookup" do
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         helper.render_tag_link(tag)
+        expect(Tag).not_to have_received(:find_by)
       end
 
       it "uses accessible_name for the label when available" do
@@ -705,7 +717,7 @@ RSpec.describe ApplicationHelper do
     end
 
     context "when given an ActsAsTaggableOn::Tag object (as from follow.followable)" do
-      let(:forem_tag) { create(:tag, bg_color_hex: "#00ff00", text_color_hex: "#000000") }
+      let_it_be(:forem_tag) { create(:tag, bg_color_hex: "#00ff00", text_color_hex: "#000000") }
       let(:acts_as_tag) { ActsAsTaggableOn::Tag.find(forem_tag.id) }
 
       it "renders the correct href using the tag name" do
@@ -720,8 +732,9 @@ RSpec.describe ApplicationHelper do
 
       it "does not call Tag.find_by for color lookup (avoids N+1)" do
         preloaded = acts_as_tag
-        expect(Tag).not_to receive(:find_by)
+        allow(Tag).to receive(:find_by)
         helper.render_tag_link(preloaded)
+        expect(Tag).not_to have_received(:find_by)
       end
 
       it "applies the crayons-tag class" do
@@ -730,7 +743,7 @@ RSpec.describe ApplicationHelper do
     end
 
     context "with options" do
-      let(:tag) { create(:tag, :with_colors) }
+      let_it_be(:tag) { create(:tag, :with_colors) }
 
       it "includes the filled class when filled: true" do
         result = helper.render_tag_link(tag, filled: true)
@@ -780,7 +793,8 @@ RSpec.describe ApplicationHelper do
   end
 
   describe "#community_leader_icon" do
-    let(:leader) { create(:user, :community_leader_level_1) }
+    let_it_be(:leader) { create(:user, :community_leader_level_1, :without_profile, profile_image: nil) }
+    let_it_be(:non_leader) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       FeatureFlag.add(:community_favorites)
@@ -794,7 +808,7 @@ RSpec.describe ApplicationHelper do
     end
 
     it "renders nothing for a user who is not a leader" do
-      expect(helper.community_leader_icon(create(:user))).to be_nil
+      expect(helper.community_leader_icon(non_leader)).to be_nil
     end
 
     it "renders nothing when the feature flag is disabled" do
@@ -804,18 +818,23 @@ RSpec.describe ApplicationHelper do
     end
 
     it "renders nothing for an object that cannot be a leader" do
-      expect(helper.community_leader_icon(create(:organization))).to be_nil
+      expect(helper.community_leader_icon(build_stubbed(:organization, profile_image: nil))).to be_nil
     end
   end
 
   describe "#should_render_favorited_marker?" do
-    let(:leader) { create(:user, :community_leader_level_1) }
-    let(:favorited) { create(:article) }
+    let_it_be(:leader) { create(:user, :community_leader_level_1, :without_profile, profile_image: nil) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:favorited) do
+      RequestStore.clear!
+      create(:article, user: author, with_tags: false, with_main_image: false).tap do |article|
+        article.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current)
+      end
+    end
 
     before do
       FeatureFlag.add(:community_favorites)
       FeatureFlag.enable(:community_favorites)
-      favorited.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current)
     end
 
     after { FeatureFlag.remove(:community_favorites) }
@@ -825,14 +844,14 @@ RSpec.describe ApplicationHelper do
     end
 
     it "is true for favorited comments" do
-      comment = create(:comment, commentable: create(:article))
-      comment.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current)
+      comment = build_stubbed(:comment, user: author, commentable: favorited,
+                                        favorited_by_user_id: leader.id, favorited_at: Time.current)
 
       expect(helper.should_render_favorited_marker?(comment)).to be true
     end
 
     it "is false for content nobody has favorited" do
-      expect(helper.should_render_favorited_marker?(create(:article))).to be false
+      expect(helper.should_render_favorited_marker?(build_stubbed(:article, user: author))).to be false
     end
 
     it "is false when the feature flag is disabled" do
@@ -903,16 +922,27 @@ RSpec.describe ApplicationHelper do
   end
 
   describe "#subforem_aware_sign_up_url" do
-    let!(:default_subforem) { create(:subforem, domain: "default-forem.test") }
-    let!(:root_subforem) { create(:subforem, domain: "root-forem.test", root: true) }
-    let!(:other_subforem) { create(:subforem, domain: "other-forem.test") }
+    let_it_be(:default_subforem, refind: true) do
+      RequestStore.clear!
+      create(:subforem, domain: "default-forem.test")
+    end
+    let_it_be(:root_subforem) { create(:subforem, domain: "root-forem.test", root: true) }
+    let_it_be(:other_subforem) { create(:subforem, domain: "other-forem.test") }
     let(:path) { "/enter?state=new-user" }
 
+    def clear_subforem_cache
+      %w[subforem_default_domain subforem_root_domain subforem_default_id].each { |k| MemoryFirstCache.delete(k) }
+    end
+
     before do
+      clear_subforem_cache
       RequestStore.store[:default_subforem_id] = Subforem.cached_default_id
     end
 
-    after { RequestStore.clear! }
+    after do
+      RequestStore.clear!
+      clear_subforem_cache
+    end
 
     it "returns the path unchanged when no subforem is in the request" do
       expect(helper.subforem_aware_sign_up_url(path)).to eq(path)
@@ -971,11 +1001,18 @@ RSpec.describe ApplicationHelper do
   end
 
   describe "#main_stylesheets_fingerprint" do
-    it "returns a deterministic hash based on minimal, views, and crayons stylesheet paths" do
+    it "returns a deterministic hash based on minimal, views, and crayons stylesheet paths", :aggregate_failures do
+      paths = { "minimal" => "/a/m-1.css", "views" => "/a/v-2.css", "crayons" => "/a/c-3.css" }
+      allow(helper).to receive(:stylesheet_path) { |name| paths.fetch(name) }
+
       fingerprint = helper.main_stylesheets_fingerprint
-      expect(fingerprint).to be_a(String)
-      expect(fingerprint.length).to eq(10)
-      expect(fingerprint).to eq(helper.main_stylesheets_fingerprint)
+      expect(fingerprint).to eq(Digest::MD5.hexdigest(paths.values.join)[0..9])
+      expect(helper.main_stylesheets_fingerprint).to eq(fingerprint)
+      paths.each_key { |name| expect(helper).to have_received(:stylesheet_path).with(name).once }
+
+      helper.remove_instance_variable(:@main_stylesheets_fingerprint)
+      paths["crayons"] = "/a/c-4.css"
+      expect(helper.main_stylesheets_fingerprint).not_to eq(fingerprint)
     end
   end
 
@@ -1024,7 +1061,7 @@ RSpec.describe ApplicationHelper do
       allow(MemoryFirstCache).to receive(:fetch)
       helper.output_buffer = ActionView::OutputBuffer.new
 
-      helper.memory_first_fragment_cache("footer-test") { helper.safe_concat("<footer>uncached</footer>") }
+      helper.memory_first_fragment_cache("footer-test") { helper.concat(helper.tag.footer("uncached")) }
 
       expect(helper.output_buffer.to_s).to eq("<footer>uncached</footer>")
       expect(MemoryFirstCache).not_to have_received(:fetch)
