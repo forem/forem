@@ -234,3 +234,43 @@ if defined?(ActiveRecord::StatementCache)
   end
   ActiveRecord::StatementCache.prepend(ActiveRecordStatementCacheRetryable)
 end
+
+# Rails 8.0's ActiveRecord::ConnectionAdapters::QueryCache#select_all calls
+# `to_sql_and_binds(arel, binds, preparable)` without passing the 4th `allow_retry`
+# argument (unlike DatabaseStatements#select_all). When `arel` is a SQL String
+# (as in StatementCache#execute for `find`, `find_by`, and cached associations),
+# `to_sql_and_binds` falls back to its default `allow_retry = false`, silently
+# discarding `allow_retry: true` on every request where the query cache is enabled.
+module ActiveRecordQueryCacheAllowRetry
+  THREAD_KEY = :active_record_query_cache_allow_retry
+
+  # Preserves explicit `allow_retry: true` for SQL strings passed through QueryCache#select_all.
+  def select_all(arel, *args, allow_retry: false, **kwargs)
+    return super unless allow_retry && query_cache_enabled && arel.is_a?(String)
+
+    previous = Thread.current[THREAD_KEY]
+    Thread.current[THREAD_KEY] = true
+    begin
+      super
+    ensure
+      Thread.current[THREAD_KEY] = previous
+    end
+  end
+
+  private
+
+  def to_sql_and_binds(arel_or_sql_string, *args)
+    return super unless Thread.current[THREAD_KEY]
+
+    Thread.current[THREAD_KEY] = nil
+    return super unless arel_or_sql_string.is_a?(String)
+
+    binds = args.fetch(0, [])
+    preparable = args.fetch(1, nil)
+    super(arel_or_sql_string, binds, preparable, true)
+  end
+end
+
+ActiveSupport.on_load(:active_record) do
+  ActiveRecord::ConnectionAdapters::AbstractAdapter.prepend(ActiveRecordQueryCacheAllowRetry)
+end
