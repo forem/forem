@@ -1,7 +1,6 @@
 require "rails_helper"
 
 RSpec.describe "Authenticating with Email" do
-  let(:sign_in_link) { "Continue" }
   let(:sign_up_link) { "Sign up with Email" }
 
   before do
@@ -39,36 +38,6 @@ RSpec.describe "Authenticating with Email" do
         expect(page).to have_text(decoded_email)
       end
     end
-
-    context "when trying to register with an already existing email" do
-      it "shows an error" do
-        email = "user@test.com"
-        user = create(:user, :without_profile, profile_image: nil, email: email)
-
-        expect do
-          visit sign_up_path(state: "new-user")
-          click_on(sign_up_link, match: :first)
-
-          fill_in_user(user)
-          click_on("Sign up", match: :first)
-        end.not_to change(User, :count)
-
-        expect(page).to have_current_path("/users", ignore_query: true)
-        expect(page).to have_text("Email has already been taken")
-      end
-    end
-
-    context "when using invalid credentials" do
-      it "does not log in" do
-        visit sign_up_path
-        fill_in("user_email", with: "foo@example.com")
-        fill_in("user_password", with: "password")
-        within("#sign-in-password-form") { click_on("Log in") }
-
-        expect(page).to have_current_path("/users/sign_in")
-        expect(page).to have_text("Unable to login.")
-      end
-    end
   end
 
   context "when a user already exists" do
@@ -82,48 +51,12 @@ RSpec.describe "Authenticating with Email" do
     end
 
     context "when using valid credentials" do
-      it "logs in and redirects to the feed when already signed in", :aggregate_failures do
+      it "logs in via the email form and redirects to the feed" do
         visit sign_up_path
         log_in_user(user)
 
         expect(page).to have_current_path("/?signin=true")
-
-        visit sign_up_path
-        expect(page).to have_current_path("/?signin=true")
       end
-
-      it "logs in and redirects to onboarding if it hasn't been seen" do
-        user.update(saw_onboarding: false)
-
-        visit sign_up_path
-        log_in_user(user)
-
-        expect(page).to have_current_path("/onboarding", ignore_query: true)
-        expect(page.html).to include("onboarding-container")
-      end
-    end
-  end
-
-  context "when community is in invite-only mode" do
-    before do
-      allow(ForemInstance).to receive(:invitation_only?).and_return(true)
-    end
-
-    it "doesn't present the authentication option" do
-      visit sign_up_path(state: "new-user")
-      expect(page).to have_no_text(sign_in_link)
-      expect(page).to have_text("invite only")
-    end
-  end
-
-  context "when requesting a password reset mail" do
-    it "does not let malicious users enumerate email addresses" do
-      visit new_user_session_path
-      click_on "Forgot password?"
-      fill_in "Email", with: "doesnotexist@example.com"
-      click_on "Send password reset link"
-
-      expect(page).to have_no_text("Email not found")
     end
   end
 

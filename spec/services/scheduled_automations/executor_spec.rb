@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ScheduledAutomations::Executor, type: :service do
-  let(:bot) { create(:user, type_of: :community_bot) }
-  let(:automation) do
+  # Executions create bot-authored articles and update the automation, so refind both after each rollback.
+  let_it_be(:bot, refind: true) do
+    RequestStore.clear!
+    create(:user, type_of: :community_bot)
+  end
+  let_it_be(:automation, refind: true) do
     create(:scheduled_automation,
            user: bot,
            service_name: "github_repo_recap",

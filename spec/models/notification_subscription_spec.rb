@@ -1,10 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe NotificationSubscription do
   subject(:subscription) { notification_subscription }
 
-  let(:user) { build(:user) }
-  let(:article) { build(:article, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:reader, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: user, commentable: article) }
   let(:notification_subscription) { build(:notification_subscription, user: user, notifiable: article) }
 
   it { is_expected.to belong_to(:notifiable) }
@@ -29,19 +35,16 @@ RSpec.describe NotificationSubscription do
     end
 
     it "is valid if equals to Comment" do
-      comment = create(:comment)
-      notification_subscription.notifiable_id = comment.id
-      notification_subscription.notifiable_type = "Comment"
+      notification_subscription.notifiable = comment
 
       expect(notification_subscription).to be_valid
     end
 
     it "is is invalid with Podcast" do
-      podcast = create(:podcast)
-      notification_subscription.notifiable_id = podcast.id
-      notification_subscription.notifiable_type = "Podcast"
+      notification_subscription.notifiable = Podcast.new
 
       expect(notification_subscription).not_to be_valid
+      expect(notification_subscription.errors[:notifiable_type]).to be_present
     end
   end
 
@@ -99,24 +102,58 @@ RSpec.describe NotificationSubscription do
   end
 
   describe ".notifiable_visible_to?" do
-    it "handles nil co_author_ids safely on unpublished articles", :aggregate_failures do
-      author = create(:user)
-      reader = create(:user)
-      draft = create(:article, user: author, published: false)
-      draft.update_column(:co_author_ids, nil)
-
-      expect(described_class.notifiable_visible_to?(draft, reader)).to be(false)
-      expect(described_class.notifiable_visible_to?(draft, author)).to be(true)
+    it "enforces article visibility for drafts, collaborators, scheduled posts, and spam authors",
+       :aggregate_failures do
+      article.assign_attributes(published: false, co_author_ids: nil)
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(false)
+      expect(described_class.notifiable_visible_to?(article, nil)).to be(false)
+      expect(described_class.notifiable_visible_to?(article, user)).to be(true)
+      article.co_author_ids = [reader.id]
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(true)
+      organization = create(:organization)
+      create(:organization_membership, user: reader, organization: organization, type_of_user: "admin")
+      article.assign_attributes(co_author_ids: [], organization_id: organization.id)
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(true)
+      expect(described_class.notifiable_visible_to?(article, reader, org_admin_ids: Set.new)).to be(false)
+      article.assign_attributes(published: true, published_at: 1.hour.from_now, organization_id: nil)
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(false)
+      expect(described_class.notifiable_visible_to?(article, user)).to be(true)
+      article.published_at = 1.hour.ago
+      user.add_role(:spam)
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(false)
+      reader.add_role(:admin)
+      expect(described_class.notifiable_visible_to?(article, reader)).to be(true)
     end
 
-    it "allows low-score comments with children when the parent article is visible" do
-      author = create(:user)
-      reader = create(:user)
-      published_article = create(:article, user: author, published: true)
-      low_score = create(:comment, user: author, commentable: published_article, score: Comment::HIDE_THRESHOLD - 1)
-      create(:comment, user: author, commentable: published_article, parent: low_score)
-
-      expect(described_class.notifiable_visible_to?(low_score, reader)).to be(true)
+    it "enforces comment visibility and .find_visible_notifiable! lookups", :aggregate_failures do
+      expect(described_class.notifiable_visible_to?(comment, reader)).to be(true)
+      comment.deleted = true
+      expect(described_class.notifiable_visible_to?(comment, reader)).to be(false)
+      expect(described_class.notifiable_visible_to?(comment, user)).to be(true)
+      comment.assign_attributes(deleted: false, hidden_by_commentable_user: true)
+      expect(described_class.notifiable_visible_to?(comment, reader)).to be(false)
+      expect(described_class.notifiable_visible_to?(comment, user)).to be(true)
+      comment.assign_attributes(hidden_by_commentable_user: false, score: Comment::HIDE_THRESHOLD - 1)
+      expect(described_class.notifiable_visible_to?(comment, reader)).to be(false)
+      create(:comment, user: user, commentable: article, parent: comment)
+      expect(described_class.notifiable_visible_to?(comment, reader)).to be(true)
+      [[false, true, false], [true, false, false], [true, true, true]].each do |reachable, published, expected|
+        episode = PodcastEpisode.new(reachable: reachable, podcast: Podcast.new(published: published))
+        expect(described_class.notifiable_visible_to?(Comment.new(user_id: user.id, commentable: episode), reader))
+          .to be(expected)
+      end
+      expect(described_class.notifiable_visible_to?(user, reader)).to be(false)
+      lookup = lambda do |viewer, type, id|
+        described_class.find_visible_notifiable!(viewer, notifiable_type: type, notifiable_id: id)
+      end
+      expect(lookup.call(reader, "article", article.id)).to eq(article)
+      expect(lookup.call(reader, "Comment", comment.id)).to eq(comment)
+      comment.update_columns(deleted: true)
+      expect { lookup.call(reader, "Comment", comment.id) }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { lookup.call(reader, "User", user.id) }.to raise_error(ActiveRecord::RecordNotFound)
+      article.update_columns(published: false)
+      expect { lookup.call(reader, "Article", article.id) }.to raise_error(ActiveRecord::RecordNotFound)
+      expect(lookup.call(user, "Article", article.id)).to eq(article)
     end
   end
 end

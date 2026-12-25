@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe RerenderCommentEmbedsWorker, type: :worker do
-  let(:comment) { create(:comment) }
+  before_all { RequestStore.clear! }
+
+  # The embedded comment has no embeds of its own, so the chain never rewrites it.
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:commentable) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment) { create(:comment, user: author, commentable: commentable) }
   let(:permalink) { %(href="#{URL.comment(comment)}") }
 
   include_examples "#enqueues_on_correct_queue", "low_priority", ["Comment", 0]
@@ -11,7 +17,8 @@ RSpec.describe RerenderCommentEmbedsWorker, type: :worker do
   end
 
   def article_with(embed)
-    create(:article, body_markdown: "---\ntitle: Embeds #{rand(10_000)}\npublished: true\n---\n\n#{embed}")
+    create(:article, user: author,
+                     body_markdown: "---\ntitle: Embeds #{rand(10_000)}\npublished: true\n---\n\n#{embed}")
   end
 
   describe "#perform" do
@@ -27,7 +34,8 @@ RSpec.describe RerenderCommentEmbedsWorker, type: :worker do
     end
 
     it "re-renders an embedding comment before the article that renders it" do
-      outer = create(:comment, body_markdown: "{% comment #{comment.id_code} %}")
+      outer = create(:comment, user: author, commentable: commentable,
+                               body_markdown: "{% comment #{comment.id_code} %}")
       article = article_with("{% comment #{outer.id_code} %}")
       strip_permalink(outer)
       strip_permalink(article)
@@ -40,7 +48,7 @@ RSpec.describe RerenderCommentEmbedsWorker, type: :worker do
 
     it "processes one bounded id range and schedules the next existing id" do
       stub_const("#{described_class}::RANGE_SIZE", 1)
-      first, second = create_list(:comment, 2)
+      first, second = create_list(:comment, 2, user: author, commentable: commentable)
       refresher = instance_double(Articles::UpdateDependentEmbedsWorker, refresh_records: nil)
       allow(Articles::UpdateDependentEmbedsWorker).to receive(:new).and_return(refresher)
       allow(described_class).to receive(:perform_in)

@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "FlagAppeals" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  # Roles are added per example inside the example transaction, so one shared account is enough.
+  let_it_be(:user, refind: true) { create(:user) }
+  let_it_be(:other_user) { create(:user) }
 
   describe "GET /appeal" do
     context "when user is not authenticated" do
@@ -86,7 +91,6 @@ RSpec.describe "FlagAppeals" do
       end
 
       it "ignores forged appealable_type and appealable_id parameters and binds to current_user" do
-        other_user = create(:user)
         post appeal_path, params: {
           flag_appeal: {
             reason: "Attempting to appeal another resource",
@@ -155,7 +159,7 @@ RSpec.describe "FlagAppeals" do
   end
 
   describe "GET /appeal/submitted" do
-    let!(:appeal) { create(:flag_appeal, user: user) }
+    let_it_be(:appeal) { create(:flag_appeal, user: user, appealable: user) }
 
     before { sign_in user }
 
@@ -178,7 +182,7 @@ RSpec.describe "FlagAppeals" do
     end
 
     it "redirects to root when accessing another user's appeal" do
-      other_user_appeal = create(:flag_appeal)
+      other_user_appeal = create(:flag_appeal, user: other_user, appealable: other_user)
       get appeal_success_path(id: other_user_appeal.id)
       expect(response).to redirect_to(root_path)
     end
@@ -216,10 +220,12 @@ RSpec.describe "FlagAppeals" do
   end
 
   describe "suspended account notice on dashboard and settings" do
+    # The dashboard examples render the posts list with one published article.
+    let_it_be(:article) { create(:article, user: user) }
+
     before { sign_in user }
 
     it "shows the info-styled spam notice on the dashboard when flagged as spam" do
-      create(:article, user: user)
       user.add_role(:spam)
 
       get dashboard_path
@@ -232,7 +238,6 @@ RSpec.describe "FlagAppeals" do
     end
 
     it "shows the suspended account notice on the dashboard and settings pages when actively suspended" do
-      create(:article, user: user)
       user.add_role(:suspended)
 
       get dashboard_path
@@ -250,8 +255,6 @@ RSpec.describe "FlagAppeals" do
     end
 
     it "does not show the suspended notice to non-suspended users or after suspension is lifted" do
-      create(:article, user: user)
-
       get dashboard_path
       expect(Nokogiri::HTML(response.body).at_css("[data-testid='suspended-account-notice']")).to be_nil
 

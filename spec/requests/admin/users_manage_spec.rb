@@ -1,14 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Admin::Users" do
-  let(:user) { create(:user, twitter_username: nil, old_username: "username") }
-  let(:user2) { create(:user, twitter_username: "Twitter") }
-  let(:user3) { create(:user) }
-  let(:super_admin) { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, profile_image: nil, twitter_username: nil, old_username: "username")
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil, twitter_username: "Twitter") }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
   let(:article) { create(:article, user: user) }
   let(:article2) { create(:article, user: user2) }
-  let(:badge) { create(:badge, title: "one-year-club") }
-  let(:organization) { create(:organization) }
 
   before do
     allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
@@ -31,68 +36,22 @@ RSpec.describe "Admin::Users" do
     super
   end
 
-  def dependents_for_offending_user_article
-    # create user2 comment on offending user article
-    comment = create(:comment, commentable_type: "Article", commentable: article, user: user2)
-    # create user3 reaction to user2 comment
-    create(:reaction, reactable: comment, reactable_type: "Comment", user: user3)
-    # create user3 comment response to user2 comment
-    comment2 = create(:comment, commentable_type: "Article", commentable: article, user: user3, ancestry: comment.id,
-                                body_markdown: "Hello @#{user2.username}, you are cool.")
-    # create user2 reaction to user3 comment response
-    create(:reaction, reactable: comment2, reactable_type: "Comment", user: user2)
-    # create user3 reaction to offending article
-    create(:reaction, reactable: article, reactable_type: "Article", user: user3, category: "like")
-    sidekiq_perform_enqueued_jobs(only: Mentions::CreateAllWorker) do
-      Mention.create_all(comment2)
-    end
-  end
-
-  def offender_activity_on_other_content
-    # offender reacts to user2 article
-    create(:reaction, reactable: article2, reactable_type: "Article", user: user)
-    # offender comments on user2 article
-    comment = create(:comment, commentable_type: "Article", commentable: article2, user: user)
-    # user3 reacts to offender comment
-    create(:reaction, reactable: comment, reactable_type: "Comment", user: user3)
-  end
-
-  def full_profile
-    user.create_profile!
-    user2.create_profile!
-    BadgeAchievement.create(
-      user_id: user2.id,
-      badge_id: badge.id,
-      rewarding_context_message_markdown: "message",
-    )
-    user2.follow(user3)
-    user.follow(super_admin)
-    user3.follow(user2)
-    params = {
-      name: Faker::Book.title,
-      user_id: user2.id,
-      github_id_code: rand(1000),
-      url: Faker::Internet.url
-    }
-    GithubRepo.create(params)
-  end
-
+  # Detailed merge deduplication (reactions, follows, mentions, badges, comments, slugs)
+  # lives in spec/services/moderator/merge_user_spec.rb.
   context "when merging users" do
-    it "merges content, relationships, identities, profile info, and social usernames, and deletes duplicate user",
+    it "merges content, identities, github repos, and social usernames, and enqueues duplicate user deletion",
        :aggregate_failures do
       omniauth_mock_twitter_payload
       omniauth_mock_github_payload
       create(:identity, user: user, provider: "twitter")
       deleted_user_identity = create(:identity, user: user2)
-      dependents_for_offending_user_article
-      offender_activity_on_other_content
-      full_profile
+      create(:comment, commentable: article, user: user2)
+      article2
+      GithubRepo.create!(name: Faker::Book.title, user_id: user2.id, github_id_code: rand(1000),
+                         url: Faker::Internet.url)
 
       expected_articles_count = user.articles.count + user2.articles.count
       expected_comments_count = user.comments.count + user2.comments.count
-      expected_reactions_count = user.reactions.count + user2.reactions.count
-      expected_follows_count = user.follows.count + user2.follows.count
-      expected_mentions_count = user.mentions.count + user2.mentions.count
 
       sidekiq_assert_enqueued_with(job: Users::DeleteWorker, args: [user2.id, true, "merge"]) do
         post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
@@ -100,34 +59,18 @@ RSpec.describe "Admin::Users" do
 
       expect(user.comments.count).to eq(expected_comments_count)
       expect(user.articles.count).to eq(expected_articles_count)
-      expect(user.reactions.count).to eq(expected_reactions_count)
-      expect(user.follows.count).to eq(expected_follows_count)
-      expect(Follow.followable_user(user.id).count).to eq(1)
-      expect(user.mentions.count).to eq(expected_mentions_count)
       expect(user.github_repos.any?).to be true
-      expect(user.badge_achievements.any?).to be true
       expect(user.identities.count).to eq 2
       expect(user.identity_ids).to include deleted_user_identity.id
       expect(user.reload.twitter_username).to eq("Twitter")
-
-      sidekiq_perform_enqueued_jobs(only: Users::DeleteWorker)
-
-      expect { User.find(user2.id) }.to raise_exception(ActiveRecord::RecordNotFound)
     end
 
-    it "succeeds after removing a duplicate OAuth identity when both accounts share reactions, follows, and MLH links",
-       :aggregate_failures do
+    it "succeeds after removing a duplicate OAuth identity while preserving MLH links", :aggregate_failures do
       omniauth_mock_providers_payload
       keep_mlh = create(:identity, user: user, provider: "mlh", uid: "keep-mlh-uid")
       delete_mlh = create(:identity, user: user2, provider: "mlh", uid: "dup-mlh-uid")
       create(:identity, user: user, provider: "google_oauth2", uid: "keep-google-uid")
       duplicate_identity = create(:identity, user: user2, provider: "google_oauth2", uid: "dup-google-uid")
-
-      comment = create(:comment, commentable: article, user: user3)
-      create(:reaction, user: user, reactable: comment, category: "like")
-      create(:reaction, user: user2, reactable: comment, category: "like")
-      user.follow(user3)
-      user2.follow(user3)
 
       # First attempt reports duplicate Google auth rather than the >=2 auth methods console error
       post merge_admin_user_path(user.id), params: { user: { merge_user_id: user2.id } }
@@ -146,8 +89,6 @@ RSpec.describe "Admin::Users" do
       expect(flash[:danger]).to be_nil
       expect(keep_mlh.reload.user_id).to eq(user.id)
       expect(Identity.exists?(delete_mlh.id)).to be(false)
-      expect(user.reactions.where(reactable: comment, category: "like").count).to eq(1)
-      expect(user.follows.where(followable: user3).count).to eq(1)
     end
   end
 
@@ -182,7 +123,7 @@ RSpec.describe "Admin::Users" do
     end
 
     it "restricts regular admins from elevated role grants and protected role removals", :aggregate_failures do
-      sign_in create(:user, :admin)
+      sign_in admin
 
       patch user_status_admin_user_path(user.id), params: {
         user: { user_status: "Community Leader Level 1", note_for_current_role: "assigning community leader" }
@@ -368,7 +309,6 @@ RSpec.describe "Admin::Users" do
 
     it "enqueues deletion in the background and enforces admin and activity-threshold authorization",
        :aggregate_failures do
-      admin = create(:user, :admin)
       sign_in admin
 
       expect do

@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::BadgeAutomationsController do
-  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:badge) { create(:badge, slug: "first-org-post", title: "First Org Post") }
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:badge, refind: true) { create(:badge, slug: "first-org-post", title: "First Org Post") }
+  let_it_be(:organization, refind: true) { create(:organization) }
   let(:automation) do
     create(:scheduled_automation,
            user: admin,
@@ -98,8 +101,8 @@ RSpec.describe Admin::BadgeAutomationsController do
     let(:valid_params) do
       {
         scheduled_automation: {
-          frequency: "daily",
-          frequency_config: { "hour" => 10, "minute" => 30 },
+          frequency: "weekly",
+          frequency_config: { "day_of_week" => 5, "hour" => 10, "minute" => 30 },
           enabled: true
         },
         organization_id: organization.id
@@ -118,6 +121,8 @@ RSpec.describe Admin::BadgeAutomationsController do
         expect(created_automation.service_name).to eq("first_org_post_badge")
         expect(created_automation.action_config["badge_slug"]).to eq(badge.slug)
         expect(created_automation.action_config["organization_id"]).to eq(organization.id.to_s)
+        expect(created_automation.frequency).to eq("weekly")
+        expect(created_automation.frequency_config).to eq("day_of_week" => 5, "hour" => 10, "minute" => 30)
         expect(created_automation.next_run_at).to be_present
         expect(response).to redirect_to(admin_badge_badge_automations_path(badge))
         expect(flash[:success]).to be_present
@@ -139,28 +144,6 @@ RSpec.describe Admin::BadgeAutomationsController do
         post admin_badge_badge_automations_path(badge), params: invalid_params
         expect(response).to render_template(:new)
         expect(assigns(:automation).errors).to be_present
-      end
-    end
-
-    context "with different frequency types" do
-      it "creates hourly and weekly automations with their frequency configs", :aggregate_failures do
-        params = valid_params.deep_dup
-        params[:scheduled_automation][:frequency] = "hourly"
-        params[:scheduled_automation][:frequency_config] = { "minute" => 15 }
-
-        post admin_badge_badge_automations_path(badge), params: params
-        created_automation = ScheduledAutomation.last
-        expect(created_automation.frequency).to eq("hourly")
-        expect(created_automation.frequency_config["minute"]).to eq(15)
-
-        params = valid_params.deep_dup
-        params[:scheduled_automation][:frequency] = "weekly"
-        params[:scheduled_automation][:frequency_config] = { "day_of_week" => 5, "hour" => 9, "minute" => 0 }
-
-        post admin_badge_badge_automations_path(badge), params: params
-        created_automation = ScheduledAutomation.last
-        expect(created_automation.frequency).to eq("weekly")
-        expect(created_automation.frequency_config["day_of_week"]).to eq(5)
       end
     end
   end

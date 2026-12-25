@@ -1,11 +1,27 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/moderations/privileged_reactions" do
-  context "when the user is not an admin" do
-    let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:moderator, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reported_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:single_resource_admin, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: ModeratorAction)
+  end
+  let_it_be(:target_article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:target_comment, refind: true) { create(:comment, commentable: target_article, user: author) }
+  let_it_be(:user_reaction, refind: true) { create(:vomit_reaction, reactable: reported_user, user: moderator) }
+  let_it_be(:comment_reaction, refind: true) { create(:vomit_reaction, reactable: target_comment, user: moderator) }
+  let_it_be(:article_reaction, refind: true) { create(:vomit_reaction, reactable: target_article, user: moderator) }
+
+  context "when the user is not an admin" do
     before do
-      sign_in user
+      sign_in author
     end
 
     it "blocks the request" do
@@ -16,8 +32,6 @@ RSpec.describe "/admin/moderations/privileged_reactions" do
   end
 
   context "when the user is a single resource admin" do
-    let(:single_resource_admin) { create(:user, :single_resource_admin, resource: ModeratorAction) }
-
     it "renders with status 200" do
       sign_in single_resource_admin
       get admin_moderator_actions_path
@@ -26,33 +40,23 @@ RSpec.describe "/admin/moderations/privileged_reactions" do
   end
 
   context "when the user is an admin" do
-    let(:admin)              { create(:user, :admin) }
-    let(:moderator)          { create(:user, :trusted) }
-    let!(:user_reaction)     { create(:vomit_reaction, :user, user: moderator) }
-    let!(:comment_reaction)  { create(:vomit_reaction, :comment, user: moderator) }
-    let!(:article_reaction)  { create(:vomit_reaction, user: moderator) }
-
     before do
       sign_in admin
     end
 
-    it "does not block the request" do
-      expect do
-        get admin_privileged_reactions_path
-      end.not_to raise_error
-    end
-
     describe "GETS /admin/moderations/privileged_reactions" do
-      it "renders to appropriate page" do
+      it "allows access and renders the privileged reactions page", :aggregate_failures do
         get admin_privileged_reactions_path
+        expect(response).to have_http_status(:ok)
         expect(response.body).to include(CGI.escapeHTML(moderator.username))
-          .and include(CGI.escapeHTML(user_reaction.reactable.username))
-          .and include(CGI.escapeHTML(comment_reaction.reactable.user.username))
+          .and include(%(href="#{reported_user.path}">#{CGI.escapeHTML(reported_user.username)}</a>))
+          .and include(%(href="#{target_comment.path}">#{CGI.escapeHTML("#{author.username}'s Comment")}</a>))
           .and include(CGI.escapeHTML(article_reaction.reactable.title))
       end
 
       it "uses countless pagination and avoids N+1 queries or heavy body column hydration" do
-        second_comment = create(:comment)
+        second_author = create(:user, :without_profile, profile_image: nil)
+        second_comment = create(:comment, commentable: target_article, user: second_author)
         create(:vomit_reaction, reactable: second_comment, user: moderator)
 
         queries = []
@@ -79,8 +83,10 @@ RSpec.describe "/admin/moderations/privileged_reactions" do
       end
 
       it "filters by username and category using an indexed user subquery instead of a table join" do
-        other_mod = create(:user, :trusted, username: "distinct_mod_filter_target")
-        thumbsup_article = create(:article)
+        other_mod = create(
+          :user, :trusted, :without_profile, profile_image: nil, username: "distinct_mod_filter_target"
+        )
+        thumbsup_article = create(:article, user: author, with_tags: false, with_main_image: false)
         create(:reaction, category: "thumbsup", reactable: thumbsup_article, user: other_mod)
 
         queries = []

@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserQuery, type: :model do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
   let(:valid_attributes) do
     {
       name: "Test Query",
@@ -84,8 +88,12 @@ RSpec.describe UserQuery, type: :model do
   end
 
   describe "scopes" do
-    let!(:active_query) { create(:user_query, active: true, name: "Active Query #{SecureRandom.hex(4)}") }
-    let!(:inactive_query) { create(:user_query, active: false, name: "Inactive Query #{SecureRandom.hex(4)}") }
+    let_it_be(:active_query) do
+      create(:user_query, active: true, name: "Active Query #{SecureRandom.hex(4)}", created_by: user)
+    end
+    let_it_be(:inactive_query) do
+      create(:user_query, active: false, name: "Inactive Query #{SecureRandom.hex(4)}", created_by: user)
+    end
 
     describe ".active" do
       it "returns only active queries" do
@@ -95,11 +103,13 @@ RSpec.describe UserQuery, type: :model do
     end
 
     describe ".recently_executed" do
-      let!(:executed_query) do
-        create(:user_query, last_executed_at: 1.hour.ago, name: "Executed Query #{SecureRandom.hex(4)}")
+      let_it_be(:executed_query) do
+        create(:user_query, last_executed_at: 1.hour.ago, name: "Executed Query #{SecureRandom.hex(4)}",
+                            created_by: user)
       end
-      let!(:never_executed) do
-        create(:user_query, last_executed_at: nil, name: "Never Executed Query #{SecureRandom.hex(4)}")
+      let_it_be(:never_executed) do
+        create(:user_query, last_executed_at: nil, name: "Never Executed Query #{SecureRandom.hex(4)}",
+                            created_by: user)
       end
 
       it "returns only queries that have been executed" do
@@ -108,7 +118,7 @@ RSpec.describe UserQuery, type: :model do
       end
 
       it "orders by last_executed_at descending" do
-        older_query = create(:user_query, last_executed_at: 2.hours.ago)
+        older_query = create(:user_query, last_executed_at: 2.hours.ago, created_by: user)
         expect(UserQuery.recently_executed.first).to eq(executed_query)
         expect(UserQuery.recently_executed.second).to eq(older_query)
       end
@@ -116,11 +126,13 @@ RSpec.describe UserQuery, type: :model do
   end
 
   describe "#execute_safely" do
-    let(:user_query) { create(:user_query, query: "SELECT id FROM users LIMIT 5") }
+    let_it_be(:user_query, refind: true) do
+      create(:user_query, query: "SELECT id FROM users LIMIT 5", created_by: user)
+    end
 
     it "executes the query, returns users, and respects the limit parameter", :aggregate_failures do
       # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
-      create_list(:user, 5)
+      create_list(:user, 5, :without_profile, profile_image: nil)
 
       result = user_query.execute_safely
       expect(result).to be_a(ActiveRecord::Relation)
@@ -144,6 +156,7 @@ RSpec.describe UserQuery, type: :model do
         :user_query,
         name: "Timeout Test Query #{SecureRandom.hex(4)}",
         query: "SELECT id FROM users LIMIT 1",
+        created_by: user,
       )
 
       allow_any_instance_of(UserQueryExecutor).to receive(:execute_with_timeout).and_raise(PG::QueryCanceled.new("timeout"))
@@ -153,11 +166,11 @@ RSpec.describe UserQuery, type: :model do
   end
 
   describe "#test_execution" do
-    let(:user_query) { create(:user_query, query: "SELECT id FROM users") }
+    let(:user_query) { create(:user_query, query: "SELECT id FROM users", created_by: user) }
 
     it "executes with a limited number of users" do
       # The query creator plus 3 more users (4 total) exceeds the limit of 3.
-      create_list(:user, 3)
+      create_list(:user, 3, :without_profile, profile_image: nil)
       result = user_query.test_execution(limit: 3)
       expect(result.count).to eq(3)
     end
@@ -165,7 +178,9 @@ RSpec.describe UserQuery, type: :model do
 
   describe "#estimated_user_count" do
     # The estimate comes from the EXPLAIN planner, not real rows, so no user fixtures are needed.
-    let(:user_query) { create(:user_query, query: "SELECT id FROM users WHERE created_at > '2023-01-01'") }
+    let_it_be(:user_query, refind: true) do
+      create(:user_query, query: "SELECT id FROM users WHERE created_at > '2023-01-01'", created_by: user)
+    end
 
     it "returns an estimated count" do
       count = user_query.estimated_user_count
