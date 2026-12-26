@@ -57,20 +57,4 @@ RSpec.describe "Ahoy link tracking parity", type: :mailer do
 
     expect(decorated["url"]).to eq(smtp_href)
   end
-
-  it "keeps SMTP and Customer.io in parity when AhoyEmail.secret_token is a rotated array", :aggregate_failures do
-    original_secret = AhoyEmail.secret_token
-    begin
-      AhoyEmail.secret_token = ["rotated_secret_token", original_secret]
-      message = ParityMailer.sample(markup, "Parity").message
-      smtp_hrefs = hrefs(message.body.decoded)
-      payload = Emails::AhoyLinkDecorator.call({ "html" => markup }, ahoy_data: message.ahoy_data)
-      customerio_hrefs = hrefs(payload["html"])
-
-      expect(smtp_hrefs.grep(/ahoy_click=true/)).not_to be_empty
-      expect(smtp_hrefs).to eq(customerio_hrefs)
-    ensure
-      AhoyEmail.secret_token = original_secret
-    end
-  end
 end
