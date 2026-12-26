@@ -102,13 +102,15 @@ module Api
 
       # Accepts either an image file or a remote url for an image in the :profile_image attribute
       def params_for_create
-        image = params.dig(:organization, :profile_image)
+        permitted_params = organization_params.to_h
+        image = permitted_params[:profile_image]
 
         # If the user has given a url for the profile image, place it where it should be handled
         if image.is_a? String
-          permitted_params = organization_params.to_h
           permitted_params.delete(:profile_image)
           permitted_params[:remote_profile_image_url] = Images::SafeRemoteProfileImageUrl.call(image)
+        elsif !image.nil? && !file?(image)
+          raise ActionController::ParameterMissing, :profile_image
         end
         permitted_params
       end

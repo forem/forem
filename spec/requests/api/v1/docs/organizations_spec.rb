@@ -266,15 +266,48 @@ RSpec.describe "Api::V1::Docs::Organizations" do
     path "/api/organizations" do
       post "Create an Organization" do
         tags "organizations"
-        description "This endpoint allows the client to create an organization with the provided parameters.
-        It requires a token from a user with `admin` privileges."
+        description "Create an organization using a remote profile image URL in JSON, or upload an image using " \
+                    "multipart/form-data with the organization[profile_image] field. Requires super admin privileges."
         operationId "createOrganization"
         produces "application/json"
         consumes "application/json"
+
+        fields = {
+          name: { type: :string },
+          slug: { type: :string },
+          summary: { type: :string },
+          tag_line: { type: :string },
+          url: { type: :string },
+          profile_image: { type: :string, description: "Remote profile image URL" }
+        }
+        required_fields = %w[name slug profile_image]
+        multipart_fields = fields.transform_keys { |field| "organization[#{field}]" }
+        multipart_fields["organization[profile_image]"] = { type: :string, format: :binary }
+
+        # Rswag uses one body schema for the declared media types, so supply the distinct file upload schema here.
+        metadata[:operation][:requestBody] = {
+          content: {
+            "multipart/form-data" => {
+              schema: {
+                type: :object,
+                properties: multipart_fields,
+                required: required_fields.map { |field| "organization[#{field}]" }
+              }
+            }
+          }
+        }
+
         parameter name: :organization,
                   in: :body,
+                  required: true,
                   description: "Representation of Organization to be created",
-                  schema: { "$ref": "#/components/schemas/Organization" }
+                  schema: {
+                    type: :object,
+                    required: %w[organization],
+                    properties: {
+                      organization: { type: :object, properties: fields, required: required_fields }
+                    }
+                  }
 
         response "201", "Successful" do
           before do

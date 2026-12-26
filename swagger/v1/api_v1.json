@@ -6962,8 +6962,84 @@
         "tags": [
           "organizations"
         ],
-        "description": "This endpoint allows the client to create an organization with the provided parameters.\n        It requires a token from a user with `admin` privileges.",
+        "description": "Create an organization using a remote profile image URL in JSON, or upload an image using multipart/form-data with the organization[profile_image] field. Requires super admin privileges.",
         "operationId": "createOrganization",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "organization[name]": {
+                    "type": "string"
+                  },
+                  "organization[slug]": {
+                    "type": "string"
+                  },
+                  "organization[summary]": {
+                    "type": "string"
+                  },
+                  "organization[tag_line]": {
+                    "type": "string"
+                  },
+                  "organization[url]": {
+                    "type": "string"
+                  },
+                  "organization[profile_image]": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "organization[name]",
+                  "organization[slug]",
+                  "organization[profile_image]"
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "organization"
+                ],
+                "properties": {
+                  "organization": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "slug": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "tag_line": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "profile_image": {
+                        "type": "string",
+                        "description": "Remote profile image URL"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "slug",
+                      "profile_image"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "Representation of Organization to be created"
+        },
         "parameters": [
 
         ],
@@ -6977,16 +7053,6 @@
           "422": {
             "description": "Unprocessable Entity"
           }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Organization"
-              }
-            }
-          },
-          "description": "Representation of Organization to be created"
         }
       }
     },
