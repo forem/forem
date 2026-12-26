@@ -216,7 +216,7 @@ class UserQueryValidator
 
     select_stmt = stmt_node.select_stmt
     validate_select_statement_clauses(select_stmt)
-    validate_ast_tables(parsed.tables)
+    validate_ast_tables(extract_ast_tables(select_stmt))
     validate_ast_target_columns(select_stmt)
   end
 
@@ -235,7 +235,7 @@ class UserQueryValidator
   end
 
   def validate_ast_tables(tables)
-    normalized_tables = tables.map(&:downcase)
+    normalized_tables = tables.map(&:downcase).uniq
 
     unless normalized_tables.include?("users")
       @errors << "Query must target the users table"
@@ -305,7 +305,7 @@ class UserQueryValidator
   def extract_table_names(query_str)
     query_for_parsing = query_str.to_s.gsub(/\{\{\s*[\w.-]+\s*\}\}/, "'__dummy_var__'")
     parsed = PgQuery.parse(query_for_parsing)
-    parsed.tables.map(&:downcase).uniq
+    parsed.tree.stmts.flat_map { |raw_stmt| extract_ast_tables(raw_stmt.stmt) }.map(&:downcase).uniq
   rescue StandardError
     # Fallback to regex if parsing fails
     table_names = []
@@ -314,5 +314,73 @@ class UserQueryValidator
     join_matches = query_str.scan(/\b(?:LEFT|RIGHT|INNER)?\s*JOIN\s+(\w+)/i)
     table_names.concat(join_matches.flatten.map(&:downcase))
     table_names.uniq
+  end
+
+  def extract_ast_tables(root)
+    tables = []
+    collect_ast_tables(root, Set.new, tables)
+    tables.uniq
+  end
+
+  def collect_ast_tables(node, in_scope_ctes, tables, from_node_wrapper: false)
+    case node
+    when PgQuery::Node
+      collect_ast_tables(node.inner, in_scope_ctes, tables, from_node_wrapper: true) if node.node
+    when PgQuery::RangeVar
+      collect_range_var_table(node, in_scope_ctes, tables, allow_cte_ref: from_node_wrapper)
+    when Google::Protobuf::RepeatedField
+      node.each { |child| collect_ast_tables(child, in_scope_ctes, tables) }
+    when Google::Protobuf::MessageExts
+      collect_message_tables(node, in_scope_ctes, tables)
+    end
+  end
+
+  def collect_range_var_table(rangevar, in_scope_ctes, tables, allow_cte_ref:)
+    if allow_cte_ref &&
+        rangevar.catalogname.empty? &&
+        rangevar.schemaname.empty? &&
+        in_scope_ctes.include?(rangevar.relname)
+      return
+    end
+
+    table_name = [rangevar.catalogname, rangevar.schemaname, rangevar.relname].reject(&:empty?).join(".")
+    tables << table_name unless table_name.empty?
+  end
+
+  def collect_message_tables(message, in_scope_ctes, tables)
+    return if message.is_a?(PgQuery::LockingClause)
+
+    with_clause = message.class.descriptor.lookup("with_clause")&.get(message)
+    child_ctes = if with_clause.is_a?(PgQuery::WithClause)
+                   collect_with_clause_tables(with_clause, in_scope_ctes, tables)
+                 else
+                   in_scope_ctes
+                 end
+
+    message.class.descriptor.each do |field_descriptor|
+      next if field_descriptor.name == "with_clause"
+
+      child = field_descriptor.get(message)
+      next unless child.is_a?(Google::Protobuf::MessageExts) || child.is_a?(Google::Protobuf::RepeatedField)
+
+      collect_ast_tables(child, child_ctes, tables)
+    end
+  end
+
+  def collect_with_clause_tables(with_clause, in_scope_ctes, tables)
+    local_ctes = in_scope_ctes.dup
+    cte_nodes = with_clause.ctes.filter_map { |item| item.common_table_expr if item.node == :common_table_expr }
+
+    if with_clause.recursive
+      local_ctes.merge(cte_nodes.map(&:ctename))
+      cte_nodes.each { |cte| collect_ast_tables(cte, local_ctes, tables) }
+    else
+      cte_nodes.each do |cte|
+        collect_ast_tables(cte, local_ctes, tables)
+        local_ctes.add(cte.ctename)
+      end
+    end
+
+    local_ctes
   end
 end
