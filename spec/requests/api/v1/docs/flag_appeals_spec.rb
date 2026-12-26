@@ -1,5 +1,6 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/ScatteredSetup
@@ -8,16 +9,19 @@ require "swagger_helper"
 
 RSpec.describe "Api::V1::Docs::FlagAppeals" do
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:bot) { create(:user) }
-  let(:bot_api_secret) { create(:api_secret, user: bot) }
-  let(:flagged_user) { create(:user, :spam) }
-  let!(:appeal) { create(:flag_appeal, user: flagged_user, appealable: flagged_user) }
 
-  def grant_clauses(*clauses)
-    bot.add_role(:single_resource_admin, FlagAppeal)
-    SubPermissions.update_grant(user: bot, resource_type: "FlagAppeal",
-                                sub_permissions: SubPermissions.build(allow: clauses))
+  before_all { RequestStore.clear! }
+
+  let_it_be(:bot, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      user.add_role(:single_resource_admin, FlagAppeal)
+      SubPermissions.update_grant(user: user, resource_type: "FlagAppeal",
+                                  sub_permissions: SubPermissions.build(allow: %w[reject]))
+    end
   end
+  let_it_be(:bot_api_secret) { create(:api_secret, user: bot) }
+  let_it_be(:flagged_user, refind: true) { create(:user, :spam, :without_profile, profile_image: nil) }
+  let_it_be(:appeal, refind: true) { create(:flag_appeal, user: flagged_user, appealable: flagged_user) }
 
   describe "PATCH /api/flag_appeals/{id}" do
     path "/api/flag_appeals/{id}" do
@@ -51,8 +55,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
                  },
                  required: %i[id status appealable_type]
 
-          before { grant_clauses("reject") }
-
           run_test! do |response|
             expect(response.parsed_body).to eq(
               "id" => appeal.id,
@@ -68,7 +70,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
           let(:appeal_params) { { resolution: "reject" } }
 
           before do
-            grant_clauses("reject")
             appeal.update!(status: :approved)
           end
 
@@ -80,8 +81,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
           let(:id) { appeal.id }
           let(:appeal_params) { { resolution: "invalid" } }
 
-          before { grant_clauses("reject") }
-
           run_test!
         end
 
@@ -89,8 +88,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
           let(:"api-key") { bot_api_secret.secret }
           let(:id) { 999_999_999 }
           let(:appeal_params) { { resolution: "reject" } }
-
-          before { grant_clauses("reject") }
 
           run_test!
         end
@@ -101,7 +98,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
           let(:appeal_params) { { resolution: "reject" } }
 
           before do
-            grant_clauses("reject")
             allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
             allow(Settings::RateLimit).to receive(:api_flag_appeal_resolution).and_return(0)
           end
@@ -113,8 +109,6 @@ RSpec.describe "Api::V1::Docs::FlagAppeals" do
           let(:"api-key") { bot_api_secret.secret }
           let(:id) { appeal.id }
           let(:appeal_params) { { resolution: "approve" } }
-
-          before { grant_clauses("reject") }
 
           run_test! do
             expect(appeal.reload.open?).to be(true)

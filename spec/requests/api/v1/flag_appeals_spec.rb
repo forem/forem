@@ -1,13 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::FlagAppeals" do
+  before_all { RequestStore.clear! }
+
   let(:v1_headers) do
     {
       "Content-Type" => "application/json",
       "Accept" => "application/vnd.forem.api-v1+json"
     }
   end
-  let(:mascot) { create(:user) }
+
+  let_it_be(:mascot, refind: true) { create(:user) }
+  let_it_be(:reject_bot, refind: true) { grant_bot(%w[reject]) }
+  let_it_be(:reject_bot_secret) { create(:api_secret, user: reject_bot) }
 
   before do
     allow(Settings::General).to receive(:mascot_user_id) { mascot.id }
@@ -46,12 +52,13 @@ RSpec.describe "Api::V1::FlagAppeals" do
   end
 
   describe "PATCH /api/flag_appeals/:id (reject clause)" do
-    let(:ordinary_user) { create(:user, :spam) }
-    let!(:appeal) { create(:flag_appeal, user: ordinary_user, appealable: ordinary_user) }
+    let_it_be(:ordinary_user, refind: true) { create(:user, :spam) }
+    let_it_be(:appeal, refind: true) { create(:flag_appeal, user: ordinary_user, appealable: ordinary_user) }
+    let(:headers) { v1_headers.merge("api-key" => reject_bot_secret.secret) }
 
     context "with the 6-tier sub-permission caller matrix" do
-      let(:second_user) { create(:user, :spam) }
-      let(:second_appeal) { create(:flag_appeal, user: second_user, appealable: second_user) }
+      let_it_be(:second_user, refind: true) { create(:user, :spam) }
+      let_it_be(:second_appeal, refind: true) { create(:flag_appeal, user: second_user, appealable: second_user) }
       let(:matrix_resource_class) { FlagAppeal }
       let(:matrix_clause) { "reject" }
       let(:matrix_headers) { v1_headers }
@@ -74,9 +81,6 @@ RSpec.describe "Api::V1::FlagAppeals" do
 
     it "blocks a reject-only bot from approving appeals and returns minimal JSON on reject",
        :aggregate_failures do
-      bot = grant_bot(%w[reject])
-      headers = v1_headers.merge("api-key" => create(:api_secret, user: bot).secret)
-
       patch api_flag_appeal_path(appeal), params: { resolution: "approve" }.to_json, headers: headers
       expect(response).to have_http_status(:unauthorized)
       expect(appeal.reload.open?).to be(true)
@@ -94,9 +98,6 @@ RSpec.describe "Api::V1::FlagAppeals" do
 
     it "returns 404 when the appeal does not exist and 409 when already resolved in opposite status",
        :aggregate_failures do
-      bot = grant_bot(%w[reject])
-      headers = v1_headers.merge("api-key" => create(:api_secret, user: bot).secret)
-
       patch api_flag_appeal_path(999_999_999), params: { resolution: "reject" }.to_json, headers: headers
       expect(response).to have_http_status(:not_found)
 
@@ -112,10 +113,10 @@ RSpec.describe "Api::V1::FlagAppeals" do
   end
 
   describe "PATCH /api/flag_appeals/:id (approve clause & human-ban floor)" do
-    let!(:auto_appeal) { create_auto_flagged_appeal }
+    let_it_be(:auto_appeal, refind: true) { create_auto_flagged_appeal }
 
     context "with the 6-tier sub-permission caller matrix" do
-      let(:second_auto_appeal) { create_auto_flagged_appeal }
+      let_it_be(:second_auto_appeal, refind: true) { create_auto_flagged_appeal }
       let(:matrix_resource_class) { FlagAppeal }
       let(:matrix_clause) { "approve" }
       let(:matrix_headers) { v1_headers }
@@ -136,54 +137,20 @@ RSpec.describe "Api::V1::FlagAppeals" do
       it_behaves_like "a 6-tier sub-permission caller matrix"
     end
 
-    it "refuses restricted approval of human-banned, Spammer-noted, human-vomited, spam-marked, and self appeals",
+    # Full human-ban / moderator-flag floor matrix is covered in spec/services/flag_appeals/resolve_spec.rb.
+    it "enforces restricted human-ban and self-appeal HTTP floors while allowing unrestricted admin approval",
        :aggregate_failures do
       bot = grant_bot(%w[approve reject])
       headers = v1_headers.merge("api-key" => create(:api_secret, user: bot).secret)
-
       human_banned = create(:user, :suspended)
       human_ban_appeal = create(:flag_appeal, user: human_banned, appealable: human_banned)
-
-      spammer_noted_appeal = create_auto_flagged_appeal
-      Note.create!(author_id: create(:user, :admin).id, noteable: spammer_noted_appeal.user,
-                   reason: "Spammer", content: "Confirmed spammer")
-
-      human_vomit_appeal = create_auto_flagged_appeal
-      create(:reaction, category: "vomit", reactable: human_vomit_appeal.user, user: create(:user, :trusted))
-
-      confirmed_article_vomit_appeal = create_auto_flagged_appeal
-      other_article = create(:article, user: confirmed_article_vomit_appeal.user)
-      create(:reaction, category: "vomit", status: "confirmed", reactable: other_article, user: mascot)
-
-      human_article_vomit_appeal = create_auto_flagged_appeal
-      human_flagged_article = create(:article, user: human_article_vomit_appeal.user)
-      create(:reaction, category: "vomit", status: "valid", reactable: human_flagged_article,
-                        user: create(:user, :trusted))
-
-      spam_marked_article_owner = create(:user)
-      spam_marked_article = create(:article, user: spam_marked_article_owner, published: false,
-                                             automod_label: "clear_and_obvious_spam", marked_as_spam_at: Time.current)
-      AuditLog.create!(
-        user_id: mascot.id,
-        category: Appeals::Resolver::AUTOMATIC_BLOCK_CATEGORY,
-        slug: "automatic_suspended",
-        data: { "target_user_id" => spam_marked_article_owner.id,
-                "unpublished_article_ids" => [spam_marked_article.id] },
-      )
-      spam_marked_article_appeal = create(:flag_appeal, user: spam_marked_article_owner,
-                                                        appealable: spam_marked_article)
-
-      spam_marked_user_appeal = create_auto_flagged_appeal
-      create(:article, user: spam_marked_user_appeal.user, published: false, marked_as_spam_at: Time.current)
-
       own_flagged_article = create(:article, user: bot, automod_label: "clear_and_obvious_spam")
       self_appeal = create(:flag_appeal, user: bot, appealable: own_flagged_article)
 
-      [human_ban_appeal, spammer_noted_appeal, human_vomit_appeal, confirmed_article_vomit_appeal,
-       human_article_vomit_appeal, spam_marked_article_appeal, spam_marked_user_appeal,
-       self_appeal].each do |blocked_appeal|
+      [human_ban_appeal, self_appeal].each do |blocked_appeal|
         patch api_flag_appeal_path(blocked_appeal), params: { resolution: "approve" }.to_json, headers: headers
         expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.headers["Cache-Control"]).to include("no-store")
         expect(blocked_appeal.reload.open?).to be(true)
       end
 
