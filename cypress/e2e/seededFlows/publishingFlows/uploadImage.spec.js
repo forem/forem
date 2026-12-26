@@ -73,7 +73,7 @@ describe('Upload image', () => {
 
       // Cancel the upload and check the placeholder is removed
       cy.findByRole('button', { name: 'Cancel image upload' }).click();
-      cy.get('@editorBody').should('have.value', '\n');
+      cy.get('@editorBody').should('have.value', '');
 
       // Mouseover on snackbar ensures it remains readable for test duration
       cy.findByTestId('snackbar').as('snackbar');
@@ -99,7 +99,7 @@ describe('Upload image', () => {
       );
 
       // Check placeholder is removed from text area
-      cy.get('@editorBody').should('have.value', '\n');
+      cy.get('@editorBody').should('have.value', '');
 
       // Mouseover on snackbar ensures it remains readable for test duration
       cy.findByTestId('snackbar').as('snackbar');
@@ -124,10 +124,12 @@ describe('Upload image', () => {
 
       // Check that when we continue typing after selecting an image, my cursor is after the placeholder text, which was inserted at my cursor position
       cy.get('@editorBody').should('have.focus').type(' more text ');
-      cy.get('@editorBody').should(
-        'have.value',
-        'one \n![Uploading image](...) more text two',
-      );
+      cy.get('@editorBody')
+        .invoke('val')
+        .should(
+          'match',
+          /^one \n!\[Uploading image\]\(\.\.\.\)<!--forem-image-upload:\d+--> more text two$/,
+        );
     });
 
     it('Uploads a cover image in the editor', () => {

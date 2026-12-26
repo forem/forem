@@ -232,11 +232,12 @@ export function processImageUpload(
   if (images.length > 0 && validateFileInputs()) {
     const payload = { image: images };
 
-    handleImageUploading();
+    const upload = handleImageUploading();
+    if (upload === null) return;
     generateMainImage({
       payload,
-      successCb: handleImageSuccess,
-      failureCb: handleImageFailure,
+      successCb: (response) => handleImageSuccess(response, upload),
+      failureCb: (error) => handleImageFailure(error, upload),
     });
   }
 }
