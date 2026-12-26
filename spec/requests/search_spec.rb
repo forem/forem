@@ -570,6 +570,36 @@ RSpec.describe "Search", :proper_status do
       expect(response.parsed_body["result"].first["reactable"]).to include("title" => "Title")
     end
 
+    it "returns the same stable page order for native and Ruby responses", :aggregate_failures do
+      saved_at = 1.day.ago
+      reactions = create_list(:article, 2, with_tags: false).map do |article|
+        create(:reaction, category: :readinglist, reactable: article, created_at: saved_at)
+      end
+
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("DESYNC_TIMEZONE").and_return("true")
+      Time.use_zone("UTC") do
+        allow(ForemNative).to receive(:serialize_search_reading_list_json).and_call_original
+
+        native_bodies = reactions.reverse.each_with_index.map do |reaction, page|
+          get search_reactions_path, params: { page: page, per_page: 1 }
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"]).to contain_exactly(hash_including("id" => reaction.id))
+          expect(response.parsed_body["total"]).to eq(2)
+          response.body
+        end
+
+        expect(ForemNative).to have_received(:serialize_search_reading_list_json).twice
+        allow(ForemNative).to receive(:available?).and_return(false)
+
+        native_bodies.each_with_index do |body, page|
+          get search_reactions_path, params: { page: page, per_page: 1 }
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to eq(body)
+        end
+      end
+    end
+
     context "when filtering by subforem" do
       let(:subforem_a) { create(:subforem, domain: "community-a.example.com", discoverable: true) }
       let(:subforem_b) { create(:subforem, domain: "community-b.example.com", discoverable: true) }
