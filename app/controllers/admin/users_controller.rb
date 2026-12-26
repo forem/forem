@@ -779,9 +779,13 @@ new_email = user_params[:email].to_s.strip.presence
 
     # Prepares bounded user records, pagination counts, and filter organizations for the HTML index.
     def index_for_html
+      base_relation = User.registered
+      if params[:role].present?
+        base_relation = base_relation.where(id: User.with_role(params[:role], :any).select(:id))
+      end
+
       users_scope = Admin::UsersQuery.call(
-        relation: User.registered,
-        role: params[:role],
+        relation: base_relation,
         search: params[:search],
         roles: params[:role].present? ? nil : params[:roles],
         statuses: params[:role].present? ? nil : params[:statuses],
@@ -789,7 +793,7 @@ new_email = user_params[:email].to_s.strip.presence
         joining_end: params[:joining_end],
         date_format: params[:date_format],
         organizations: params[:organizations],
-      )
+      ).except(:distinct)
 
       @users = users_scope.select(INDEX_ATTRIBUTES).preload(:roles, :organizations)
         .page(params[:page]).per(USERS_PER_PAGE)
