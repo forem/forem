@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SpamReports::Submit do
-  let(:reporter) { create(:user) }
-  let(:target) { create(:user) }
+  let_it_be(:reporter, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:target, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:url) { URL.url(target.path) }
 
   def submit(reported_url: url, evidence_url: nil)
@@ -38,8 +42,8 @@ RSpec.describe SpamReports::Submit do
   end
 
   it "rejects unregistered user profiles and unpublished articles", :aggregate_failures do
-    unregistered = create(:user, registered: false)
-    draft_article = create(:article, published: false)
+    unregistered = create(:user, :without_profile, profile_image: nil, registered: false)
+    draft_article = create(:article, user: target, published: false, with_tags: false, with_main_image: false)
 
     expect { submit(reported_url: URL.url(unregistered.path)) }.to raise_error(ActiveRecord::RecordInvalid)
     expect { submit(reported_url: URL.url(draft_article.path)) }.to raise_error(ActiveRecord::RecordInvalid)
@@ -60,7 +64,7 @@ RSpec.describe SpamReports::Submit do
     first_report = submit
     expect(submit).to eq(first_report)
 
-    other_target = create(:user)
+    other_target = create(:user, :without_profile, profile_image: nil)
     expect { submit(reported_url: URL.url(other_target.path)) }.to raise_error(RateLimitChecker::LimitReached)
   end
 end
