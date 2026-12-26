@@ -102,7 +102,7 @@ gem "request_store", "~> 1.7" # RequestStore gives you per-request global storag
 gem "reverse_markdown", "~> 2.1" # Map simple html back into markdown
 gem "rolify", "~> 6.0" # Very simple Roles library
 gem "rss", "~> 0.2.9" # Ruby's standard library for RSS
-gem "rubyzip", "~> 3.7" # Rubyzip is a ruby library for reading and writing zip files
+gem "rubyzip", "~> 2.4" # Rubyzip is a ruby library for reading and writing zip files
 gem "s3_direct_upload", "~> 0.1" # Direct Upload to Amazon S3
 gem "sentry-rails", "~> 5.19", require: false # Pilot: ships errors to Better Stack (Sentry-protocol compatible); loaded in config/application.rb
 gem "sentry-ruby", "~> 5.19", require: false # Pilot: see config/initializers/sentry.rb, runs alongside Honeybadger
