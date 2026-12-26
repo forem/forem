@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/customization/config" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
 
   describe "POST /admin/customization/config as a user" do
     before do
@@ -230,9 +233,6 @@ RSpec.describe "/admin/customization/config" do
 
       describe "Data Exports" do
         it "updates export_images_max_size_mb and rejects invalid values", :aggregate_failures do
-          get admin_config_path
-          expect(response.body).to include("settings_general[export_images_max_size_mb]")
-
           post admin_settings_general_settings_path, params: {
             settings_general: { export_images_max_size_mb: "250" }
           }
@@ -521,10 +521,11 @@ RSpec.describe "/admin/customization/config" do
       end
 
       describe "Post and Comment Permissions" do
-        it "renders both post and comment creation settings on the config page", :aggregate_failures do
+        it "renders data export and post/comment creation settings on the config page", :aggregate_failures do
           get admin_config_path
 
           expect(response).to have_http_status(:ok)
+          expect(response.body).to include("settings_general[export_images_max_size_mb]")
           expect(response.body).to include("Post and Comment Permissions")
           expect(response.body).to include("settings_general_limit_post_creation_to_admins")
           expect(response.body).to include("settings_general_limit_comment_creation_to_admins")

@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/advanced/feed_configs" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+
   let(:get_resource) { get admin_feed_configs_path }
   let(:params) do
     {
@@ -27,29 +33,19 @@ RSpec.describe "/admin/advanced/feed_configs" do
   end
 
   context "when the user is not an admin" do
-    let(:user) { create(:user) }
-
     before { sign_in user }
 
-    describe "GET /admin/advanced/feed_configs" do
-      it "blocks the request" do
-        expect { get_resource }.to raise_error(Pundit::NotAuthorizedError)
-      end
-    end
-
-    describe "POST /admin/advanced/feed_configs" do
-      it "blocks the request" do
-        expect { post_resource }.to raise_error(Pundit::NotAuthorizedError)
-      end
+    it "blocks GET and POST /admin/advanced/feed_configs", :aggregate_failures do
+      expect { get_resource }.to raise_error(Pundit::NotAuthorizedError)
+      expect { post_resource }.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 
   context "when the user is a super admin" do
-    let(:super_admin) { create(:user, :super_admin) }
-    let!(:top_config) do
+    let_it_be(:top_config, refind: true) do
       create(:feed_config, feed_success_score: 95.5, feed_impressions_count: 5000, ai_disclosure_matching_weight: 10.0)
     end
-    let!(:other_config) do
+    let_it_be(:other_config, refind: true) do
       create(:feed_config, feed_success_score: 50.0, feed_impressions_count: 1000, ai_disclosure_matching_weight: 5.0)
     end
 
@@ -100,7 +96,8 @@ RSpec.describe "/admin/advanced/feed_configs" do
         expect(response.body).not_to include("Feed Config ##{low_impression_config.id}</h2>")
       end
 
-      it "excludes archived feed configs from index and top performer by default" do
+      it "excludes archived configs by default, supports mode=archived and mode=all, and skips active pool badges",
+         :aggregate_failures do
         archived_config = create(
           :feed_config,
           feed_success_score: 999.0,
@@ -111,17 +108,10 @@ RSpec.describe "/admin/advanced/feed_configs" do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Feed Config ##{top_config.id}")
         expect(response.body).not_to include("##{archived_config.id}</a>")
-      end
 
-      it "supports filtering by status via mode=archived and mode=all" do
-        archived_config = create(
-          :feed_config,
-          feed_success_score: 999.0,
-          feed_impressions_count: 5000,
-          archived: true,
-        )
-        get admin_feed_configs_path(mode: "archived")
+        queries = collect_feed_config_queries { get admin_feed_configs_path(mode: "archived") }
         expect(response).to have_http_status(:ok)
+        expect(queries.size).to eq(3)
         expect(response.body).to include("##{archived_config.id}</a>")
         expect(response.body).not_to include("##{other_config.id}</a>")
 
@@ -158,8 +148,9 @@ RSpec.describe "/admin/advanced/feed_configs" do
         initial_version = memory_cache.read(version_key)
         expect(memory_cache.exist?("#{key_prefix}/#{initial_version}")).to be(true)
 
+        bucket = top_config.targeting_bucket
         warm_index_queries = collect_feed_config_queries do
-          get admin_feed_configs_path(filter: top_config.targeting_bucket, sort: "newest")
+          get admin_feed_configs_path(filter: bucket, sort: "newest")
         end
         expect(response).to have_http_status(:ok)
         expect(warm_index_queries.size).to eq(1)
@@ -185,7 +176,7 @@ RSpec.describe "/admin/advanced/feed_configs" do
 
         # Verify unauthorized users remain blocked on index and show even when the summary cache is warm.
         sign_out super_admin
-        sign_in create(:user)
+        sign_in user
         expect { get admin_feed_configs_path }.to raise_error(Pundit::NotAuthorizedError)
         expect { get admin_feed_config_path(top_config) }.to raise_error(Pundit::NotAuthorizedError)
       end
@@ -237,15 +228,6 @@ RSpec.describe "/admin/advanced/feed_configs" do
         get admin_feed_configs_path(mode: "all", page: 2)
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("##{created_config.id}</a>")
-      end
-
-      it "skips active pool badges when mode=archived", :aggregate_failures do
-        create(:feed_config, archived: true, feed_success_score: 80.0, feed_impressions_count: 500)
-
-        queries = collect_feed_config_queries { get admin_feed_configs_path(mode: "archived") }
-
-        expect(response).to have_http_status(:ok)
-        expect(queries.size).to eq(3)
       end
     end
 
