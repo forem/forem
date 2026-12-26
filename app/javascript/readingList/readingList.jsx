@@ -1,4 +1,4 @@
-import { h, Component, Fragment } from 'preact';
+import { h, Component, createRef, Fragment } from 'preact';
 import PropTypes from 'prop-types';
 
 import {
@@ -20,6 +20,7 @@ import { BREAKPOINTS } from '@components/useMediaQuery';
 import { debounceAction } from '@utilities/debounceAction';
 import { ButtonNew as Button, Link } from '@crayons';
 import { request } from '@utilities/http';
+import { locale } from '@utilities/locale';
 
 const NO_RESULTS_WITH_FILTER_MESSAGE = 'Nothing with this filter 🤔';
 const STATUS_VIEW_VALID = 'valid,confirmed';
@@ -53,6 +54,8 @@ export class ReadingList extends Component {
       hitsPerPage: 80,
       items: [],
       itemsLoaded: false,
+      loading: true,
+      searchError: null,
       itemsTotal: 0,
       availableTags: [],
       selectedTag: '',
@@ -71,24 +74,48 @@ export class ReadingList extends Component {
     this.clearSelectedTags = clearSelectedTags.bind(this);
   }
 
-  async componentDidMount() {
+  componentDidMount() {
+    this.loadInitialItems();
+  }
+
+  loadInitialItems = () => {
     const { statusView } = this.state;
 
-    await this.performInitialSearch({
+    return this.performInitialSearch({
       searchOptions: { status: `${statusView}` },
-    });
-
-    const persistedAvailableTag = checkForPersistedTag(this.state.availableTags);
-    if (persistedAvailableTag) {
-      this.selectTag({
-        target: {
-          value: persistedAvailableTag,
-          skipPushState: true,
+      onSuccess: (availableTags) => {
+        const persistedAvailableTag = checkForPersistedTag(availableTags);
+        if (persistedAvailableTag) {
+          this.selectTag({
+            target: {
+              value: persistedAvailableTag,
+              skipPushState: true,
+            },
+            preventDefault() {},
+          });
+        }
       },
-        preventDefault(){},
-      });
+    });
+  };
+
+  resultsRef = createRef();
+
+  retrySearch = (event) => {
+    if (event.currentTarget === document.activeElement) {
+      this.resultsRef.current?.focus();
     }
-  }
+
+    const { searchError, query, selectedTag, statusView } = this.state;
+    if (searchError === 'initial') {
+      return this.loadInitialItems();
+    }
+
+    return this.search(query, {
+      page: 0,
+      tags: selectedTag ? [selectedTag] : [],
+      statusView,
+    });
+  };
 
   toggleStatusView = (event) => {
     event.preventDefault();
@@ -149,10 +176,21 @@ export class ReadingList extends Component {
   }
 
   renderEmptyItems() {
-    const { itemsLoaded, selectedTag = '', query } = this.state;
-    const showMessage = selectedTag.length === 0 && query.length === 0;
+    const { searchError, selectedTag, query } = this.state;
+    const showMessage = !selectedTag && !query;
 
-    if (itemsLoaded && this.statusViewValid()) {
+    if (searchError) {
+      return (
+        <div className="align-center p-9 py-10 color-base-80">
+          <p role="alert" className="fw-bold fs-l mb-4">
+            {locale('core.reading_list_load_error')}
+          </p>
+          <Button onClick={this.retrySearch}>{locale('core.retry')}</Button>
+        </div>
+      );
+    }
+
+    if (this.statusViewValid()) {
       return (
         <section className="align-center p-9 py-10 color-base-80">
           <h2 className="fw-bold fs-l">
@@ -198,7 +236,7 @@ export class ReadingList extends Component {
       availableTags,
       selectedTag = '',
       showLoadMoreButton,
-      loading = false,
+      loading,
     } = this.state;
 
     const isStatusViewValid = this.statusViewValid();
@@ -211,7 +249,7 @@ export class ReadingList extends Component {
       >
         <header className="crayons-page-header block s:flex">
           <div className="flex justify-between items-center flex-1 mb-2 s:mb-0">
-            <h1 class="crayons-title flex-1">
+            <h1 id="reading-list-title" class="crayons-title flex-1">
               {isStatusViewValid ? 'Reading list' : 'Archive'}
               {itemsLoaded ? ` (${itemsTotal})` : ''}
             </h1>
@@ -269,7 +307,13 @@ export class ReadingList extends Component {
                     />
                   </div>
                 )}
-                <section className="crayons-layout__content crayons-card pb-4" style={{ minHeight: 'calc(100vh - 146px)' }}>
+                <section
+                  ref={this.resultsRef}
+                  aria-labelledby="reading-list-title"
+                  tabIndex={-1}
+                  className="crayons-layout__content crayons-card pb-4"
+                  style={{ minHeight: 'calc(100vh - 146px)' }}
+                >
                   {items.length > 0 ? (
                     <Fragment>
                       <ItemList

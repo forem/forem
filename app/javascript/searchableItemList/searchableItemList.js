@@ -15,6 +15,7 @@ export function onSearchBoxType(event) {
 
   component.setState({ page: 0 });
   component.search(query, {
+    page: 0,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
     appendItems: false,
@@ -25,12 +26,15 @@ export function selectTag(event) {
   event.preventDefault();
   const { value, dataset, skipPushState } = event.target;
   const selectedTagOrAll = value ?? dataset.tag;
-  const selectedTag = selectedTagOrAll?.match(/all tags/i) ? null : selectedTagOrAll;
+  const selectedTag = selectedTagOrAll?.match(/all tags/i)
+    ? ''
+    : selectedTagOrAll || '';
   const component = this;
   const { query, statusView } = component.state;
 
   component.setState({ selectedTag, page: 0, items: [] });
   component.search(query, {
+    page: 0,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
     appendItems: false,
@@ -52,46 +56,78 @@ export function clearSelectedTags(event) {
   const component = this;
   const { query, statusView } = component.state;
   component.setState({ selectedTag: '', page: 0, items: [] });
-  component.search(query, { tags: [], statusView, appendItems: false });
+  component.search(query, { page: 0, tags: [], statusView, appendItems: false });
+}
+
+const activeSearches = new WeakMap();
+
+function failSearch(component, request, error, searchError) {
+  window.Honeybadger?.notify(error);
+  if (activeSearches.get(component) !== request) return;
+  activeSearches.delete(component);
+  component.setState({
+    loading: false,
+    searchError,
+    ...(searchError && {
+      items: [],
+      itemsLoaded: false,
+      itemsTotal: 0,
+      showLoadMoreButton: false,
+    }),
+  });
 }
 
 // Perform the initial search
-export async function performInitialSearch({ searchOptions = {} }) {
+export async function performInitialSearch({ searchOptions = {}, onSuccess }) {
   const component = this;
   const { hitsPerPage } = component.state;
   const dataHash = { page: 0, per_page: hitsPerPage };
 
-  component.setState({ loading: true });
+  component.setState({ loading: true, searchError: null });
 
   if (searchOptions.status) {
     dataHash.status = searchOptions.status.split(',');
   }
 
   const responsePromise = fetchSearch('reactions', dataHash);
-  return responsePromise.then((response) => {
-    const reactions = response.result;
-    // FIXME: [@rhymes] the list of tags in the left column of the reading list
-    // is populated with only the tags belonging to items in the first page
-    const availableTags = [
-      ...new Set(reactions.flatMap((rxn) => rxn.reactable.tag_list)),
-    ].sort();
-    component.setState({
-      page: 0,
-      items: reactions,
-      itemsLoaded: true,
-      itemsTotal: response.total,
-      showLoadMoreButton: hitsPerPage < response.total,
-      availableTags,
-      loading: false,
-    });
-  });
+  activeSearches.set(component, responsePromise);
+  return responsePromise
+    .then((response) => {
+      const reactions = response.result;
+      // FIXME: [@rhymes] the list of tags in the left column of the reading list
+      // is populated with only the tags belonging to items in the first page
+      const availableTags = [
+        ...new Set(reactions.flatMap((rxn) => rxn.reactable.tag_list)),
+      ].sort();
+      if (activeSearches.get(component) !== responsePromise) {
+        component.setState({ availableTags });
+        return;
+      }
+      activeSearches.delete(component);
+      component.setState({
+        page: 0,
+        loading: false,
+        items: reactions,
+        itemsLoaded: true,
+        itemsTotal: response.total,
+        showLoadMoreButton: hitsPerPage < response.total,
+        availableTags,
+      });
+      onSuccess?.(availableTags);
+    })
+    .catch((error) => failSearch(component, responsePromise, error, 'initial'));
 }
 
 // Main search function
 export function search(query, { page, tags, statusView, appendItems = false }) {
   const component = this;
 
-  component.setState({ loading: true });
+  component.setState({
+    loading: true,
+    searchError: null,
+    query,
+    showLoadMoreButton: appendItems && component.state.showLoadMoreButton,
+  });
 
   // allow the page number to come from the calling function
   // we check `undefined` because page can be 0
@@ -115,35 +151,40 @@ export function search(query, { page, tags, statusView, appendItems = false }) {
   }
 
   const responsePromise = fetchSearch('reactions', dataHash);
-  return responsePromise.then((response) => {
-    const reactions = response.result;
+  activeSearches.set(component, responsePromise);
+  return responsePromise
+    .then((response) => {
+      if (activeSearches.get(component) !== responsePromise) return;
 
-    let items;
-    if (appendItems) {
-      // we append the new reactions at the bottom of the list, for pagination
-      items = [...existingItems, ...reactions];
-    } else {
-      items = reactions;
-    }
+      const reactions = response.result;
+      if (!Array.isArray(reactions)) {
+        throw new Error('Invalid reading list response');
+      }
+      const items = appendItems ? [...existingItems, ...reactions] : reactions;
 
-    component.setState({
-      query,
-      page: newPage,
-      items,
-      itemsTotal: response.total,
-      showLoadMoreButton: items.length < response.total,
-      loading: false,
-    });
-  });
+      activeSearches.delete(component);
+      component.setState({
+        page: newPage,
+        loading: false,
+        items,
+        itemsLoaded: true,
+        itemsTotal: response.total,
+        showLoadMoreButton: items.length < response.total,
+      });
+    })
+    .catch((error) =>
+      failSearch(component, responsePromise, error, appendItems ? null : 'search'),
+    );
 }
 
 // Retrieve the results in the next page
 export function loadNextPage() {
   const component = this;
+  if (activeSearches.has(component) || !component.state.showLoadMoreButton)
+    return;
 
   const { query, selectedTag, page, statusView } = component.state;
-  component.setState({ page: page + 1 });
-  component.search(query, {
+  return component.search(query, {
     page: page + 1,
     tags: selectedTag ? [selectedTag] : [],
     statusView,
