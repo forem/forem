@@ -61,6 +61,7 @@ export class Navigation extends Component {
         >
           <div class={`back-button-container ${hidePrev ? `hide-button` : ''}`}>
             <button
+              disabled={disabled}
               onClick={prev}
               data-testid="back-button"
               class="back-button"

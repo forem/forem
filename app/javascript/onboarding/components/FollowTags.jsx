@@ -1,7 +1,13 @@
 import { h, Component } from 'preact';
 import PropTypes from 'prop-types';
 
-import { getContentOfToken } from '../utilities';
+import {
+  getContentOfToken,
+  saveSelectedFollows,
+  sendFollowStepRequest,
+  submitFollowStep,
+} from '../utilities';
+import { locale } from '../../utilities/locale';
 import { Navigation } from './Navigation';
 
 export class FollowTags extends Component {
@@ -11,11 +17,14 @@ export class FollowTags extends Component {
     this.handleChange = this.handleChange.bind(this);
     this.handleClick = this.handleClick.bind(this);
     this.handleComplete = this.handleComplete.bind(this);
+    this.savedFollows = new Set();
 
     const emailState =
       document.body.dataset.default_email_optin_allowed === 'true';
     this.state = {
       allTags: [],
+      saving: false,
+      saveError: false,
       selectedTags: [],
       article: null,
       email_digest_periodic: emailState,
@@ -50,6 +59,7 @@ export class FollowTags extends Component {
   }
 
   handleContainerClick = () => {
+    if (this.followSubmissionInFlight) return;
     const checkbox = document.getElementById('email_digest_periodic');
     checkbox.checked = !checkbox.checked;
 
@@ -70,11 +80,13 @@ export class FollowTags extends Component {
   };
 
   handleChange = (event) => {
+    if (this.followSubmissionInFlight) return;
     const { name, checked } = event.target;
     this.setState({ [name]: checked });
   };
 
   handleClick(tag) {
+    if (this.followSubmissionInFlight) return;
     let { selectedTags } = this.state;
     if (!selectedTags.includes(tag)) {
       this.setState((prevState) => ({
@@ -91,50 +103,15 @@ export class FollowTags extends Component {
   }
 
   handleComplete() {
-    const csrfToken = getContentOfToken('csrf-token');
     const { selectedTags, email_digest_periodic } = this.state;
-
-    Promise.all(
-      selectedTags.map((tag) =>
-        fetch('/follows', {
-          method: 'POST',
-          headers: {
-            'X-CSRF-Token': csrfToken,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            followable_type: 'Tag',
-            followable_id: tag.id,
-            verb: 'follow',
-          }),
-          credentials: 'same-origin',
-        }),
-      ),
-    )
-      .then(() => {
-        if (email_digest_periodic) {
-          return fetch('/onboarding/notifications', {
-            method: 'PATCH',
-            headers: {
-              'X-CSRF-Token': csrfToken,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              notifications: {
-                email_digest_periodic: this.state.email_digest_periodic,
-              },
-            }),
-            credentials: 'same-origin',
-          });
-        }
-        return Promise.resolve();
-      })
-      .then((response) => {
-        if (!email_digest_periodic || response.ok) {
-          const { next } = this.props;
-          next();
-        }
-      });
+    return submitFollowStep(this, async () => {
+      await saveSelectedFollows(selectedTags, 'Tag', this.savedFollows);
+      if (email_digest_periodic) {
+        await sendFollowStepRequest('/onboarding/notifications', 'PATCH', {
+          notifications: { email_digest_periodic },
+        });
+      }
+    });
   }
 
   renderFollowCount() {
@@ -180,6 +157,11 @@ export class FollowTags extends Component {
           aria-labelledby="title"
           aria-describedby="subtitle"
         >
+          {this.state.saveError && (
+            <p role="alert" className="crayons-notice crayons-notice--danger m-2">
+              {locale('core.onboarding_follow_save_failed')}
+            </p>
+          )}
           <div className="onboarding-content onboarding-content__tags toggle-bottom ">
             <header className="onboarding-content-header">
               <h1 id="title" className="title">
@@ -199,6 +181,7 @@ export class FollowTags extends Component {
                     className={`onboarding-tags__item ${
                       selected ? 'onboarding-tags__item--selected' : ''
                     }`}
+                    aria-disabled={this.state.saving}
                     aria-label={`Follow ${tag.name}`}
                     key={tag.id}
                     onClick={() => this.handleClick(tag)}
@@ -227,6 +210,7 @@ export class FollowTags extends Component {
                         type="checkbox"
                         checked={selected}
                         tabindex="-1"
+                        disabled={this.state.saving}
                       />
                     </div>
                   </div>
@@ -241,6 +225,7 @@ export class FollowTags extends Component {
             onClick={this.handleContainerClick}
             onKeyDown={this.handleContainerKeyDown}
             role="button"
+            aria-disabled={this.state.saving}
             tabIndex="0"
           >
             <span class="onboarding-email-digest__rectangle" />
@@ -253,6 +238,7 @@ export class FollowTags extends Component {
                         <input
                           type="checkbox"
                           id="email_digest_periodic"
+                          disabled={this.state.saving}
                           name="email_digest_periodic"
                           checked={email_digest_periodic}
                           onChange={this.handleChange}
@@ -278,6 +264,7 @@ export class FollowTags extends Component {
           <Navigation
             prev={prev}
             next={this.handleComplete}
+            disabled={this.state.saving}
             canSkip={canSkip}
             slidesCount={slidesCount}
             currentSlideIndex={currentSlideIndex}

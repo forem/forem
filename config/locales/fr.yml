@@ -133,6 +133,7 @@ fr:
       one: "%{count} personne"
       other: "%{count} personnes"
     not_following: "Vous ne suivez personne"
+    onboarding_follow_save_failed: "Vos abonnements n’ont pas pu être enregistrés. Veuillez réessayer."
     following_everyone: "Vous suivez %{details} (toutes)"
     you_are_following: "Vous suivez"
     and: "et"
