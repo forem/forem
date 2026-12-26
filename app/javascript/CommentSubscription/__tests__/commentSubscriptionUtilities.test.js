@@ -34,6 +34,12 @@ describe('Comment Subscription Utilities', () => {
       expect(subscriptionStatus).toEqual(JSON.parse(response));
     });
 
+    it('treats an HTTP error with a JSON body as a failed lookup', async () => {
+      fetch.mockResponseOnce('{"error":"Service unavailable"}', { status: 503 });
+      const subscriptionStatus = await getCommentSubscriptionStatus(articleID);
+      expect(subscriptionStatus).toBeInstanceOf(Error);
+    });
+
     it('should return a friendly error message when it fails', async () => {
       fetch.mockResponse('<html>...some error page</html>');
 
