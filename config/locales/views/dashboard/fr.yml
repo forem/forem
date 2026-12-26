@@ -8,6 +8,8 @@ fr:
       load_more: "Afficher la suite"
       load_more_error: "Impossible de charger la suite."
       retry_counts: "Recharger les totaux"
+      refresh_list: "Actualiser la liste"
+      refresh_list_message: "La liste a peut-être changé. Actualisez-la pour continuer."
       number_format:
         separator: ","
         delimiter: " "

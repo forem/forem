@@ -8,7 +8,7 @@ export function createLoader(
   let current;
   lifetime.addEventListener('abort', () => current?.abort(), { once: true });
 
-  return async (...args) => {
+  const run = async (...args) => {
     if (lifetime.aborted) return;
     current?.abort();
     const request = new AbortController();
@@ -40,4 +40,6 @@ export function createLoader(
       }
     }
   };
+  run.cancel = () => current?.abort();
+  return run;
 }
