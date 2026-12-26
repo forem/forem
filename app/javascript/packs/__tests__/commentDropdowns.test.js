@@ -81,6 +81,7 @@ describe('commentDropdowns pack', () => {
 
     window.fetch = jest.fn(() =>
       Promise.resolve({
+        ok: true,
         text: () => Promise.resolve('<div class="preview-card">Loaded</div>'),
       }),
     );
@@ -144,5 +145,94 @@ describe('commentDropdowns pack', () => {
     await Promise.resolve();
 
     expect(querySpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'an HTTP error',
+      {
+        ok: false,
+        text: async () => '<div class="error-page">Service unavailable</div>',
+      },
+    ],
+    [
+      'a redirect',
+      {
+        ok: true,
+        redirected: true,
+        text: async () => '<div class="error-page">Sign in</div>',
+      },
+    ],
+    ['an empty response', { ok: true, text: async () => '' }],
+  ])(
+    'does not install %s as a profile preview',
+    async (_description, response) => {
+      document.body.innerHTML = '<div id="comment-trees-container"></div>';
+      window.fetch = jest.fn().mockResolvedValue(response);
+      jest.isolateModules(() => {
+        require('../commentDropdowns');
+      });
+      const container = document.getElementById('comment-trees-container');
+      container.insertAdjacentHTML(
+        'beforeend',
+        buildCommentHtml(1, { withPlaceholder: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(
+        container.querySelector('.preview-card-placeholder'),
+      ).not.toBeNull();
+      expect(container.querySelector('.error-page')).toBeNull();
+      expect(
+        document.getElementById('comment-profile-preview-trigger-1').dataset
+          .initialized,
+      ).toBeUndefined();
+    },
+  );
+
+  it('ignores a fetched profile card after the associated comment disappears', async () => {
+    document.body.innerHTML = '<div id="comment-trees-container"></div>';
+    let resolveFetch;
+    window.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    jest.isolateModules(() => {
+      require('../commentDropdowns');
+    });
+    const container = document.getElementById('comment-trees-container');
+    container.insertAdjacentHTML(
+      'beforeend',
+      buildCommentHtml(1, { withPlaceholder: true }),
+    );
+    await Promise.resolve();
+    const comment = document.getElementById('comment-1');
+    comment.remove();
+    resolveFetch({
+      ok: true,
+      text: async () => '<div class="preview-card">Loaded</div>',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(comment.querySelector('.preview-card-placeholder')).not.toBeNull();
+    expect(comment.querySelector('.preview-card')).toBeNull();
+  });
+
+  it('leaves the comment intact when loading the preview fails', async () => {
+    document.body.innerHTML = '<div id="comment-trees-container"></div>';
+    window.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
+    jest.isolateModules(() => {
+      require('../commentDropdowns');
+    });
+    const container = document.getElementById('comment-trees-container');
+    container.insertAdjacentHTML(
+      'beforeend',
+      buildCommentHtml(1, { withPlaceholder: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container.querySelector('.preview-card-placeholder')).not.toBeNull();
+    expect(
+      document.getElementById('comment-dropdown-trigger-1').dataset.initialized,
+    ).toBe('true');
   });
 });
