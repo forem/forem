@@ -72,6 +72,64 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
     expect(article.co_author_invitations.pluck(:user_id)).to contain_exactly(*invitees.drop(1).map(&:id), follower.id)
   end
 
+  context "when two article edits prepare before either applies" do
+    let(:later_article) { Article.find(article.id) }
+
+    it "withdraws invitations and credit added by the earlier edit", :aggregate_failures do
+      invitees = Array.new(CoAuthorInvitation::MAX_PER_ARTICLE) { create_follower }
+      earlier = described_class.new(article, invitees.map(&:id))
+      later = described_class.new(later_article, [follower.id])
+      expect(earlier.prepare).to be(true)
+      expect(later.prepare).to be(true)
+
+      article.save!
+      earlier.apply
+      invitation = article.co_author_invitations.find_by!(user_id: invitees.first.id)
+      expect(CoAuthorInvitations::Accept.call(invitation)).to be(true)
+
+      later_article.save!
+      later.apply
+
+      expect(article.co_author_invitations.active.pluck(:user_id)).to eq([follower.id])
+      expect(article.reload.co_author_ids).to eq([])
+    end
+
+    it "creates a pending invitation for an invitee withdrawn by the earlier edit", :aggregate_failures do
+      create(:co_author_invitation, :accepted, article: article, user: follower)
+      article.reload
+      earlier = described_class.new(article, [])
+      later = described_class.new(later_article, [follower.id])
+      expect(earlier.prepare).to be(true)
+      expect(later.prepare).to be(true)
+
+      article.save!
+      earlier.apply
+      later_article.save!
+      later.apply
+
+      expect(article.co_author_invitations.pending.pluck(:user_id)).to eq([follower.id])
+      expect(article.reload.co_author_ids).to eq([])
+    end
+
+    it "does not resend an invitation declined after the later edit prepared" do
+      earlier = described_class.new(article, [follower.id])
+      later = described_class.new(later_article, [follower.id])
+      expect(earlier.prepare).to be(true)
+      expect(later.prepare).to be(true)
+
+      article.save!
+      earlier.apply
+      invitation = article.co_author_invitations.find_by!(user_id: follower.id)
+      expect(CoAuthorInvitations::Decline.call(invitation)).to be(true)
+
+      later_article.save!
+      later.apply
+
+      expect(invitation.reload).to be_declined
+      expect(article.co_author_invitations.count).to eq(1)
+    end
+  end
+
   context "when the invitee responds between #prepare and #apply" do
     let!(:invitation) { create(:co_author_invitation, article: article, user: follower) }
 
@@ -93,6 +151,28 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
     it "keeps the invitation of someone who just declined" do
       withdraw_while { |fresh_invitation| CoAuthorInvitations::Decline.call(fresh_invitation) }
 
+      expect(invitation.reload).to be_declined
+    end
+
+    it "refreshes the saved article's credits when a kept invitee declines", :aggregate_failures do
+      invitation.update!(status: :accepted, responded_at: Time.current)
+      article.update!(co_author_ids: [follower.id])
+      article.body_markdown = "Updated article body"
+
+      result = described_class.new(article, [follower.id])
+      expect(result.prepare).to be(true)
+      article.save!
+      saved_changes = article.saved_changes.dup
+      expect(saved_changes).to include("body_markdown")
+
+      expect(CoAuthorInvitations::Decline.call(CoAuthorInvitation.find(invitation.id))).to be(true)
+      expect(article.co_author_ids).to eq([follower.id])
+      expect(Article.find(article.id).co_author_ids).to eq([])
+
+      result.apply
+
+      expect(article.co_author_ids).to eq([])
+      expect(article.saved_changes).to eq(saved_changes)
       expect(invitation.reload).to be_declined
     end
 
