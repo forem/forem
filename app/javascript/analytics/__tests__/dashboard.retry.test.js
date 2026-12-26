@@ -245,6 +245,66 @@ describe('Analytics loading and recovery', () => {
     ).toBe('page');
   });
 
+  it('requests the server lifetime floor when Infinity is selected before Week resolves and on retry', async () => {
+    const { callDashboardAPI: actualCallDashboardAPI } =
+      jest.requireActual('../client');
+    const originalFetch = window.fetch;
+    let finishWeek;
+    const response = {
+      ...emptyData,
+      start_date_floor: '2018-01-01',
+      historical: {
+        '2018-01-01': {
+          comments: { total: 1 },
+          reactions: { total: 1, readinglist: 0 },
+          page_views: { total: 12 },
+          follows: { total: 0 },
+        },
+      },
+    };
+    window.fetch = jest
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishWeek = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: 'Unavailable' }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => response });
+    callDashboardAPI.mockImplementation(actualCallDashboardAPI);
+
+    try {
+      initCharts({ organizationId: 42, articleId: 7 });
+      document.getElementById('infinity-button').click();
+      await flushMicrotasks();
+      expect(window.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+      expect(error().hidden).toBe(false);
+
+      retry();
+      await flushMicrotasks();
+      finishWeek({ ok: true, json: async () => emptyData });
+      await flushMicrotasks();
+
+      expect(window.fetch).toHaveBeenCalledTimes(3);
+      expect(window.fetch.mock.calls[1][0]).toBe(
+        '/api/analytics/dashboard?organization_id=42&article_id=7',
+      );
+      expect(window.fetch.mock.calls[2][0]).toBe(
+        '/api/analytics/dashboard?organization_id=42&article_id=7',
+      );
+      expect(error().hidden).toBe(true);
+      expect(
+        document.querySelector('#readers-card .featured-stat').textContent,
+      ).toBe('12');
+    } finally {
+      window.fetch = originalFetch;
+    }
+  });
+
   it('recovers from a runtime failure and repeated HTTP errors with one request per retry', async () => {
     loadApexCharts.mockRejectedValueOnce(new Error('runtime load failed'));
     initCharts({ articleId: 6 });
@@ -320,8 +380,6 @@ describe('Analytics loading and recovery', () => {
     document.getElementById('infinity-button').click();
     await flushMicrotasks();
     expect(callDashboardAPI.mock.calls[2][1]).toEqual({ organizationId: '99' });
-    expect(callDashboardAPI.mock.calls[2][0].toISOString().slice(0, 10)).toBe(
-      '2019-04-01',
-    );
+    expect(callDashboardAPI.mock.calls[2][0]).toBeUndefined();
   });
 });

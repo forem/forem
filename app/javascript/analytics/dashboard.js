@@ -792,7 +792,10 @@ function clearCharts() {
 
 function startDate(button, floor) {
   const date = new Date();
-  if (button.id === 'infinity-button') return new Date(floor || '2019-04-01');
+  if (button.id === 'infinity-button') {
+    // The dashboard endpoint uses the scope's lifetime floor when start is omitted.
+    return floor ? new Date(floor) : undefined;
+  }
   if (button.id === 'month-button') date.setMonth(date.getMonth() - 1);
   else date.setDate(date.getDate() - 7);
   return date;
