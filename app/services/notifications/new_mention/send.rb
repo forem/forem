@@ -85,8 +85,11 @@ module Notifications
       end
 
       def skip_notification?
-        mention.mentionable.score.negative? ||
-          Spam::Handler.active_spam_reaction_for?(reactable: mention.mentionable)
+        mentionable = mention&.mentionable
+        return true unless mentionable
+
+        mentionable.score.to_i.negative? ||
+          Spam::Handler.active_spam_reaction_for?(reactable: mentionable)
       end
 
       def json_data
