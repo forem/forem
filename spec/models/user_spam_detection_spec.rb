@@ -1,18 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "User spam detection", type: :model do
+RSpec.describe User do
   describe "spam detection callback" do
-    let(:user) { create(:user, email: "test@spamdomain.com") }
-    let!(:spam_user1) { create(:user, email: "user1@spamdomain.com", created_at: 1.week.ago) }
-    let!(:spam_user2) { create(:user, email: "user2@spamdomain.com", created_at: 1.week.ago) }
-    let!(:spam_user3) { create(:user, email: "user3@spamdomain.com", created_at: 1.week.ago) }
-
-    before do
-      # Set up spam users with spam roles
-      [spam_user1, spam_user2, spam_user3].each do |spam_user|
-        spam_user.add_role(:spam)
-        spam_user.update!(registered_at: 1.week.ago, updated_at: 1.week.ago)
-      end
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil, email: "test@example.org")
     end
 
     context "when user gets spam role" do
@@ -34,10 +27,13 @@ RSpec.describe "User spam detection", type: :model do
     end
 
     context "when domain should be skipped" do
-      let(:user) { create(:user, email: "test@gmail.com") }
+      let(:user) do
+        shared_domain = Spam::DomainDetector::POPULAR_SHARED_DOMAINS.first
+        create(:user, :without_profile, profile_image: nil, email: "test@#{shared_domain}")
+      end
 
       it "does not block popular domains" do
-        expect { user.add_role(:spam) }.not_to change { BlockedEmailDomain.count }
+        expect { user.add_role(:spam) }.not_to change(BlockedEmailDomain, :count)
       end
     end
   end

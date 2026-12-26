@@ -1,18 +1,27 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Spam::ReactionRingDetectionWorker, type: :worker do
-  let(:user) { create(:user) }
-  let(:author) { create(:user) }
-
-  before do
-    allow(Spam::ReactionRingDetector).to receive(:new).and_call_original
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:articles) do
+    Array.new(5) do
+      create(:article, user: author, published: true, with_tags: false, with_main_image: false)
+    end
   end
 
-  def create_article_reactions(count, created_at: 2.months.ago)
-    Array.new(count) do
-      article = create(:article, user: author, published: true, tags: "")
-      create(:reaction, user: user, reactable: article, category: "like", created_at: created_at)
+  before_all do
+    articles.each do |article|
+      create(:reaction, user: user, reactable: article, category: "like", created_at: 2.months.ago)
     end
+  end
+
+  before do
+    stub_const("Spam::ReactionRingDetector::MIN_REACTIONS_THRESHOLD", 5)
+    allow(Spam::ReactionRingDetector).to receive(:new).and_call_original
   end
 
   describe "#perform" do
@@ -24,10 +33,7 @@ RSpec.describe Spam::ReactionRingDetectionWorker, type: :worker do
     end
 
     context "when user has insufficient reactions" do
-      before do
-        stub_const("Spam::ReactionRingDetector::MIN_REACTIONS_THRESHOLD", 5)
-        create_article_reactions(4)
-      end
+      before { user.reactions.last.destroy! }
 
       it "returns early without running detection" do
         described_class.new.perform(user.id)
@@ -36,7 +42,7 @@ RSpec.describe Spam::ReactionRingDetectionWorker, type: :worker do
     end
 
     context "when user is admin" do
-      let(:user) { create(:user, :admin) }
+      before { user.add_role(:admin) }
 
       it "returns early without running detection" do
         described_class.new.perform(user.id)
@@ -45,7 +51,7 @@ RSpec.describe Spam::ReactionRingDetectionWorker, type: :worker do
     end
 
     context "when user is trusted" do
-      let(:user) { create(:user, :trusted) }
+      before { user.add_role(:trusted) }
 
       it "returns early without running detection" do
         described_class.new.perform(user.id)
@@ -54,11 +60,7 @@ RSpec.describe Spam::ReactionRingDetectionWorker, type: :worker do
     end
 
     context "when user meets criteria for analysis" do
-      before do
-        stub_const("Spam::ReactionRingDetector::MIN_REACTIONS_THRESHOLD", 5)
-        create_article_reactions(5)
-        allow(Rails.logger).to receive(:info)
-      end
+      before { allow(Rails.logger).to receive(:info) }
 
       it "runs detection and logs when a ring is detected", :aggregate_failures do
         detector = instance_double(Spam::ReactionRingDetector, call: true)

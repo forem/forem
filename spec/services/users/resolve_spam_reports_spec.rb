@@ -1,13 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::ResolveSpamReports, type: :service do
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let(:article2) { create(:article, user: user) }
-  let(:article3) { create(:article, user: user2) }
-  let(:comment) { create(:comment, user: user, commentable: article2) }
-  let(:comment2) { create(:comment, user: user, commentable: article) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:article2, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:article3, refind: true) { create(:article, user: user2, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: user, commentable: article2) }
+  let_it_be(:comment2, refind: true) { create(:comment, user: user, commentable: article) }
 
   it "doesn't fail when user has no reports" do
     described_class.call(user)
@@ -18,12 +22,12 @@ RSpec.describe Users::ResolveSpamReports, type: :service do
   end
 
   context "with reports" do
-    let!(:rep) { spam_report(user.path) }
-    let!(:rep2) { spam_report(URL.url(user.path)) }
-    let!(:a_rep) { spam_report(article.path) }
-    let!(:a_rep2) { spam_report(URL.url(article2.path)) }
-    let!(:c_rep) { spam_report(comment.path) }
-    let!(:c_rep2) { spam_report(URL.url(comment2.path)) }
+    let_it_be(:rep, refind: true) { spam_report(user.path) }
+    let_it_be(:rep2, refind: true) { spam_report(URL.url(user.path)) }
+    let_it_be(:a_rep, refind: true) { spam_report(article.path) }
+    let_it_be(:a_rep2, refind: true) { spam_report(URL.url(article2.path)) }
+    let_it_be(:c_rep, refind: true) { spam_report(comment.path) }
+    let_it_be(:c_rep2, refind: true) { spam_report(URL.url(comment2.path)) }
 
     it "updates statused of the user's profile, article and comment reports", :aggregate_failures do
       described_class.call(user)
@@ -79,7 +83,7 @@ RSpec.describe Users::ResolveSpamReports, type: :service do
     end
 
     it "does not resolve prefix-matching usernames" do
-      similar_user = create(:user, username: "#{user.username}extra")
+      similar_user = create(:user, :without_profile, profile_image: nil, username: "#{user.username}extra")
       similar_rep = spam_report(URL.url(similar_user.path))
 
       described_class.call(user)
