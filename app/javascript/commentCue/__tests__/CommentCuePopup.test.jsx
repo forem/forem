@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
-import { render, fireEvent, createEvent } from '@testing-library/preact';
+import { render, fireEvent } from '@testing-library/preact';
 import { CommentCuePopup } from '../CommentCuePopup';
 
 function renderPopup(overrides = {}) {
@@ -19,7 +19,14 @@ function renderPopup(overrides = {}) {
 
 function finishLeaveAnimation(container) {
   const popup = container.querySelector('.comment-cue-popup--leaving');
-  if (popup) fireEvent(popup, createEvent.animationEnd(popup));
+  if (popup)
+    fireEvent(popup, animationEvent('animationend', 'comment-cue-popup-out'));
+}
+
+function animationEvent(type, animationName) {
+  const event = new Event(type);
+  Object.defineProperty(event, 'animationName', { value: animationName });
+  return event;
 }
 
 describe('CommentCuePopup', () => {
@@ -42,6 +49,38 @@ describe('CommentCuePopup', () => {
   it('calls onDismiss after the leave animation when the close button is clicked', () => {
     const { getByLabelText, container, onDismiss } = renderPopup();
     fireEvent.click(getByLabelText('Dismiss'));
+    expect(onDismiss).not.toHaveBeenCalled();
+    finishLeaveAnimation(container);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses without an animation when reduced motion is enabled', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    try {
+      const { getByLabelText, onDismiss } = renderPopup();
+      fireEvent.click(getByLabelText('Dismiss'));
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('dismisses once when the leave animation is cancelled', () => {
+    const { getByLabelText, container, onDismiss } = renderPopup();
+    fireEvent.click(getByLabelText('Dismiss'));
+    const popup = container.querySelector('.comment-cue-popup--leaving');
+    fireEvent(popup, animationEvent('animationcancel', 'comment-cue-popup-out'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    finishLeaveAnimation(container);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores cancellation of the entrance animation while dismissing', () => {
+    const { getByLabelText, container, onDismiss } = renderPopup();
+    fireEvent.click(getByLabelText('Dismiss'));
+    const popup = container.querySelector('.comment-cue-popup--leaving');
+    fireEvent(popup, animationEvent('animationcancel', 'comment-cue-popup-in'));
     expect(onDismiss).not.toHaveBeenCalled();
     finishLeaveAnimation(container);
     expect(onDismiss).toHaveBeenCalledTimes(1);
