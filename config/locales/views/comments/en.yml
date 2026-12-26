@@ -166,3 +166,17 @@ en:
           one: "%{count}%{start}\_comment%{end}"
           other: "%{count}%{start}\_comments%{end}"
         title: Comments
+      discussion:
+        filter_aria_label: Filter discussion
+        sort_aria_label: Sort discussion
+        filters:
+          all: All comments
+          author: Author replies
+          author_count: "Author replies (%{total})"
+        sort:
+          top: Top
+          latest: Latest
+          oldest: Oldest
+        empty:
+          author: No threads with author replies yet.
+          show_all: Show all comments

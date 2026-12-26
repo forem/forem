@@ -6,6 +6,10 @@ class CommentsController < ApplicationController
   # The permalink header only links to the parent comment and shows its title (Comment#path and
   # Comment#title), so skip its body_markdown and ~3KB TOASTed semantic_embedding vector.
   PARENT_HEADER_COMMENT_COLUMNS = %i[id user_id ancestry deleted hidden_by_commentable_user processed_html].freeze
+  DEFAULT_DISCUSSION_SORT = "top".freeze
+  DISCUSSION_FILTERS = %w[all author].freeze
+
+  helper_method :discussion_comments_path
 
   before_action :set_comment, only: %i[update destroy]
   before_action :set_cache_control_headers, only: [:index]
@@ -51,6 +55,7 @@ class CommentsController < ApplicationController
     @commentable_type = @commentable.class.name if @commentable
     @root_parent_comment = load_root_parent_comment if @root_comment
     @discussion_notices = resolve_discussion_notices
+    prepare_discussion_tree if @root_comment.nil? && @commentable.present?
 
     set_surrogate_key_header @commentable.record_key if @commentable
   end
@@ -377,6 +382,144 @@ class CommentsController < ApplicationController
       @article.article_notices_count.positive?
 
     @article.article_notices.for_placement("discussion").display_order.includes(:owner).to_a
+  end
+
+  def discussion_comments_path(filter: @discussion_filter, comments_sort: @comments_sort)
+    locale = request.path_parameters[:locale]
+    base_path = "#{@commentable.path}/comments"
+    if locale.present? && Constants::Settings::UserExperience::SUPPORTED_LOCALES.key?(locale)
+      base_path = "/locale/#{locale}#{base_path}"
+    end
+    query = {
+      filter: (filter unless filter == "all"),
+      comments_sort: (comments_sort unless comments_sort == DEFAULT_DISCUSSION_SORT)
+    }.compact
+    query.empty? ? base_path : "#{base_path}?#{query.to_query}"
+  end
+
+  def prepare_discussion_tree
+    @discussion_author_ids = if @commentable.is_a?(Article)
+                               [@commentable.user_id, *@commentable.co_author_ids].compact.uniq
+                             else
+                               []
+                             end
+    @comments_sort = discussion_param(:comments_sort, Comment::VALID_SORT_OPTIONS) || DEFAULT_DISCUSSION_SORT
+    @discussion_filter = (@discussion_author_ids.any? && discussion_param(:filter, DISCUSSION_FILTERS)) || "all"
+
+    full_tree = Comments::Tree.for_commentable(
+      @commentable, order: @comments_sort, include_negative: user_signed_in?, preload: false
+    )
+    @discussion_has_comments = full_tree.any?
+    active_tree = resolve_active_discussion_tree(full_tree)
+    max_top = CommentsHelper::MAX_TOP_LEVEL_COMMENTS_UNAUTHENTICATED
+    @discussion_is_limited = !user_signed_in? && active_tree.size > max_top
+    @discussion_tree = truncate_discussion_tree(active_tree)
+    Comments::Tree.preload_for_tree(@discussion_tree, commentable: @commentable)
+  end
+
+  def resolve_active_discussion_tree(full_tree)
+    if @discussion_author_ids.empty?
+      @author_threads_count = 0
+      return full_tree
+    end
+
+    signed_in = user_signed_in?
+    if @discussion_filter == "author"
+      author_tree = full_tree.select { |c, subs| thread_includes_author?(c, subs, @discussion_author_ids, signed_in) }
+      @author_threads_count = author_tree.size
+      return author_tree
+    end
+
+    author_count = 0
+    full_tree.each do |c, subs|
+      author_count += 1 if thread_includes_author?(c, subs, @discussion_author_ids, signed_in)
+    end
+    @author_threads_count = author_count
+    full_tree
+  end
+
+  def discussion_param(key, allowed)
+    params[key].presence_in(allowed) if params[key].is_a?(String)
+  end
+
+  def thread_includes_author?(comment, sub_comments, author_ids, signed_in)
+    return false if comment.hidden_by_commentable_user?
+    return true if visible_author_comment?(comment, author_ids, signed_in)
+    return false if sub_comments.empty?
+
+    if signed_in
+      signed_in_descendants_include_author?(sub_comments, author_ids)
+    else
+      scan_signed_out_author_descendants(
+        sub_comments, author_ids, 0, CommentsHelper::MAX_DESCENDANT_COMMENTS_UNAUTHENTICATED, false
+      ) == true
+    end
+  end
+
+  def signed_in_descendants_include_author?(sub_comments, author_ids)
+    sub_comments.any? do |node, children|
+      next false if node.hidden_by_commentable_user?
+
+      visible_author_comment?(node, author_ids, true) ||
+        (children.any? && signed_in_descendants_include_author?(children, author_ids))
+    end
+  end
+
+  def scan_signed_out_author_descendants(sub_comments, author_ids, count, limit, hidden_ancestor)
+    sub_comments.each do |node, children|
+      break if count >= limit
+      next if node.score.to_i.negative?
+
+      count += 1
+      hidden = hidden_ancestor || node.hidden_by_commentable_user?
+      return true if !hidden && visible_author_comment?(node, author_ids, false)
+      next if children.empty?
+
+      result = scan_signed_out_author_descendants(children, author_ids, count, limit, hidden)
+      return true if result == true
+
+      count = result
+    end
+    count
+  end
+
+  def visible_author_comment?(comment, author_ids, signed_in)
+    return false unless author_ids.include?(comment.user_id)
+    return false if comment.deleted? || super_low_quality_comment?(comment)
+
+    signed_in || !comment.score.to_i.negative?
+  end
+
+  def super_low_quality_comment?(comment)
+    score = comment.score.to_i
+    score < Comment::HIDE_THRESHOLD ||
+      (score < Comment::LOW_QUALITY_THRESHOLD && comment.processed_html.to_s.include?("<a"))
+  end
+
+  def truncate_discussion_tree(tree)
+    truncated = @discussion_is_limited ? tree.first(CommentsHelper::MAX_TOP_LEVEL_COMMENTS_UNAUTHENTICATED).to_h : tree
+    return truncated if user_signed_in?
+
+    limit = CommentsHelper::MAX_DESCENDANT_COMMENTS_UNAUTHENTICATED
+    truncated.transform_values do |sub_comments|
+      sub_comments.empty? ? sub_comments : limit_discussion_descendants(sub_comments, limit)
+    end
+  end
+
+  def limit_discussion_descendants(sub_hash, limit)
+    count = 0
+    traverse = lambda do |hash|
+      new_hash = {}
+      hash.each do |comment, children|
+        break if count >= limit
+        next if comment.score.to_i.negative?
+
+        count += 1
+        new_hash[comment] = children.empty? ? children : traverse.call(children)
+      end
+      new_hash
+    end
+    traverse.call(sub_hash)
   end
 
   # Use callbacks to share common setup or constraints between actions.

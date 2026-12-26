@@ -209,3 +209,17 @@ pt:
       write:
         preview: Visualizar
         continue_editing: Continuar editando
+      discussion:
+        filter_aria_label: Filtrar discussão
+        sort_aria_label: Ordenar discussão
+        filters:
+          all: Todos os comentários
+          author: Respostas do autor
+          author_count: "Respostas do autor (%{total})"
+        sort:
+          top: Melhores
+          latest: Mais recentes
+          oldest: Mais antigos
+        empty:
+          author: Ainda não há tópicos com respostas do autor.
+          show_all: Ver todos os comentários
