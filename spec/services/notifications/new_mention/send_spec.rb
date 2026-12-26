@@ -71,6 +71,23 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
     expect(Notification.all.size).to eq prior_notification_size
   end
 
+  it "does not raise or send when the mentionable has been deleted" do
+    user.notification_setting.update!(mobile_mention_notifications: true)
+    comment = create(:comment, commentable: article)
+    comment_mention = create(:mention, mentionable: comment, user: user)
+    Comment.where(id: comment.id).delete_all
+    allow(PushNotifications::Send).to receive(:call)
+
+    expect { described_class.call(comment_mention.reload) }.not_to change(Notification, :count)
+    expect(PushNotifications::Send).not_to have_received(:call)
+  end
+
+  it "still sends when the mentionable has a nil score" do
+    article.update_column(:score, nil)
+
+    expect { described_class.call(mention.reload) }.to change(Notification, :count).by(1)
+  end
+
   it "does not send if the mentionable has an active mascot vomit reaction even before score recalculation" do
     mascot_user = create(:user)
     allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
