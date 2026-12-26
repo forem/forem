@@ -172,24 +172,24 @@ describe('Search utilities', () => {
       delete global.InstantClick;
     });
 
-    it('shares a listener and only invokes active subscribers', () => {
+    it('shares one listener per navigation event and only invokes active subscribers', () => {
       global.InstantClick = { on: jest.fn() };
       const first = jest.fn();
       const second = jest.fn();
       const unsubscribeFirst = subscribeToSearchNavigation(first);
       const unsubscribeSecond = subscribeToSearchNavigation(second);
-      expect(global.InstantClick.on).toHaveBeenCalledTimes(1);
-      const [event, listener] = global.InstantClick.on.mock.calls[0];
-      expect(event).toBe('change');
+      expect(global.InstantClick.on).toHaveBeenCalledTimes(2);
+      const listeners = Object.fromEntries(global.InstantClick.on.mock.calls);
 
       unsubscribeFirst();
-      listener();
+      listeners.change();
+      listeners.restore();
       expect(first).not.toHaveBeenCalled();
-      expect(second).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(2);
 
       unsubscribeSecond();
-      listener();
-      expect(second).toHaveBeenCalledTimes(1);
+      listeners.restore();
+      expect(second).toHaveBeenCalledTimes(2);
     });
   });
 

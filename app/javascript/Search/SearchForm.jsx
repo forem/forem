@@ -1,5 +1,13 @@
 import { h } from 'preact';
-import { forwardRef, useState, useEffect, useRef, useMemo, useCallback } from 'preact/compat';
+import {
+  forwardRef,
+  useImperativeHandle,
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+} from 'preact/compat';
 import PropTypes from 'prop-types';
 import { locale } from '../utilities/locale';
 import { ButtonNew as Button } from '@crayons';
@@ -22,6 +30,8 @@ export const SearchForm = forwardRef(
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+    const inputRef = useRef();
+    useImperativeHandle(ref, () => inputRef.current, []);
     const suggestionsRef = useRef();
     const requestVersion = useRef(0);
     const dropdownOpen = useRef(false);
@@ -87,14 +97,14 @@ export const SearchForm = forwardRef(
     const handleFocusOut = useCallback(
       (event) => {
         if (
-          !ref.current?.contains(event.relatedTarget) &&
+          !inputRef.current?.contains(event.relatedTarget) &&
           !suggestionsRef.current?.contains(event.relatedTarget)
         ) {
           dropdownOpen.current = false;
           requestVersion.current += 1;
         }
       },
-      [ref],
+      [],
     );
 
     // Debounce requests, and ignore responses after newer input or dismissal.
@@ -257,12 +267,12 @@ export const SearchForm = forwardRef(
         if (
           (dropdownOpen.current || showSuggestions) &&
           !suggestionsRef.current?.contains(event.target) &&
-          !ref.current?.contains(event.target)
+          !inputRef.current?.contains(event.target)
         ) {
           closeSuggestions();
         }
       },
-      [ref, closeSuggestions, showSuggestions],
+      [closeSuggestions, showSuggestions],
     );
 
     useEffect(() => {
@@ -290,12 +300,12 @@ export const SearchForm = forwardRef(
         onFocusOut={handleFocusOut}
         role="search"
       >
-        <input name="utf8" type="hidden" value="✓" />
+        <input name="utf8" type="hidden" value="âœ“" />
         <div class="crayons-fields crayons-fields--horizontal">
           <div class="crayons-field flex-1 relative">
             <input
               id="search-input"
-              ref={ref}
+              ref={inputRef}
               className="crayons-header--search-input crayons-textfield"
               type="text"
               name="q"

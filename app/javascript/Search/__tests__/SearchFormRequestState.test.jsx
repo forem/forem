@@ -104,6 +104,33 @@ describe('header typeahead requests', () => {
     }
   });
 
+  it.each([undefined, jest.fn()])(
+    'dismisses suggestions on blur and outside clicks with ref %p',
+    async (ref) => {
+      mockSearch.mockResolvedValueOnce(result('suggestion'));
+      const { getByRole, findByText, queryByText } = render(
+        <SearchForm
+          ref={ref}
+          searchTerm=""
+          onSubmitSearch={jest.fn()}
+          algoliaId="test"
+          algoliaSearchKey="test"
+          branding="default"
+        />,
+      );
+      const textbox = getByRole('textbox', { name: /search term/i });
+      if (ref) expect(ref).toHaveBeenCalledWith(textbox);
+      act(() => textbox.focus());
+      fireEvent.change(textbox, { target: { value: 'ruby' } });
+      await findByText('suggestion');
+      fireEvent.mouseDown(textbox);
+      expect(queryByText('suggestion')).toBeInTheDocument();
+      act(() => textbox.blur());
+      fireEvent.mouseDown(document.body);
+      expect(queryByText('suggestion')).not.toBeInTheDocument();
+    },
+  );
+
   it('does not reopen suggestions when a request resolves after clicking outside', async () => {
     const pending = deferred();
     mockSearch.mockReturnValueOnce(pending.promise);
@@ -283,67 +310,70 @@ describe('header typeahead requests', () => {
       const second = render(form());
       second.unmount();
 
-      expect(global.InstantClick.on).toHaveBeenCalledTimes(1);
+      expect(global.InstantClick.on).toHaveBeenCalledTimes(2);
     } finally {
       global.InstantClick = originalInstantClick;
     }
   });
 
-  it('refreshes suggestions for the current article after InstantClick navigation', async () => {
-    const originalInstantClick = global.InstantClick;
-    global.InstantClick = { on: jest.fn() };
-    const article = document.createElement('div');
-    article.id = 'article-show-container';
-    article.dataset.articleId = '1';
-    const nextArticle = article.cloneNode();
-    nextArticle.dataset.articleId = '2';
-    document.body.appendChild(article);
+  it.each(['change', 'restore'])(
+    'refreshes suggestions for the current article after InstantClick %s',
+    async (eventName) => {
+      const originalInstantClick = global.InstantClick;
+      global.InstantClick = { on: jest.fn() };
+      const article = document.createElement('div');
+      article.id = 'article-show-container';
+      article.dataset.articleId = '1';
+      const nextArticle = article.cloneNode();
+      nextArticle.dataset.articleId = '2';
+      document.body.appendChild(article);
 
-    mockRecommend
-      .mockResolvedValueOnce({
-        results: [{ hits: result('first-article').hits }],
-      })
-      .mockResolvedValueOnce({
-        results: [{ hits: result('second-article').hits }],
-      });
-    try {
-      const { getByRole, findByText, queryByText, unmount } = render(
-        <SearchForm
-          ref={createRef()}
-          searchTerm=""
-          onSubmitSearch={jest.fn()}
-          algoliaId="test"
-          algoliaSearchKey="test"
-          branding="default"
-        />,
-      );
-      const textbox = getByRole('textbox', { name: /search term/i });
-      act(() => textbox.focus());
-      await findByText('first-article');
-      textbox.blur();
-      document.getElementById('search-typeahead').classList.add('hidden');
-      article.replaceWith(nextArticle);
-      const changeListener = global.InstantClick.on.mock.calls.find(
-        ([event]) => event === 'change',
-      )?.[1];
-      act(() => changeListener?.());
+      mockRecommend
+        .mockResolvedValueOnce({
+          results: [{ hits: result('first-article').hits }],
+        })
+        .mockResolvedValueOnce({
+          results: [{ hits: result('second-article').hits }],
+        });
+      try {
+        const { getByRole, findByText, queryByText, unmount } = render(
+          <SearchForm
+            ref={createRef()}
+            searchTerm=""
+            onSubmitSearch={jest.fn()}
+            algoliaId="test"
+            algoliaSearchKey="test"
+            branding="default"
+          />,
+        );
+        const textbox = getByRole('textbox', { name: /search term/i });
+        act(() => textbox.focus());
+        await findByText('first-article');
+        textbox.blur();
+        document.getElementById('search-typeahead').classList.add('hidden');
+        article.replaceWith(nextArticle);
+        const navigationListener = global.InstantClick.on.mock.calls.find(
+          ([event]) => event === eventName,
+        )?.[1];
+        act(() => navigationListener?.());
 
-      fireEvent.focusIn(textbox);
-      await findByText('second-article');
-      expect(document.getElementById('search-typeahead')).not.toHaveClass(
-        'hidden',
-      );
-      expect(queryByText('first-article')).not.toBeInTheDocument();
-      expect(
-        mockRecommend.mock.calls.map(([requests]) => requests[0].objectID),
-      ).toEqual(['1', '2']);
-      unmount();
-    } finally {
-      article.remove();
-      nextArticle.remove();
-      global.InstantClick = originalInstantClick;
-    }
-  });
+        fireEvent.focusIn(textbox);
+        await findByText('second-article');
+        expect(document.getElementById('search-typeahead')).not.toHaveClass(
+          'hidden',
+        );
+        expect(queryByText('first-article')).not.toBeInTheDocument();
+        expect(
+          mockRecommend.mock.calls.map(([requests]) => requests[0].objectID),
+        ).toEqual(['1', '2']);
+        unmount();
+      } finally {
+        article.remove();
+        nextArticle.remove();
+        global.InstantClick = originalInstantClick;
+      }
+    },
+  );
 
   it('retries a failed search when keyboard focus leaves and returns', async () => {
     const error = new Error('Network error');

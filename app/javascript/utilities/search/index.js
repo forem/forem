@@ -60,11 +60,13 @@ export function subscribeToSearchNavigation(callback) {
     // InstantClick has no unsubscribe API, so keep a single removable subscriber set.
     subscribers = new Set();
     navigationSubscribers.set(instantClick, subscribers);
-    instantClick.on('change', () => {
+    const notify = () => {
       Array.from(subscribers).forEach((subscriber) => {
         if (subscribers.has(subscriber)) subscriber();
       });
-    });
+    };
+    instantClick.on('change', notify);
+    instantClick.on('restore', notify);
   }
 
   subscribers.add(callback);

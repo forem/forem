@@ -143,7 +143,7 @@ describe('<SearchFormSync />', () => {
     expect(forms.length).toEqual(2);
     expect(document.querySelectorAll('#mobile-search-container')).toHaveLength(1);
     expect(originalHost.isConnected).toBe(false);
-    expect(global.InstantClick.on).toHaveBeenCalledTimes(1);
+    expect(global.InstantClick.on).toHaveBeenCalledTimes(2);
     expect(
       document.getElementById('mobile-search-container').previousElementSibling,
     ).toBe(precedingElement);
