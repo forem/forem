@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Search::ReadingListArticleSerializer do
-  let(:user) { create(:user, :without_profile) }
+  let(:user) { create(:user, :without_profile, profile_image: nil) }
   let(:source_article) { create(:article, user: user, with_tags: false, with_main_image: false) }
   let(:reaction) { create(:reaction, user: user, reactable: source_article) }
 
