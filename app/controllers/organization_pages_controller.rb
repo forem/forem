@@ -84,7 +84,15 @@ class OrganizationPagesController < ApplicationController
   end
 
   def reorder
-    if reorder_page(params[:direction].to_s)
+    reordered = Page.transaction do
+      showcase = @organization.ordered_pages.lock.first
+      next false unless showcase && reorder_page(params[:direction].to_s)
+
+      update_position(showcase, 0) unless showcase.position.zero?
+      true
+    end
+
+    if reordered
       Pages::BustCacheWorker.perform_async(@page.slug, @organization.id)
       flash[:settings_notice] = I18n.t("views.organization_settings.pages.reordered")
     end
