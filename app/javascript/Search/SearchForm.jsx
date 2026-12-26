@@ -300,7 +300,7 @@ export const SearchForm = forwardRef(
         onFocusOut={handleFocusOut}
         role="search"
       >
-        <input name="utf8" type="hidden" value="âœ“" />
+        <input name="utf8" type="hidden" value="✓" />
         <div class="crayons-fields crayons-fields--horizontal">
           <div class="crayons-field flex-1 relative">
             <input
