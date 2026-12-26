@@ -1,11 +1,20 @@
 import { h } from 'preact';
-import { forwardRef, useState, useEffect, useRef, useMemo, useCallback } from 'preact/compat';
+import {
+  forwardRef,
+  useImperativeHandle,
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+} from 'preact/compat';
 import PropTypes from 'prop-types';
 import { locale } from '../utilities/locale';
 import { ButtonNew as Button } from '@crayons';
 import SearchIcon from '@images/search.svg';
 import AlgoliaIcon from '@images/algolia.svg';
 import { debounceAction } from '@utilities/debounceAction';
+import { subscribeToSearchNavigation } from '../utilities/search';
 
 export const SearchForm = forwardRef(
   (
@@ -21,7 +30,11 @@ export const SearchForm = forwardRef(
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+    const inputRef = useRef();
+    useImperativeHandle(ref, () => inputRef.current, []);
     const suggestionsRef = useRef();
+    const requestVersion = useRef(0);
+    const dropdownOpen = useRef(false);
 
     // Dynamically load Algolia and recommend, return them so we can use them immediately.
     const loadAlgoliaClients = useCallback(async () => {
@@ -63,27 +76,74 @@ export const SearchForm = forwardRef(
       return algoliaClient ? algoliaClient.initIndex(`Article_${env}`) : null;
     }, [algoliaClient]);
 
-    // Debounced search function
-    const debouncedSearch = useCallback(debounceAction((value) => {
-      if (value && index) {
-        index.search(value, { hitsPerPage: 5, clickAnalytics: true }).then(({ hits, queryID }) => {
-          setSuggestions(hits.map((hit) => ({ ...hit, queryID }))); // Attach queryID to each hit
-        });
-      } else if (!articleContainer?.dataset?.articleId) {
-        setSuggestions([]);
-      }
-    }, 200), [index]);
+    const clearSuggestions = useCallback(() => {
+      requestVersion.current += 1;
+      setSuggestions([]);
+      setActiveSuggestionIndex(-1);
+      return requestVersion.current;
+    }, []);
+
+    const closeSuggestions = useCallback(() => {
+      dropdownOpen.current = false;
+      clearSuggestions();
+      setShowSuggestions(false);
+    }, [clearSuggestions]);
+
+    useEffect(
+      () => subscribeToSearchNavigation(closeSuggestions),
+      [closeSuggestions],
+    );
+
+    const handleFocusOut = useCallback(
+      (event) => {
+        if (
+          !inputRef.current?.contains(event.relatedTarget) &&
+          !suggestionsRef.current?.contains(event.relatedTarget)
+        ) {
+          dropdownOpen.current = false;
+          requestVersion.current += 1;
+        }
+      },
+      [],
+    );
+
+    // Debounce requests, and ignore responses after newer input or dismissal.
+    const debouncedSearch = useMemo(
+      () => debounceAction((value, version) => {
+        if (
+          !value || !index || !dropdownOpen.current ||
+          version !== requestVersion.current
+        ) return;
+
+        index.search(value, { hitsPerPage: 5, clickAnalytics: true })
+          .then(({ hits, queryID }) => {
+            if (version !== requestVersion.current) return;
+            setSuggestions(hits.map((hit) => ({ ...hit, queryID })));
+            setActiveSuggestionIndex(-1);
+          })
+          .catch((error) => {
+            console.error('Error fetching search suggestions:', error);
+            if (version === requestVersion.current) setSuggestions([]);
+          });
+      }, { time: 200 }),
+      [index],
+    );
 
     useEffect(() => {
-      debouncedSearch(inputValue);
+      if (dropdownOpen.current) debouncedSearch(inputValue, requestVersion.current);
+      return () => debouncedSearch.cancel();
     }, [inputValue, debouncedSearch]);
 
-    // Grab recommended products from the local reference, so we don't rely on the updated state
-    const fetchRecommendations = useCallback((recommendClientInstance) => {
-      if (!recommendClientInstance) return;
+    useEffect(() => () => {
+      requestVersion.current += 1;
+      dropdownOpen.current = false;
+    }, []);
+
+    const fetchRecommendations = useCallback((recommendClientInstance, version) => {
+      if (!recommendClientInstance || version !== requestVersion.current) return;
       const articleId = articleContainer?.dataset?.articleId;
       if (articleId) {
-        const queryID = `recommend-${Date.now()}`; // Generate a unique query ID
+        const queryID = `recommend-${Date.now()}`;
         recommendClientInstance
           .getRelatedProducts([
             {
@@ -94,58 +154,62 @@ export const SearchForm = forwardRef(
             },
           ])
           .then(({ results }) => {
-            const recommendations = results[0].hits.map(hit => ({
-              ...hit,
-              queryID, // Add query ID to each recommendation
-            }));
-            setSuggestions(recommendations);
+            if (version !== requestVersion.current) return;
+            setSuggestions(results[0].hits.map((hit) => ({ ...hit, queryID })));
+            setActiveSuggestionIndex(-1);
           })
-          .catch((err) => console.error(err));
+          .catch((error) => {
+            console.error('Error fetching article recommendations:', error);
+            if (version === requestVersion.current) setSuggestions([]);
+          });
       }
     }, [articleContainer]);
 
-    // On focus, we ensure clients are loaded, then fetch recommendations using local references
     const handleFocus = useCallback(async () => {
-      const { client, recommendClientInstance } = await loadAlgoliaClients();
-
-      // Show the dropdown
-      const typeahead = document.getElementById('search-typeahead');
-      if (typeahead) {
-        typeahead.classList.remove('hidden');
-      }
+      if (dropdownOpen.current) return;
+      dropdownOpen.current = true;
+      const version = clearSuggestions();
       setShowSuggestions(true);
+      const { recommendClientInstance } = await loadAlgoliaClients();
+      if (version !== requestVersion.current) return;
 
-      // If no input value and there's an article ID, fetch recommendations
-      if (inputValue.length === 0 && articleContainer) {
-        fetchRecommendations(recommendClientInstance);
+      if (!inputValue && articleContainer) {
+        fetchRecommendations(recommendClientInstance, version);
+      } else {
+        debouncedSearch(inputValue, version);
       }
-    }, [articleContainer, inputValue, loadAlgoliaClients, fetchRecommendations]);
+    }, [
+      articleContainer,
+      inputValue,
+      loadAlgoliaClients,
+      fetchRecommendations,
+      clearSuggestions,
+      debouncedSearch,
+    ]);
 
-    // Handle input changes
     const handleInputChange = useCallback(
       (e) => {
-        setInputValue(e.target.value);
+        const value = e.target.value;
+        const version = clearSuggestions();
+        dropdownOpen.current = true;
+        setInputValue(value);
         setShowSuggestions(true);
-        setActiveSuggestionIndex(-1);
 
-        // If user clears input, show recommendations if possible
-        if (e.target.value.length === 0 && articleContainer) {
-          // We might not have loaded clients yet, so load them
+        if (!value && articleContainer) {
           loadAlgoliaClients().then(({ recommendClientInstance }) => {
-            if (recommendClientInstance) {
-              fetchRecommendations(recommendClientInstance);
-            }
+            fetchRecommendations(recommendClientInstance, version);
           });
         }
       },
-      [articleContainer, fetchRecommendations, loadAlgoliaClients],
+      [articleContainer, fetchRecommendations, loadAlgoliaClients, clearSuggestions],
     );
 
     // Handle keyboard navigation and selection
     const handleKeyDown = (e) => {
-      if (activeSuggestionIndex !== -1) {
-        // Preload link on arrow movement for instant nav
-        InstantClick.preload(suggestions[activeSuggestionIndex].path);
+      if (!showSuggestions || !suggestions.length) return;
+      const activeSuggestion = suggestions[activeSuggestionIndex];
+      if (activeSuggestion) {
+        InstantClick.preload(activeSuggestion.path);
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -161,13 +225,11 @@ export const SearchForm = forwardRef(
             ? activeSuggestionIndex - 1
             : suggestions.length - 1;
         setActiveSuggestionIndex(prevIndex);
-      } else if (e.key === 'Enter' && activeSuggestionIndex !== -1) {
+      } else if (e.key === 'Enter' && activeSuggestion) {
         e.preventDefault();
-        // “Select” that suggestion
-        setInputValue(suggestions[activeSuggestionIndex].title);
-        setShowSuggestions(false);
-        setActiveSuggestionIndex(-1);
-        InstantClick.display(suggestions[activeSuggestionIndex].path);
+        setInputValue(activeSuggestion.title);
+        closeSuggestions();
+        InstantClick.display(activeSuggestion.path);
       }
     };
 
@@ -203,14 +265,14 @@ export const SearchForm = forwardRef(
     const handleClickOutside = useCallback(
       (event) => {
         if (
-          suggestionsRef.current &&
-          !suggestionsRef.current.contains(event.target) &&
-          !ref.current.contains(event.target)
+          (dropdownOpen.current || showSuggestions) &&
+          !suggestionsRef.current?.contains(event.target) &&
+          !inputRef.current?.contains(event.target)
         ) {
-          setShowSuggestions(false);
+          closeSuggestions();
         }
       },
-      [ref],
+      [closeSuggestions, showSuggestions],
     );
 
     useEffect(() => {
@@ -223,11 +285,10 @@ export const SearchForm = forwardRef(
     // On submit, run onSubmitSearch, then hide suggestions
     const handleSubmit = useCallback(
       (e) => {
-        // e.preventDefault();
-        onSubmitSearch(inputValue);
-        setShowSuggestions(false);
+        closeSuggestions();
+        onSubmitSearch(e);
       },
-      [onSubmitSearch, inputValue],
+      [onSubmitSearch, closeSuggestions],
     );
 
     return (
@@ -236,6 +297,7 @@ export const SearchForm = forwardRef(
         acceptCharset="UTF-8"
         method="get"
         onSubmit={handleSubmit}
+        onFocusOut={handleFocusOut}
         role="search"
       >
         <input name="utf8" type="hidden" value="✓" />
@@ -243,7 +305,7 @@ export const SearchForm = forwardRef(
           <div class="crayons-field flex-1 relative">
             <input
               id="search-input"
-              ref={ref}
+              ref={inputRef}
               className="crayons-header--search-input crayons-textfield"
               type="text"
               name="q"

@@ -10,6 +10,7 @@ describe('<Search />', () => {
   beforeEach(() => {
     global.filterXSS = jest.fn();
     global.InstantClick = jest.fn(() => ({
+      supported: true,
       on: jest.fn(),
       off: jest.fn(),
       preload: jest.fn(),
@@ -66,7 +67,7 @@ describe('<Search />', () => {
     expect(searchInput.value).toEqual('hello');
   });
 
-  it('should set the search term', async () => {
+  it('keeps the typed value in the input until navigation', async () => {
     const props = {
       searchTerm: '',
       setSearchTerm: jest.fn(),
@@ -78,38 +79,98 @@ describe('<Search />', () => {
 
     expect(searchInput.value).toEqual('');
 
-    userEvent.type(searchInput, 'hello');
+    await userEvent.type(searchInput, 'hello');
 
-    waitFor(() => {
+    await waitFor(() => {
       expect(searchInput.value).toEqual('hello');
-      expect(props.setSearchTerm).toHaveBeenCalledWith('hello');
+      expect(props.setSearchTerm).not.toHaveBeenCalledWith('hello');
     });
   });
 
-  // it('should submit the search form', async () => {
-  //   const props = {
-  //     searchTerm: '',
-  //     setSearchTerm: jest.fn(),
-  //     onSubmitSearch: jest.fn(),
-  //     branding: 'minimal',
-  //   };
-  //   const { getByRole, findByRole } = render(<Search {...props} />);
+  it('keeps native submission when InstantClick does not support the browser', () => {
+    global.InstantClick.supported = false;
+    const setSearchTerm = jest.fn();
+    const { getByRole } = render(
+      <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+    );
+    fireEvent.change(getByRole('textbox', { name: /search/i }), {
+      target: { value: 'ruby' },
+    });
 
-  //   let searchInput = getByRole('textbox', { name: /search/i });
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('ruby');
+    expect(global.InstantClick.preload).not.toHaveBeenCalled();
+    expect(global.InstantClick.display).not.toHaveBeenCalled();
+    expect(setSearchTerm).not.toHaveBeenCalledWith('ruby');
+  });
 
-  //   expect(searchInput.value).toEqual('');
+  it('keeps native submission when InstantClick is absent', () => {
+    delete global.InstantClick;
+    const setSearchTerm = jest.fn();
+    const { getByRole } = render(
+      <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+    );
+    fireEvent.change(getByRole('textbox', { name: /search/i }), {
+      target: { value: 'ruby' },
+    });
 
-  //   userEvent.type(searchInput, 'hello');
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('ruby');
+    expect(setSearchTerm).not.toHaveBeenCalledWith('ruby');
+  });
 
-  //   fireEvent.submit(getByRole('search'));
+  it('uses browser navigation for a changed-term submission with filters and sorting', () => {
+    const originalLocation = window.location;
+    const originalHref = originalLocation.href;
+    window.history.replaceState(
+      {},
+      '',
+      '/search?q=fish&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc',
+    );
+    const assign = jest.fn();
+    delete window.location;
+    window.location = {
+      href: originalLocation.href,
+      origin: originalLocation.origin,
+      search: originalLocation.search,
+      assign,
+    };
+    try {
+      const setSearchTerm = jest.fn();
+      const { getByRole } = render(
+        <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+      );
+      fireEvent.change(getByRole('textbox', { name: /search/i }), {
+        target: { value: ' ruby ' },
+      });
 
-  //   searchInput = await findByRole('textbox', { name: /search/i });
+      expect(fireEvent.submit(getByRole('search'))).toBe(false);
+      const expected = `${window.location.origin}/search?q=%20ruby%20&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc`;
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(expected);
+      expect(global.InstantClick.preload).not.toHaveBeenCalled();
+      expect(global.InstantClick.display).not.toHaveBeenCalled();
+      expect(setSearchTerm).not.toHaveBeenCalledWith(' ruby ');
+    } finally {
+      window.location = originalLocation;
+      window.history.replaceState({}, '', originalHref);
+    }
+  });
 
-  //   waitFor(() => {
-  //     expect(searchInput.value).toEqual('hello');
-  //     expect(props.onSubmitSearch).toHaveBeenCalledWith('hello');
-  //   });
-  // });
+  it('does not intercept submission when the term has not changed', () => {
+    const setSearchTerm = jest.fn();
+    const { getByRole } = render(
+      <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+    );
+
+    const form = getByRole('search');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(new FormData(form).get('q')).toBe('fish');
+    expect(global.InstantClick.preload).not.toHaveBeenCalled();
+    expect(global.InstantClick.display).not.toHaveBeenCalled();
+  });
 
   it('should be listening for history state changes', async () => {
     jest.spyOn(window, 'addEventListener');
