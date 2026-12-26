@@ -1,11 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "PollVotesController", type: :request do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey, allow_resubmission: true) }
-  let(:poll) { create(:poll, survey: survey, type_of: :single_choice) }
-  let(:option1) { create(:poll_option, poll: poll, markdown: "Option 1") }
-  let(:option2) { create(:poll_option, poll: poll, markdown: "Option 2") }
+RSpec.describe "PollVotesController" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:survey, refind: true) { create(:survey, allow_resubmission: true) }
+  let_it_be(:poll, refind: true) { create(:poll, survey: survey, type_of: :single_choice) }
+  let_it_be(:option1, refind: true) { create(:poll_option, poll: poll, markdown: "Option 1") }
+  let_it_be(:option2, refind: true) { create(:poll_option, poll: poll, markdown: "Option 2") }
 
   before do
     sign_in user
@@ -17,7 +21,7 @@ RSpec.describe "PollVotesController", type: :request do
         get "/poll_votes/#{poll.id}"
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
 
         expect(json_response["poll_id"]).to eq(poll.id)
         expect(json_response["voted"]).to be false
@@ -35,10 +39,9 @@ RSpec.describe "PollVotesController", type: :request do
               session_start: 1
             }
           }
-        end.to change { PollVote.count }.by(1)
+        end.to change(PollVote, :count).by(1)
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
 
         vote = PollVote.last
         expect(vote.user).to eq(user)
@@ -59,7 +62,7 @@ RSpec.describe "PollVotesController", type: :request do
               session_start: 2
             }
           }
-        end.to change { PollVote.count }.by(1)
+        end.to change(PollVote, :count).by(1)
 
         expect(response).to have_http_status(:ok)
 
@@ -167,9 +170,8 @@ RSpec.describe "PollVotesController", type: :request do
     end
 
     context "when poll belongs to a survey with resubmission not allowed" do
-      let(:survey) { create(:survey, allow_resubmission: false) }
-
       before do
+        survey.update!(allow_resubmission: false)
         # Create a vote to complete the survey
         create(:poll_vote, user: user, poll: poll, poll_option: option1, session_start: 1)
       end
@@ -182,10 +184,10 @@ RSpec.describe "PollVotesController", type: :request do
               session_start: 2
             }
           }
-        end.not_to change { PollVote.count }
+        end.not_to change(PollVote, :count)
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["voted"]).to be true
       end
 
@@ -224,7 +226,13 @@ RSpec.describe "PollVotesController", type: :request do
     end
 
     context "when poll does not belong to a survey" do
-      let(:poll) { create(:poll, article: create(:article), type_of: :single_choice) }
+      let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:article, refind: true) do
+        create(:article, user: author, with_tags: false, with_main_image: false)
+      end
+      let_it_be(:poll, refind: true) { create(:poll, article: article, type_of: :single_choice) }
+      let_it_be(:option1, refind: true) { create(:poll_option, poll: poll, markdown: "Option 1") }
+      let_it_be(:option2, refind: true) { create(:poll_option, poll: poll, markdown: "Option 2") }
 
       it "creates or updates vote using old behavior" do
         expect do
@@ -233,7 +241,7 @@ RSpec.describe "PollVotesController", type: :request do
               poll_option_id: option1.id
             }
           }
-        end.to change { PollVote.count }.by(1)
+        end.to change(PollVote, :count).by(1)
 
         expect(response).to have_http_status(:ok)
 
@@ -253,7 +261,7 @@ RSpec.describe "PollVotesController", type: :request do
               poll_option_id: option2.id
             }
           }
-        end.not_to change { PollVote.count }
+        end.not_to change(PollVote, :count)
 
         expect(response).to have_http_status(:ok)
 
@@ -262,7 +270,7 @@ RSpec.describe "PollVotesController", type: :request do
       end
 
       it "records multiple options and supports pruning via poll_option_ids for a regular multiple-choice poll" do
-        mc_poll = create(:poll, :multiple_choice, article: create(:article))
+        mc_poll = create(:poll, :multiple_choice, article: article)
         mc_opt1 = mc_poll.poll_options.first
         mc_opt2 = mc_poll.poll_options.second
 
