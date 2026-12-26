@@ -1,11 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Appeals::Resolver do
-  let(:user) { insert_user("appellant") }
-  let(:admin) { insert_user("admin") }
-  let(:article) { insert_article }
-  let(:appeal) { create(:flag_appeal, user: user, appealable: article) }
-  let(:mascot) { insert_user("mascot") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { insert_user("appellant") }
+  let_it_be(:admin, refind: true) { insert_user("admin") }
+  let_it_be(:mascot, refind: true) { insert_user("mascot") }
+  let_it_be(:article, refind: true) { insert_article(owner: user) }
+  let_it_be(:appeal_record, refind: true) { create(:flag_appeal, user: user, appealable: article) }
+  let(:appeal) do
+    appeal_record.tap do |record|
+      record.association(:user).target = user
+      record.association(:appealable).target = article
+    end
+  end
+
+  before { allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id) }
 
   def insert_user(prefix = "user")
     now = Time.current
@@ -85,8 +96,7 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe ".approve" do
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    before_all do
       user.add_role(:suspended)
       user.add_role(:spam)
       insert_vomit_reaction(reactor: mascot, reactable: article)
@@ -261,10 +271,7 @@ RSpec.describe Appeals::Resolver do
       Note.create!(noteable: user, author: admin, reason: reason, content: "by a moderator", created_at: at)
     end
 
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
-      user.add_role(:suspended)
-    end
+    before_all { user.add_role(:suspended) }
 
     it "approves when only the automation restricted the user" do
       automatic_block!(at: 1.day.ago)
@@ -369,10 +376,10 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe "republishing on approval" do
+    before_all { user.add_role(:suspended) }
+
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
       allow(Articles::BustMultipleCachesWorker).to receive(:perform_async)
-      user.add_role(:suspended)
     end
 
     def unpublished_article(**attrs)
@@ -518,8 +525,7 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe ".auto_approvable? with legacy automatic_spam notes and confirmed article flags" do
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    before_all do
       Note.create!(
         author_id: mascot.id,
         noteable: user,
@@ -612,8 +618,7 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe ".auto_approvable? once-per-account cap" do
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    before_all do
       user.add_role(:spam)
       AuditLog.create!(
         category: "spam.automatic_block",
