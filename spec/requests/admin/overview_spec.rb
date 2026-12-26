@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin" do
-  let(:super_admin) { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
 
   before do
     sign_in super_admin
@@ -9,11 +12,13 @@ RSpec.describe "/admin" do
   end
 
   describe "Notices" do
-    it "does not show notice if deployed at is recent" do
+    it "hides the drift notice when deployed recently and renders activity statistics cards", :aggregate_failures do
       allow(ForemInstance).to receive(:deployed_at).and_return(9.days.ago)
       get admin_path
 
       expect(response.body).not_to include('data-testid="deployment-drift-notice"')
+      expect(response.body).to include("Activity Statistics", "Published Posts", "Comments", "Public Reactions",
+                                       "New Users")
     end
 
     it "shows neutral notice if deployed at is over 10 days ago" do
@@ -89,75 +94,39 @@ RSpec.describe "/admin" do
     end
   end
 
-  describe "analytics" do
-    it "renders activity statistics and stats cards", :aggregate_failures do
-      get admin_path
-
-      expect(response.body).to include("Activity Statistics")
-      expect(response.body).to include("Published Posts")
-      expect(response.body).to include("Comments")
-      expect(response.body).to include("Public Reactions")
-      expect(response.body).to include("New Users")
-    end
-  end
-
   describe "GET /admin/stats" do
-    it "returns stats for the past 7 days by default", :aggregate_failures do
-      # Set super_admin timestamps outside the time period
-      super_admin.update_columns(created_at: 30.days.ago, registered_at: 30.days.ago)
+    it "returns stats for 7, 30, 90 days and defaults to 7 days for invalid period values", :aggregate_failures do
+      super_admin.update_columns(created_at: 100.days.ago, registered_at: 100.days.ago)
 
-      user = create(:user, created_at: 10.days.ago, registered_at: 10.days.ago)
+      user = create(:user, :without_profile, profile_image: nil, created_at: 10.days.ago, registered_at: 10.days.ago)
+      article_opts = { user: user, with_tags: false, with_main_image: false }
 
-      article1 = create(:article, :past, past_published_at: 3.days.ago, user: user)
-      article2 = create(:article, :past, past_published_at: 5.days.ago, user: user)
-      create(:article, :past, past_published_at: 10.days.ago, user: user)
+      article1 = create(:article, :past, past_published_at: 3.days.ago, **article_opts)
+      article2 = create(:article, :past, past_published_at: 5.days.ago, **article_opts)
+      create(:article, :past, past_published_at: 15.days.ago, **article_opts)
+      create(:article, :past, past_published_at: 50.days.ago, **article_opts)
+      create(:article, :past, past_published_at: 100.days.ago, **article_opts)
       create(:comment, commentable: article1, created_at: 2.days.ago, user: user)
       create(:reaction, reactable: article2, created_at: 4.days.ago, user: user)
-      create(:user, created_at: 1.day.ago, registered_at: 1.day.ago)
+      create(:user, :without_profile, profile_image: nil, created_at: 1.day.ago, registered_at: 1.day.ago)
 
       get admin_stats_path
-
       expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["published_posts"]).to eq(2)
-      expect(json["comments"]).to eq(1)
-      expect(json["public_reactions"]).to eq(1)
-      expect(json["new_users"]).to eq(1)
-      expect(json["period"]).to eq(7)
-    end
-
-    it "returns stats for the past 30 days when specified", :aggregate_failures do
-      create(:article, :past, past_published_at: 15.days.ago, user: super_admin)
-      create(:article, :past, past_published_at: 5.days.ago, user: super_admin)
-      create(:article, :past, past_published_at: 35.days.ago, user: super_admin)
+      expect(response.parsed_body).to include(
+        "published_posts" => 2, "comments" => 1, "public_reactions" => 1, "new_users" => 1, "period" => 7,
+      )
 
       get admin_stats_path, params: { period: 30 }
-
       expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["published_posts"]).to eq(2)
-      expect(json["period"]).to eq(30)
-    end
-
-    it "returns stats for the past 90 days when specified", :aggregate_failures do
-      create(:article, :past, past_published_at: 50.days.ago, user: super_admin)
-      create(:article, :past, past_published_at: 5.days.ago, user: super_admin)
-      create(:article, :past, past_published_at: 100.days.ago, user: super_admin)
+      expect(response.parsed_body).to include("published_posts" => 3, "period" => 30)
 
       get admin_stats_path, params: { period: 90 }
-
       expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["published_posts"]).to eq(2)
-      expect(json["period"]).to eq(90)
-    end
+      expect(response.parsed_body).to include("published_posts" => 4, "period" => 90)
 
-    it "defaults to 7 days for invalid period values", :aggregate_failures do
       get admin_stats_path, params: { period: 999 }
-
       expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json["period"]).to eq(7)
+      expect(response.parsed_body).to include("published_posts" => 2, "period" => 7)
     end
 
     it "caches stats per period to avoid repeating aggregate count queries", :aggregate_failures do
