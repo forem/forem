@@ -11,10 +11,26 @@ class ProfilePin < ApplicationRecord
   validate :only_five_pins_per_profile, on: :create
   validate :pinnable_belongs_to_profile
 
+  before_create :enforce_pin_limit_with_lock, if: -> { profile.present? }
+
   private
 
   def only_five_pins_per_profile
-    errors.add(:base, I18n.t("models.profile_pin.only_five")) if profile.profile_pins.size > 4
+    return unless profile && pin_limit_reached?
+
+    errors.add(:base, I18n.t("models.profile_pin.only_five"))
+  end
+
+  def enforce_pin_limit_with_lock
+    profile.class.where(id: profile_id).lock.pick(:id)
+    return unless pin_limit_reached?
+
+    errors.add(:base, I18n.t("models.profile_pin.only_five"))
+    throw(:abort)
+  end
+
+  def pin_limit_reached?
+    self.class.uncached { self.class.where(profile: profile).count >= 5 }
   end
 
   def pinnable_belongs_to_profile
