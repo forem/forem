@@ -228,6 +228,26 @@ RSpec.describe "Api::V1::Events" do
       )
     end
 
+    it "rejects explicit null parent overrides instead of dropping inherited parents", :aggregate_failures do
+      expect do
+        post "/api/events/#{source_event.id}/fork",
+             params: { event: { parent_event_ids: nil } }.to_json,
+             headers: admin_headers
+      end.not_to change { [Event.count, EventMembership.count] }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(source_event.reload.parent_events.ids).to contain_exactly(draft_parent.id, published_parent.id)
+    end
+
+    it "accepts an explicit empty parent list instead of inheriting parents", :aggregate_failures do
+      post "/api/events/#{source_event.id}/fork",
+           params: { event: { parent_event_ids: [] } }.to_json,
+           headers: admin_headers
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["parent_event_ids"]).to be_empty
+    end
+
     it "strips privileged source fields for restricted admins and enforces explicit overrides", :aggregate_failures do
       restricted_headers = api_headers_for(restricted_event_admin)
 
@@ -365,6 +385,34 @@ RSpec.describe "Api::V1::Events" do
             headers: restricted_headers
       expect(response).to have_http_status(:ok)
       expect(live_event.reload.published).to be(false)
+    end
+
+    it "requires publish permission when the normalized hierarchy actually changes", :aggregate_failures do
+      live_event = create(:event, published: true)
+      first = create(:event_membership, parent_event: live_event, position: 0)
+      second = create(:event_membership, parent_event: live_event, position: 1)
+      restricted_headers = api_headers_for(restricted_event_admin)
+      entries = [{ child_event_id: first.child_event_id.to_s }, { child_event_id: first.child_event_id },
+                 { child_event_id: second.child_event_id }]
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:ok)
+      expect(second.reload.position).to eq(1)
+
+      entries.last[:position] = "2"
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: restricted_headers
+      expect(response).to have_http_status(:forbidden)
+      expect(second.reload.position).to eq(1)
+
+      patch "/api/events/#{live_event.id}",
+            params: { event: { sub_event_memberships: entries } }.to_json,
+            headers: api_headers_for(restricted_event_admin("publish"))
+      expect(response).to have_http_status(:ok)
+      expect(second.reload.position).to eq(2)
     end
 
     it "blocks missing clauses with 403 and no audit entry, and allows once granted", :aggregate_failures do

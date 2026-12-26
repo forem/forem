@@ -1045,6 +1045,8 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   child_event_id: { type: :integer, format: :int64 },
                   position: {
                     type: :integer,
+                    minimum: 0,
+                    maximum: 2_147_483_647,
                     description: "Ordering index within the parent event. On POST, omitting position appends after existing sub-events; on PATCH, omitting position preserves the existing order."
                   },
                   role: { type: :string, nullable: true, maxLength: 64 },
@@ -1193,15 +1195,22 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                   },
                   remove_banner_image: { type: :boolean },
                   tag_list: { type: :string, nullable: true },
-                  parent_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
-                  sub_event_ids: { type: :array, items: { type: :integer, format: :int64 } },
+                  parent_event_ids: {
+                    type: :array,
+                    items: { type: :integer, format: :int64, minimum: 1, maximum: 9_223_372_036_854_775_807 }
+                  },
+                  sub_event_ids: {
+                    type: :array,
+                    items: { type: :integer, format: :int64, minimum: 1, maximum: 9_223_372_036_854_775_807 }
+                  },
                   sub_event_memberships: {
                     type: :array,
+                    description: "Replacement sub-event memberships. Omit to leave memberships unchanged; pass [] to clear.",
                     items: {
                       type: :object,
                       properties: {
-                        child_event_id: { type: :integer, format: :int64 },
-                        position: { type: :integer },
+                        child_event_id: { type: :integer, format: :int64, minimum: 1, maximum: 9_223_372_036_854_775_807 },
+                        position: { type: :integer, minimum: 0, maximum: 2_147_483_647 },
                         role: { type: :string, nullable: true },
                         featured: { type: :boolean }
                       },
