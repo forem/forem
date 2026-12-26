@@ -38,8 +38,20 @@ export function initializePodcastPlayback() {
     return document.getElementsByClassName(name);
   }
 
+  function getActiveAudio() {
+    return getById('audiocontent')?.querySelector('#audio');
+  }
+
+  function matchesEpisode(element, podcastSlug, episodeSlug) {
+    return (
+      element &&
+      element.dataset.podcast === podcastSlug &&
+      element.dataset.episode === episodeSlug
+    );
+  }
+
   function newAudioState() {
-    const audio = getById('audio');
+    const audio = getActiveAudio();
     window.activeEpisode = audio?.dataset?.episode;
     window.activePodcast = audio?.dataset?.podcast;
 
@@ -70,16 +82,24 @@ export function initializePodcastPlayback() {
   }
 
   function audioExistAndIsPlaying() {
-    return getById('audio') && currentAudioState().playing;
+    return getActiveAudio() && currentAudioState().playing;
   }
 
-  function recordExist() {
-    return getById(`record-${window.activeEpisode}`);
+  function getActiveRecord() {
+    const audio = getActiveAudio();
+    return (
+      audio &&
+      Array.from(
+        document.querySelectorAll('.record-wrapper, .podcastliquidtag__record'),
+      ).find((record) =>
+        matchesEpisode(record, audio.dataset.podcast, audio.dataset.episode),
+      )
+    );
   }
 
   function spinPodcastRecord(customMessage) {
-    if (audioExistAndIsPlaying() && recordExist()) {
-      const podcastPlaybackButton = getById(`record-${window.activeEpisode}`);
+    const podcastPlaybackButton = getActiveRecord();
+    if (audioExistAndIsPlaying() && podcastPlaybackButton) {
       podcastPlaybackButton.classList.add('playing');
       podcastPlaybackButton.setAttribute('aria-pressed', 'true');
       changeStatusMessage(customMessage);
@@ -89,8 +109,8 @@ export function initializePodcastPlayback() {
   }
 
   function stopRotatingActivePodcastIfExist() {
-    if (window.activeEpisode && getById(`record-${window.activeEpisode}`)) {
-      const podcastPlaybackButton = getById(`record-${window.activeEpisode}`);
+    const podcastPlaybackButton = getActiveRecord();
+    if (podcastPlaybackButton) {
       podcastPlaybackButton.classList.remove('playing');
       podcastPlaybackButton.setAttribute('aria-pressed', 'false');
       window.activeEpisode = undefined;
@@ -144,8 +164,8 @@ export function initializePodcastPlayback() {
     };
   }
 
-  function podcastBarAlreadyExistAndPlayingTargetEpisode(episodeSlug) {
-    return getById('audiocontent').innerHTML.indexOf(`${episodeSlug}`) !== -1;
+  function isLoadedEpisode(podcastSlug, episodeSlug) {
+    return matchesEpisode(getActiveAudio(), podcastSlug, episodeSlug);
   }
 
   function updateProgressListener(audio) {
@@ -170,13 +190,17 @@ export function initializePodcastPlayback() {
     }
   }
 
-  function loadAndPlayNewPodcast(episodeSlug) {
-    getById('audiocontent').innerHTML = getById(
-      `hidden-audio-${episodeSlug}`,
-    ).innerHTML;
-    const audio = getById('audio');
+  function loadAndPlayNewPodcast(podcastSlug, episodeSlug) {
+    const template = Array.from(getByClass('hidden-audio')).find((element) =>
+      matchesEpisode(element, podcastSlug, episodeSlug),
+    );
+    if (!template) return;
+    stopRotatingActivePodcastIfExist();
+    getById('audiocontent').innerHTML = template.innerHTML;
+    const audio = getActiveAudio();
     audio.addEventListener('timeupdate', updateProgressListener(audio), false);
     loadAudio(audio);
+    saveMediaState(newAudioState());
     playPause(audio);
     applyOnclickToPodcastBar(audio);
   }
@@ -184,16 +208,15 @@ export function initializePodcastPlayback() {
   function findAndApplyOnclickToRecords() {
     const records = findRecords();
     Array.prototype.forEach.call(records, (record) => {
-      const episodeSlug = record.getAttribute('data-episode');
+      const { episode: episodeSlug, podcast: podcastSlug } = record.dataset;
       const togglePodcastState = () => {
-        if (podcastBarAlreadyExistAndPlayingTargetEpisode(episodeSlug)) {
-          const audio = getById('audio');
+        if (isLoadedEpisode(podcastSlug, episodeSlug)) {
+          const audio = getActiveAudio();
           if (audio) {
             playPause(audio);
           }
         } else {
-          stopRotatingActivePodcastIfExist();
-          loadAndPlayNewPodcast(episodeSlug);
+          loadAndPlayNewPodcast(podcastSlug, episodeSlug);
         }
       };
       record.addEventListener('click', togglePodcastState);
@@ -282,11 +305,9 @@ export function initializePodcastPlayback() {
   }
 
   function fetchMetadataString() {
-    let episodeContainer = getByClass('podcast-episode-container')[0];
-    if (episodeContainer === undefined) {
-      episodeContainer = getByClass('podcastliquidtag')[0];
-    }
-    return episodeContainer.dataset.meta;
+    return getActiveRecord()?.closest(
+      '.podcast-episode-container, .podcastliquidtag',
+    )?.dataset.meta;
   }
 
   function sendMetadataMessage() {
@@ -345,7 +366,7 @@ export function initializePodcastPlayback() {
 
   function playPause(audio) {
     let currentState = currentAudioState();
-    if (currentState.playbackName != getById('audio').dataset.episode) {
+    if (currentState.playbackName != audio.dataset.episode) {
       currentState = newAudioState();
       saveMediaState(currentState);
     }
@@ -467,8 +488,8 @@ export function initializePodcastPlayback() {
       updateProgressListener(audio),
       false,
     );
-    getById('audiocontent').innerHTML = '';
     stopRotatingActivePodcastIfExist();
+    getById('audiocontent').innerHTML = '';
     saveMediaState(newAudioState());
     if (window.Forem.Runtime.podcastMessage) {
       window.Forem.Runtime.podcastMessage({ action: 'terminate' });
