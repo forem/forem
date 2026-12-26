@@ -10,7 +10,25 @@ fr:
       active_ago: "Actif il y a %{time}"
       active_recently: "Actif récemment"
       all_trends: "Toutes les tendances"
+      all_followed_tags: "Tous mes tags"
       tag_filters_nav_label: "Filtrer les tendances par tag"
+      scope:
+        aria_label: "Affichage des tendances"
+        explore: "Explorer"
+        following: "Mes tags"
+      sort:
+        aria_label: "Trier les tendances"
+        top: "Populaires"
+        posts: "Plus de publications"
+        latest: "Plus récentes"
+      empty:
+        tag: "Aucune tendance active pour #%{tag} au cours des 7 derniers jours."
+        following_tag: "Aucune tendance active pour #%{tag} parmi vos tags suivis au cours des 7 derniers jours."
+        no_followed_tags: "Suivez des tags pour découvrir les tendances émergentes adaptées à vos centres d’intérêt."
+        following_no_trends: "Aucun de vos tags suivis n’a de tendance active au cours des 7 derniers jours."
+        explore_all: "Explorer toutes les tendances"
+        show_my_tags: "Voir tous mes tags"
+        explore_tags: "Explorer les tags"
       posts_count:
         one: "1 publication au cours des 7 derniers jours"
         other: "%{count} publications au cours des 7 derniers jours"
