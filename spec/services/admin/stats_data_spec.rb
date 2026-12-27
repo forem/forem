@@ -1,15 +1,52 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::StatsData do
   describe "#call" do
-    let(:user) { create(:user, created_at: 10.days.ago, registered_at: 10.days.ago) }
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil,
+                                      created_at: Time.utc(2020, 1, 1),
+                                      registered_at: Time.utc(2020, 1, 1))
+    end
+
+    def insert_article(published_at:, author: user)
+      now = Time.current.utc
+      token = SecureRandom.hex(4)
+      slug = "stats-article-#{token}"
+      id = Article.insert_all!(
+        [{
+          user_id: author.id,
+          title: "Stats Article #{token}",
+          slug: slug,
+          path: "/#{author.username}/#{slug}",
+          published: true,
+          published_at: published_at.utc,
+          created_at: now,
+          updated_at: now
+        }],
+        returning: %i[id],
+      ).rows.first.first
+      Article.find(id)
+    end
+
+    def create(name, *traits, **options)
+      return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+      if name == :article && (traits - [:past]).empty?
+        published_at = traits.include?(:past) ? options.fetch(:past_published_at, Time.current) : Time.current
+        return insert_article(published_at: published_at, author: options.fetch(:user, user))
+      end
+
+      super
+    end
 
     before do
-      # Clean up to avoid test pollution
+      # Clean up to avoid test pollution while preserving the shared historical author
       Article.delete_all
       Comment.delete_all
       Reaction.delete_all
-      User.delete_all
+      User.where.not(id: user.id).delete_all
     end
 
     def capture_sql(pattern)
