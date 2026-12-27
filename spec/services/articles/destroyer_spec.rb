@@ -1,7 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Destroyer, type: :service do
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:org_article, refind: true) do
+    create(:article, user: author, organization: organization, hotness_score: 1_000_000,
+                     with_tags: false, with_main_image: false)
+  end
   let(:event_dispatcher) { double }
 
   it "destroys an article" do
@@ -10,7 +20,6 @@ RSpec.describe Articles::Destroyer, type: :service do
   end
 
   it "destroys an article whose public_reactions_count has drifted below its reactions" do
-    reactor = create(:user)
     create(:reaction, reactable: article, user: reactor, category: "like")
     create(:reaction, reactable: article, user: reactor, category: "unicorn")
     create(:reaction, reactable: article, user: reactor, category: "readinglist")
@@ -23,7 +32,7 @@ RSpec.describe Articles::Destroyer, type: :service do
   it "aggregates counter updates and skips per-reaction reactable cache purges" do
     allow(CounterCulture).to receive(:aggregate_counter_updates).and_call_original
     allow(Reactions::BustReactableCacheWorker).to receive(:new)
-    create(:reaction, reactable: article, category: "like")
+    create(:reaction, reactable: article, user: reactor, category: "like")
 
     described_class.call(article)
 
@@ -32,15 +41,13 @@ RSpec.describe Articles::Destroyer, type: :service do
   end
 
   it "schedules removing notifications if there are comments" do
-    create(:comment, commentable: article)
+    create(:comment, commentable: article, user: reactor)
     sidekiq_assert_enqueued_with(job: Notifications::RemoveAllWorker) do
       described_class.call(article)
     end
   end
 
   it "enqueues a delayed deleted-article cache bust and home-page purge for top articles", :aggregate_failures do
-    organization = create(:organization)
-    org_article = create(:article, organization: organization, hotness_score: 1_000_000)
     expected_attrs = Articles::BustDeletedArticleCacheWorker.attributes_for(org_article)
 
     described_class.call(org_article)
