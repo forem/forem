@@ -1,22 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V0::Notifications" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
-  def create_notification(recipient, read: false)
-    create(:notification, user: recipient, notifiable: create(:article), action: "Published", read: read)
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:notifiables) do
+    Array.new(3) { create(:article, user: author, with_tags: false, with_main_image: false) }
   end
 
   describe "GET /api/notifications/count" do
-    before do
-      2.times { create_notification(user) }
-      create_notification(user, read: true)
-      create_notification(create(:user))
+    before_all do
+      create(:notification, user: user, notifiable: notifiables[0], action: "Published", read: false)
+      create(:notification, user: user, notifiable: notifiables[1], action: "Published", read: false)
+      create(:notification, user: user, notifiable: notifiables[2], action: "Published", read: true)
+      create(:notification, user: other_user, notifiable: notifiables[0], action: "Published", read: false)
     end
 
-    it "returns the api-key owner's unread count" do
-      get "/api/notifications/count", headers: { "api-key" => create(:api_secret, user: user).secret }
+    it "returns the api-key owner's unread count", :aggregate_failures do
+      get "/api/notifications/count", headers: { "api-key" => api_secret.secret }
 
+      expect(controller).to be_a(Api::V0::NotificationsController)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to eq("count" => 2)
     end
@@ -38,7 +45,7 @@ RSpec.describe "Api::V0::Notifications" do
     it "rejects a suspended user" do
       user.add_role(:suspended)
 
-      get "/api/notifications/count", headers: { "api-key" => create(:api_secret, user: user).secret }
+      get "/api/notifications/count", headers: { "api-key" => api_secret.secret }
 
       expect(response).to have_http_status(:unauthorized)
     end

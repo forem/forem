@@ -1,8 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "VideoStatesUpdate" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, video_code: "DUMMY_VID_CODE", with_tags: false, with_main_image: false)
+  end
+  let_it_be(:non_video_article, refind: true) do
+    create(:article, user: author, video_code: nil, with_tags: false, with_main_image: false)
+  end
   let(:encoder_key) { "TEST_SECRET" }
-  let(:article) { create(:article, video_code: "DUMMY_VID_CODE") }
 
   before do
     allow(Settings::General).to receive(:video_encoder_key).and_return(encoder_key)
@@ -13,7 +22,7 @@ RSpec.describe "VideoStatesUpdate" do
       input = JSON.unparse(input: { key: article.video_code })
       post "/video_states?key=#{encoder_key}",
            params: { Message: input }.to_json
-      expect(Article.last.video_state).to eq("COMPLETED")
+      expect(article.reload.video_state).to eq("COMPLETED")
     end
 
     it "rejects invalid key" do
@@ -51,7 +60,6 @@ RSpec.describe "VideoStatesUpdate" do
     end
 
     it "does not match articles with nil video_code when SNS input key is blank" do
-      non_video_article = create(:article, video_code: nil)
       input = JSON.unparse(input: { key: nil })
 
       post "/video_states?key=#{encoder_key}", params: { Message: input }.to_json
@@ -61,7 +69,6 @@ RSpec.describe "VideoStatesUpdate" do
     end
 
     it "does not match articles or send email when SNS input key is a non-string value" do
-      non_video_article = create(:article, video_code: nil)
       input = JSON.unparse(input: { key: [nil] })
 
       expect do
@@ -73,7 +80,6 @@ RSpec.describe "VideoStatesUpdate" do
     end
 
     it "returns not_found when SNS message shape is malformed" do
-      non_video_article = create(:article, video_code: nil)
       input = JSON.unparse(["unexpected"])
 
       expect do
