@@ -1,8 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ActivityTrackable do
-  let(:user) { create(:user) }
-  let(:author) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
   let(:events) { [] }
 
   # ActivityTrackable never inspects User profiles, CarrierWave image uploads, or
@@ -57,7 +64,7 @@ RSpec.describe ActivityTrackable do
   end
 
   describe "the shared gate" do
-    let!(:article) { create(:article) }
+    let(:article) { shared_article }
 
     it "emits when the master switch is on and keys events to the actor rather than the content author",
        :aggregate_failures do
@@ -150,7 +157,7 @@ RSpec.describe ActivityTrackable do
     end
 
     it "emits article_boosted with the boosted article when a status embeds one" do
-      boosted = create(:article)
+      boosted = shared_article
 
       result = emitted do
         Article.create!(
@@ -180,7 +187,7 @@ RSpec.describe ActivityTrackable do
   end
 
   describe "Article challenge submissions" do
-    let!(:challenge) do
+    let_it_be(:challenge, refind: true) do
       create(:event, type_of: :challenge, tag_list: "devchallenge, weekendchallenge",
                      start_time: 1.day.ago, end_time: 1.day.from_now)
     end
@@ -235,7 +242,7 @@ RSpec.describe ActivityTrackable do
   end
 
   describe "EventSignup" do
-    let(:challenge) { create(:event, type_of: :challenge) }
+    let_it_be(:challenge, refind: true) { create(:event, type_of: :challenge) }
 
     it "emits challenge_signed_up with the challenge in the payload" do
       result = emitted { create(:event_signup, user: user, event: challenge) }
@@ -260,7 +267,7 @@ RSpec.describe ActivityTrackable do
   end
 
   describe "Comment" do
-    let!(:article) { create(:article) }
+    let(:article) { shared_article }
 
     # The controller soft deletes a comment with replies, hard destroys one without.
     it "tracks creation, payload, body edits, soft deletion, restoration, and destruction while ignoring score churn",
@@ -291,7 +298,8 @@ RSpec.describe ActivityTrackable do
   end
 
   describe "Reaction" do
-    let!(:article) { create(:article) }
+    let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+    let(:article) { shared_article }
 
     it "tracks public article reactions, readinglist saves, and their removals", :aggregate_failures do
       reaction = nil
@@ -323,11 +331,9 @@ RSpec.describe ActivityTrackable do
 
     # vomit alone outnumbers every public reaction combined on a typical day.
     it "stays silent for privileged moderation reactions" do
-      trusted = create(:user, :trusted)
-
       result = emitted do
-        create(:vomit_reaction, user: trusted, reactable: article)
-        create(:thumbsdown_reaction, user: trusted, reactable: article)
+        create(:vomit_reaction, user: trusted_user, reactable: article)
+        create(:thumbsdown_reaction, user: trusted_user, reactable: article)
       end
 
       expect(result).to be_empty
@@ -353,8 +359,7 @@ RSpec.describe ActivityTrackable do
     end
 
     it "stays silent when a privileged reaction is removed" do
-      trusted = create(:user, :trusted)
-      reaction = create(:vomit_reaction, user: trusted, reactable: article)
+      reaction = create(:vomit_reaction, user: trusted_user, reactable: article)
 
       result = emitted { reaction.destroy }
 

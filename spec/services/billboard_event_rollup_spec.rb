@@ -1,10 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe BillboardEventRollup, type: :service do
-  let(:billboard1) { create(:billboard) }
-  let(:billboard2) { create(:billboard) }
-  let(:user1) { create(:user) }
-  let(:user2) { create(:user) }
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:billboard1, refind: true) { create(:billboard, organization: organization) }
+  let_it_be(:billboard2, refind: true) { create(:billboard, organization: organization) }
+  let_it_be(:user1, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def override_timestamps
     BillboardEvent.record_timestamps = false
@@ -18,8 +23,8 @@ RSpec.describe BillboardEventRollup, type: :service do
 
   it "handles statement timeout when compacting records" do
     override_timestamps do
-      create_list(:billboard_event, 10, created_at: Date.current - 2, billboard: billboard1, user_id: user1.id,
-                                        updated_at: Date.current)
+      create_list(:billboard_event, 3, created_at: Date.current - 2, billboard: billboard1, user_id: user1.id,
+                                       updated_at: Date.current)
     end
 
     allow(BillboardEvent.connection).to receive(:execute).and_call_original
