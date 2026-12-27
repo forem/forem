@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ApplicationMailer do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
   let(:email) { VerificationMailer.with(user_id: user.id).account_ownership_verification_email }
 
   describe "#set_perform_deliveries" do
@@ -32,9 +37,9 @@ RSpec.describe ApplicationMailer do
     end
   end
 
-  context "magic link heads up logic" do
+  context "with magic link heads up logic" do
     it "includes the magic link heads up if user has no page views past 4 weeks" do
-      create(:page_view, user: user, created_at: 5.weeks.ago)
+      create(:page_view, user: user, article: article, created_at: 5.weeks.ago)
 
       email.deliver_now
 
@@ -43,7 +48,7 @@ RSpec.describe ApplicationMailer do
 
     it "does not include the magic link heads up if user has page views past 4 weeks" do
       # Ensure recent page view exists
-      create(:page_view, user: user, created_at: 3.weeks.ago)
+      create(:page_view, user: user, article: article, created_at: 3.weeks.ago)
 
       email.deliver_now
 
@@ -51,7 +56,7 @@ RSpec.describe ApplicationMailer do
     end
 
     it "checks for recent page views via exists? without hydrating page_views.* or sorting by id" do
-      create(:page_view, user: user, created_at: 3.weeks.ago)
+      create(:page_view, user: user, article: article, created_at: 3.weeks.ago)
       queries = []
       callback = lambda do |_name, _start, _finish, _id, payload|
         queries << payload[:sql] if payload[:sql].include?("page_views")
@@ -67,25 +72,32 @@ RSpec.describe ApplicationMailer do
   end
 
   describe "#setup_subforem_context" do
-    let!(:subforem) { create(:subforem, domain: "test.example.com") }
-    let!(:default_subforem) { create(:subforem, domain: "default.example.com") }
+    let_it_be(:subforem) { create(:subforem, domain: "test.example.com") }
+    let_it_be(:default_subforem) { create(:subforem, domain: "default.example.com") }
+    let_it_be(:user_with_subforem) do
+      create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: subforem.id)
+    end
     let(:subforem_community_name) { "Test Community" }
     let(:default_community_name) { "Default Community" }
 
     before do
-      allow(Subforem).to receive(:cached_default_id).and_return(default_subforem.id)
-      allow(Subforem).to receive(:cached_default_domain).and_return(default_subforem.domain)
-      allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({
-        subforem.id => subforem.domain,
-        default_subforem.id => default_subforem.domain
-      })
-      allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(subforem_community_name)
-      allow(Settings::Community).to receive(:community_name).with(subforem_id: default_subforem.id).and_return(default_community_name)
+      allow(Subforem).to receive_messages(
+        cached_default_id: default_subforem.id,
+        cached_default_domain: default_subforem.domain,
+        cached_id_to_domain_hash: {
+          subforem.id => subforem.domain,
+          default_subforem.id => default_subforem.domain
+        },
+      )
+      allow(Settings::Community).to receive(:community_name)
+        .with(subforem_id: subforem.id).and_return(subforem_community_name)
+      allow(Settings::Community).to receive(:community_name)
+        .with(subforem_id: default_subforem.id).and_return(default_community_name)
       allow(Settings::General).to receive(:app_domain).and_return("fallback.example.com")
+      allow(ForemInstance).to receive(:from_email_address).and_return("noreply@example.com")
     end
 
     context "when user has onboarding_subforem_id" do
-      let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
       let(:email) { NotifyMailer.with(user: user_with_subforem).unread_notifications_email }
 
       it "sets subforem_id from user's onboarding_subforem_id" do
@@ -99,15 +111,15 @@ RSpec.describe ApplicationMailer do
         expect(email.body.encoded).to include(subforem.domain)
       end
 
-      it "uses the subforem's community name in the from address" do
+      it "uses the subforem's community name in the from address", :aggregate_failures do
         email.deliver_now
+        expect(email["from"].value).to include(subforem_community_name)
         expect(email.from.first).to include(ForemInstance.from_email_address)
       end
     end
 
     context "when user has nil onboarding_subforem_id" do
-      let(:user_without_subforem) { create(:user, onboarding_subforem_id: nil) }
-      let(:email) { NotifyMailer.with(user: user_without_subforem).unread_notifications_email }
+      let(:email) { NotifyMailer.with(user: user).unread_notifications_email }
 
       it "falls back to default subforem_id" do
         email.deliver_now
@@ -121,13 +133,16 @@ RSpec.describe ApplicationMailer do
     end
 
     context "when subforem_id doesn't exist in hash" do
-      let(:user_with_invalid_subforem) { create(:user, onboarding_subforem_id: 99999) }
+      let_it_be(:user_with_invalid_subforem) do
+        create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: 99_999)
+      end
       let(:email) { NotifyMailer.with(user: user_with_invalid_subforem).unread_notifications_email }
 
       before do
         allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({})
         allow(Settings::Community).to receive(:community_name).and_call_original
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: 99999).and_return(default_community_name)
+        allow(Settings::Community).to receive(:community_name)
+          .with(subforem_id: 99_999).and_return(default_community_name)
       end
 
       it "falls back to default domain" do
@@ -140,9 +155,8 @@ RSpec.describe ApplicationMailer do
       let(:email) { NotifyMailer.with(user: user).unread_notifications_email }
 
       before do
-        allow(Subforem).to receive(:cached_default_id).and_return(nil)
-        allow(Subforem).to receive(:cached_default_domain).and_return(nil)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({})
+        allow(Subforem).to receive_messages(cached_default_id: nil, cached_default_domain: nil,
+                                            cached_id_to_domain_hash: {})
         allow(Settings::Community).to receive(:community_name).and_call_original
         allow(Settings::Community).to receive(:community_name).with(subforem_id: nil).and_return(default_community_name)
       end
@@ -153,8 +167,7 @@ RSpec.describe ApplicationMailer do
       end
     end
 
-    context "in development environment" do
-      let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
+    context "when in development environment" do
       let(:email) { NotifyMailer.with(user: user_with_subforem).unread_notifications_email }
 
       before do
@@ -169,22 +182,28 @@ RSpec.describe ApplicationMailer do
   end
 
   describe "#email_from" do
-    let!(:subforem) { create(:subforem, domain: "custom.example.com") }
+    let_it_be(:subforem) { create(:subforem, domain: "custom.example.com") }
     let(:subforem_community_name) { "Custom Community" }
-    let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
+
+    let_it_be(:user_with_subforem) do
+      create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: subforem.id)
+    end
 
     before do
-      allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-      allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-      allow(Subforem).to receive(:cached_default_domain).and_return(subforem.domain)
-      allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(subforem_community_name)
+      allow(Subforem).to receive_messages(
+        cached_default_id: subforem.id,
+        cached_id_to_domain_hash: { subforem.id => subforem.domain },
+        cached_default_domain: subforem.domain,
+      )
+      allow(Settings::Community).to receive(:community_name)
+        .with(subforem_id: subforem.id).and_return(subforem_community_name)
       allow(ForemInstance).to receive(:from_email_address).and_return("noreply@forem.com")
     end
 
     it "includes subforem's community name in from address" do
       email = NotifyMailer.with(user: user_with_subforem).unread_notifications_email
       email.deliver_now
-      
+
       expect(email["from"].value).to include(subforem_community_name)
       expect(email["from"].value).to include("noreply@forem.com")
     end
@@ -192,10 +211,10 @@ RSpec.describe ApplicationMailer do
     it "includes topic in from address when provided" do
       allow(Settings::Community).to receive(:community_name).and_call_original
       allow(Settings::Community).to receive(:community_name).with(no_args).and_return(subforem_community_name)
-      
-      email = DigestMailer.with(user: user_with_subforem, articles: [create(:article)], billboards: []).digest_email
+
+      email = DigestMailer.with(user: user_with_subforem, articles: [article], billboards: []).digest_email
       email.deliver_now
-      
+
       # DigestMailer uses email_from with a topic
       expect(email["from"].value).to include("noreply@forem.com")
     end
