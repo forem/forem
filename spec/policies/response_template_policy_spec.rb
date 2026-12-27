@@ -1,7 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ResponseTemplatePolicy, type: :policy do
   subject(:response_template_policy) { described_class.new(user, response_template) }
+
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag_moderator_user) { create(:user, :tag_moderator, :without_profile, profile_image: nil) }
+  let_it_be(:admin_user) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_moderator_user) { create(:user, :super_moderator, :without_profile, profile_image: nil) }
+  let_it_be(:trusted_user) { create(:user, :trusted, :without_profile, profile_image: nil) }
 
   def valid_attributes
     ResponseTemplatePolicy::PERMITTED_ATTRIBUTES
@@ -15,8 +22,8 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
   end
 
   context "when user is not the author" do
-    let(:user) { create(:user) }
-    let(:second_user) { build_stubbed(:user) }
+    let(:user) { regular_user }
+    let(:second_user) { build_stubbed(:user, :without_profile, profile_image: nil) }
     let(:response_template) { build_stubbed(:response_template, type_of: "personal_comment", user: second_user) }
 
     it "permits create and mass assignment while forbidding modification and moderator/admin actions",
@@ -31,7 +38,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
   end
 
   context "when user is the author" do
-    let(:user) { create(:user) }
+    let(:user) { regular_user }
     let(:response_template) { build_stubbed(:response_template, type_of: "personal_comment", user: user) }
 
     it "permits create, update, destroy, and mass assignment while forbidding moderator/admin actions",
@@ -44,7 +51,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
   end
 
   context "when user is a tag moderator" do
-    let(:user) { create(:user, :tag_moderator) }
+    let(:user) { tag_moderator_user }
     let(:response_template) { build_stubbed(:response_template, type_of: "mod_comment", user: nil) }
 
     it "permits moderator actions while forbidding admin_index, update, and destroy", :aggregate_failures do
@@ -54,21 +61,21 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
   end
 
   context "when user is an admin" do
-    let(:user) { create(:user, :admin) }
+    let(:user) { admin_user }
     let(:response_template) { build_stubbed(:response_template, type_of: "mod_comment", user: nil) }
 
     it { is_expected.to permit_actions(%i[moderator_index create moderator_create admin_index update destroy]) }
   end
 
   context "when user is an super_moderator" do
-    let(:user) { create(:user, :super_moderator) }
+    let(:user) { super_moderator_user }
     let(:response_template) { build_stubbed(:response_template, type_of: "mod_comment", user: nil) }
 
     it { is_expected.to permit_actions(%i[moderator_index create moderator_create update destroy]) }
   end
 
   context "when user is trusted" do
-    let(:user) { create(:user, :trusted) }
+    let(:user) { trusted_user }
     let(:response_template) { build_stubbed(:response_template, type_of: "mod_comment", user: nil) }
 
     it "permits moderator_index and moderator_create while forbidding admin_create, update, and destroy",
@@ -81,19 +88,20 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
   describe ResponseTemplatePolicy::Scope do
     subject(:resolved_scope) { described_class.new(user, ResponseTemplate.all).resolve }
 
-    let!(:personal_template) { create(:response_template, user: user, type_of: "personal_comment") }
-    let!(:other_personal_template) { create(:response_template, user: create(:user), type_of: "personal_comment") }
-    let!(:mod_template) { create(:response_template, user: nil, type_of: "mod_comment") }
-    let!(:tag_adjustment_template) { create(:response_template, user: nil, type_of: "tag_adjustment") }
-    let!(:email_reply_template) do
+    let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:other_personal_template) { create(:response_template, user: other_user, type_of: "personal_comment") }
+    let_it_be(:mod_template) { create(:response_template, user: nil, type_of: "mod_comment") }
+    let_it_be(:tag_adjustment_template) { create(:response_template, user: nil, type_of: "tag_adjustment") }
+    let_it_be(:email_reply_template) do
       create(:response_template, user: nil, type_of: "email_reply", content_type: "html")
     end
-    let!(:abuse_report_template) do
+    let_it_be(:abuse_report_template) do
       create(:response_template, user: nil, type_of: "abuse_report_email_reply", content_type: "html")
     end
+    let!(:personal_template) { create(:response_template, user: user, type_of: "personal_comment") }
 
     context "when user is a regular user" do
-      let(:user) { create(:user) }
+      let(:user) { regular_user }
 
       it "returns only the user's personal templates" do
         expect(resolved_scope).to contain_exactly(personal_template)
@@ -101,7 +109,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
     end
 
     context "when user is trusted" do
-      let(:user) { create(:user, :trusted) }
+      let(:user) { trusted_user }
 
       it "returns personal and moderator templates without admin email templates" do
         expect(resolved_scope).to contain_exactly(personal_template, mod_template, tag_adjustment_template)
@@ -110,7 +118,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
     end
 
     context "when user is a tag moderator" do
-      let(:user) { create(:user, :tag_moderator) }
+      let(:user) { tag_moderator_user }
 
       it "returns personal and moderator templates without admin email templates" do
         expect(resolved_scope).to contain_exactly(personal_template, mod_template, tag_adjustment_template)
@@ -119,7 +127,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
     end
 
     context "when user is a super moderator" do
-      let(:user) { create(:user, :super_moderator) }
+      let(:user) { super_moderator_user }
 
       it "returns personal and moderator templates without admin email templates" do
         expect(resolved_scope).to contain_exactly(personal_template, mod_template, tag_adjustment_template)
@@ -128,7 +136,7 @@ RSpec.describe ResponseTemplatePolicy, type: :policy do
     end
 
     context "when user is an admin" do
-      let(:user) { create(:user, :admin) }
+      let(:user) { admin_user }
 
       it "returns personal, moderator, and admin email templates" do
         expect(resolved_scope).to contain_exactly(
