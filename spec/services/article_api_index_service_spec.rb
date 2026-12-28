@@ -1,9 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticleApiIndexService do
-  describe "#get with a username" do
-    let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization) { create(:organization) }
+
+  def create(name, *traits, **options)
+    if name == :article
+      options[:user] ||= user
+      options[:with_main_image] = false
+      options[:with_tags] = false unless options.key?(:tags)
+    end
+    super
+  end
+
+  describe "#get with a username" do
     it "uses the default page size" do
       relation = described_class.new(username: user.username).get
 
@@ -25,6 +38,7 @@ RSpec.describe ArticleApiIndexService do
 
     it "picks only the user id without eagerly querying profiles", :aggregate_failures do
       username = user.username
+      Subforem.cached_default_id
       queries = []
       callback = lambda { |_name, _started, _finished, _unique_id, payload|
         next if payload[:name] == "SCHEMA" || payload[:cached]
@@ -38,12 +52,11 @@ RSpec.describe ArticleApiIndexService do
 
       expect(queries.size).to eq(1)
       expect(queries.first).to include('SELECT "users"."id" FROM "users"')
-      expect(queries).to all(satisfy { |sql| !sql.include?('"profiles"') })
+      expect(queries).to all(satisfy { |sql| sql.exclude?('"profiles"') })
       expect(relation.includes_values).to eq([{ user: :profile }, :organization])
     end
 
     it "picks only the organization id when username matches an organization slug", :aggregate_failures do
-      organization = create(:organization)
       article = create(:article, :past, organization: organization)
       slug = organization.slug
 
@@ -114,10 +127,10 @@ RSpec.describe ArticleApiIndexService do
   end
 
   describe "#get with top" do
-    it "clamps top to MAX_TOP_DAYS", :aggregate_failures do
-      within_window = create(:article, :past, past_published_at: 700.days.ago)
-      outside_window = create(:article, :past, past_published_at: 800.days.ago)
+    let_it_be(:within_window, refind: true) { create(:article, :past, past_published_at: 700.days.ago) }
+    let_it_be(:outside_window) { create(:article, :past, past_published_at: 800.days.ago) }
 
+    it "clamps top to MAX_TOP_DAYS", :aggregate_failures do
       results = described_class.new(top: 1500).get.to_a
 
       expect(results).to include(within_window)
@@ -125,7 +138,7 @@ RSpec.describe ArticleApiIndexService do
     end
 
     it "clamps extreme positive and negative top values without raising", :aggregate_failures do
-      within_window = create(:article, :past, past_published_at: 10.days.ago)
+      within_window.update_column(:published_at, 10.days.ago)
 
       expect(described_class.new(top: 999_999_999).get.to_a).to include(within_window)
       expect(described_class.new(top: -999_999_999).get.to_a).to be_empty

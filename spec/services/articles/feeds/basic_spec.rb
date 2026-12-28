@@ -1,25 +1,43 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Feeds::Basic, type: :service do
-  let(:second_user) { create(:user) }
-  let(:unique_tag_name) { "foo" }
-  let!(:article) { create(:article, hotness_score: 10) }
-  let!(:hot_story) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:unique_tag_name) { "foo" }
+  let_it_be(:default_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:old_story_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, hotness_score: 10) }
+  let_it_be(:hot_story) do
     create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago, user_id: second_user.id)
   end
-  let!(:old_story) { create(:article, :past, hotness_score: 500, past_published_at: 3.days.ago, tags: unique_tag_name) }
-  let!(:low_scoring_article) { create(:article, score: -1000) }
-  let!(:month_old_story) { create(:article, :past, past_published_at: 1.month.ago) } # rubocop:disable RSpec/LetSetup
+  let_it_be(:old_story) do
+    create(:article, :past, user: old_story_author, hotness_score: 500, past_published_at: 3.days.ago,
+                            tags: unique_tag_name)
+  end
+  let_it_be(:low_scoring_article) { create(:article, score: -1000) }
+  let_it_be(:month_old_story) { create(:article, :past, past_published_at: 1.month.ago) }
 
   let(:feed) { described_class.new(user: user, number_of_articles: 100, page: 1) }
+
+  def create(name, *traits, **options)
+    if name == :article
+      options[:user] ||= default_author unless options.key?(:user_id)
+      options[:with_main_image] = false
+      options[:with_tags] = false unless options.key?(:tags)
+    end
+    super
+  end
 
   context "without a user" do
     let(:user) { nil }
 
     it "returns articles with score above 0 in order of hotness score without querying reactions or comments",
        :aggregate_failures do
-      create(:reaction, reactable: hot_story, category: "like")
-      create(:comment, commentable: hot_story, score: 20)
+      create(:reaction, user: reactor, reactable: hot_story, category: "like")
+      create(:comment, user: reactor, commentable: hot_story, score: 20)
       reaction_queries = []
       comment_queries = []
       callback = lambda do |*, payload|
@@ -39,7 +57,7 @@ RSpec.describe Articles::Feeds::Basic, type: :service do
   end
 
   context "with a user" do
-    let(:user) { create(:user) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
     it "returns articles with score above 0 sorted by user preference scores", :aggregate_failures do
       user.follow(old_story.user)
