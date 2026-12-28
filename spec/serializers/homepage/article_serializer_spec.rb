@@ -1,14 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Homepage::ArticleSerializer, type: :serializer do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, name: "\"Rowdy\" Roddy Piper \\:/")
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:tag, refind: true) { create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc") }
+
   describe "#serialized_collection_from" do
-    let(:user) { create(:user, name: "\"Rowdy\" Roddy Piper \\:/") }
-    let(:organization) { create(:organization) }
-    let(:tag) { create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc") }
-    let(:article) { create(:article, user: user, organization: organization, tags: tag.name) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: user, organization: organization, tags: tag.name, with_main_image: false)
+    end
 
     before do
-      article
       stub_const("FlareTag::FLARE_TAG_IDS_HASH", { "ama" => tag.id })
     end
 
@@ -18,7 +25,7 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
     end
 
     it "includes who favorited the article" do
-      leader = create(:user)
+      leader = other_user
       article.update_columns(favorited_by_user_id: leader.id, favorited_at: Time.current)
 
       response = described_class.serialized_collection_from(relation: Article.all)
@@ -56,9 +63,9 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
     end
 
     it "reads reaction counts for all articles in one cache round-trip" do
-      other_article = create(:article, user: user)
-      create(:reaction, reactable: article, category: "like")
-      create(:reaction, reactable: other_article, category: "unicorn")
+      other_article = create(:article, user: user, with_tags: false, with_main_image: false)
+      create(:reaction, user: other_user, reactable: article, category: "like")
+      create(:reaction, user: other_user, reactable: other_article, category: "unicorn")
       allow(Rails.cache).to receive(:read_multi).and_call_original
       allow(Rails.cache).to receive(:fetch).and_call_original
 
@@ -91,7 +98,7 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
     it "preloads only required user and organization columns instead of SELECT *" do
       other_article = create(
         :article,
-        user: create(:user),
+        user: other_user,
         organization: create(:organization),
       )
       queries = []
@@ -124,20 +131,14 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
   end
 
   describe ".serialized_json_from" do
-    let(:user) { create(:user, name: "\"Rowdy\" Roddy Piper \\:/") }
-    let(:organization) { create(:organization) }
-    let(:tag) { create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc") }
-    let(:article) do
+    let_it_be(:article, refind: true) do
       create(:article, user: user, organization: organization, tags: tag.name,
+                       with_main_image: false,
                        video_duration_in_seconds: 125.7,
                        video_thumbnail_url: "https://example.com/thumb.jpg")
     end
-
-    before do
-      article
-      create(:reaction, reactable: article, category: "like")
-      create(:reaction, reactable: article, category: "unicorn")
-    end
+    let_it_be(:like_reaction) { create(:reaction, user: other_user, reactable: article, category: "like") }
+    let_it_be(:unicorn_reaction) { create(:reaction, user: other_user, reactable: article, category: "unicorn") }
 
     it "matches serialized_collection_from JSON output identically without hydrating Article models",
        :aggregate_failures do
