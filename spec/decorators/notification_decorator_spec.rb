@@ -1,7 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/MultipleExpectations
 RSpec.describe NotificationDecorator, type: :decorator do
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:viewer, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+
   def build(name, *traits, **attrs)
     return Notification.new({ notifiable_type: "Article" }.merge(attrs)) if name == :notification
 
@@ -11,7 +21,7 @@ RSpec.describe NotificationDecorator, type: :decorator do
   let(:notification) { build(:notification) }
 
   context "with serialization" do
-    let(:notification) { create(:notification, organization: nil).decorate }
+    let(:notification) { create(:notification, user: viewer, notifiable: shared_article, organization: nil).decorate }
 
     it "serializes both decorated objects and collections of decorated objects" do
       expected_result = { "id" => notification.id, "milestone_type" => notification.milestone_type }
@@ -23,7 +33,11 @@ RSpec.describe NotificationDecorator, type: :decorator do
   end
 
   describe "#mocked_object" do
-    let(:comment) { create(:comment, commentable: create(:article, organization: create(:organization))) }
+    let(:comment) do
+      article = create(:article, user: author, organization: create(:organization),
+                                 with_tags: false, with_main_image: false)
+      create(:comment, user: viewer, commentable: article)
+    end
 
     it "returns an empty struct and class name if the notification is new" do
       result = notification.decorate.mocked_object("user")
@@ -563,10 +577,10 @@ RSpec.describe NotificationDecorator, type: :decorator do
 
   describe ".decorate_collection" do
     it "batches subscription lookups across the collection and preserves precedence" do
-      user = create(:user)
-      article = create(:article)
-      root_comment = create(:comment, commentable: article)
-      reply_comment = create(:comment, commentable: article, parent: root_comment)
+      user = viewer
+      article = shared_article
+      root_comment = create(:comment, user: author, commentable: article)
+      reply_comment = create(:comment, user: author, commentable: article, parent: root_comment)
 
       root_sub = create(:notification_subscription, user: user, notifiable: root_comment)
       article_sub = create(:notification_subscription, user: user, notifiable: article)
@@ -584,9 +598,10 @@ RSpec.describe NotificationDecorator, type: :decorator do
     end
 
     it "batches reaction existence lookups across the collection across categories" do
-      user = create(:user, :trusted)
-      article = create(:article)
-      comment = create(:comment, commentable: article)
+      user = viewer
+      user.add_role(:trusted)
+      article = shared_article
+      comment = create(:comment, user: author, commentable: article)
 
       create(:reaction, user: user, reactable: article, category: "like")
       create(:reaction, user: user, reactable: comment, category: "thumbsdown")
@@ -617,13 +632,13 @@ RSpec.describe NotificationDecorator, type: :decorator do
     end
 
     it "batches comment reply lookups across the collection and preloads the replying user" do
-      user = create(:user)
-      article = create(:article)
-      root_comment = create(:comment, commentable: article)
-      nested_parent = create(:comment, commentable: article, parent: root_comment)
+      user = viewer
+      article = shared_article
+      root_comment = create(:comment, user: author, commentable: article)
+      nested_parent = create(:comment, user: author, commentable: article, parent: root_comment)
       root_reply = create(:comment, user: user, commentable: article, parent: root_comment)
       nested_reply = create(:comment, user: user, commentable: article, parent: nested_parent)
-      unreplied_comment = create(:comment, commentable: article)
+      unreplied_comment = create(:comment, user: author, commentable: article)
 
       notifs = [root_comment, nested_parent, unreplied_comment].map do |comment|
         build(:notification, notifiable_type: "Comment", json_data: { "comment" => { "id" => comment.id } })
