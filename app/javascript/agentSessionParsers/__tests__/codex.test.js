@@ -1,4 +1,5 @@
 import { parse } from '../codex';
+import { parseSessionFile } from '../index';
 
 describe('codex parser', () => {
   function makeRecord(type, payload = {}, extra = {}) {
@@ -158,7 +159,7 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].input).toBe('/src/app.js');
   });
 
-  it('truncates long string inputs on completed function_call items', () => {
+  it('keeps long completed-item inputs whole at parse time (cap deferred until after scrub)', () => {
     const longInput = 'x'.repeat(500);
     const input = JSON.stringify({
       type: 'item.completed',
@@ -172,7 +173,77 @@ describe('codex parser', () => {
     const result = parse(input);
     const block = result.messages[0].content[0];
     expect(block.type).toBe('tool_call');
+    expect(block.input).toBe(longInput);
+  });
+
+  it('caps long completed-item inputs after scrub in parseSessionFile', () => {
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'x'.repeat(500),
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
     expect(block.input).toHaveLength(203);
     expect(block.input.endsWith('...')).toBe(true);
+  });
+
+  it('redacts a database URL whose @ crosses the input cap', () => {
+    const url = 'postgres://user:s3cr3tpass@db.internal:5432/app';
+    const longInput = `${'x'.repeat(190)} ${url} ${'y'.repeat(100)}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const serialized = JSON.stringify(result.messages);
+    expect(serialized).not.toContain('s3cr3tpass');
+    expect(result.messages[0].metadata.redactions).toBeDefined();
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+    const block = result.messages[0].content[0];
+    expect(block.input.length).toBeLessThanOrEqual(203);
+  });
+
+  it('keeps the input cutoff on a Unicode character boundary', () => {
+    const prefix = 'a'.repeat(199);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `${prefix}\u{1F600}${'b'.repeat(50)}`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
+    expect(block.input).toBe(`${prefix}...`);
+    expect(() => JSON.stringify(result.messages)).not.toThrow();
+    expect(JSON.parse(JSON.stringify(result.messages))).toBeDefined();
+  });
+
+  it('keeps a whole emoji that fits within the cap', () => {
+    const prefix = 'a'.repeat(150);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `${prefix}\u{1F600}${'b'.repeat(100)}`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
+    expect(block.input).toBe(`${prefix}\u{1F600}${'b'.repeat(48)}...`);
   });
 });

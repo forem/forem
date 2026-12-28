@@ -32,7 +32,10 @@ export function truncateOutput(text) {
 export function truncateStr(str, maxLen) {
   if (str == null) return str;
   if (str.length <= maxLen) return str;
-  return str.substring(0, maxLen) + '...';
+  let end = maxLen;
+  const lastCode = str.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) end -= 1;
+  return str.substring(0, end) + '...';
 }
 
 export function parseJsonlLines(content) {
