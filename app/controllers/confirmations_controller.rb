@@ -51,6 +51,10 @@ class ConfirmationsController < Devise::ConfirmationsController
   def initial_confirmation_user(confirmation_token)
     return if confirmation_token.blank?
 
+    # Match Devise's raw-token-first lookup, with support for legacy digested tokens.
+    user = resource_class.find_by(confirmation_token: confirmation_token)
+    return user if user.present?
+
     digest = Devise.token_generator.digest(resource_class, :confirmation_token, confirmation_token)
     resource_class.find_by(confirmation_token: digest)
   end
@@ -90,7 +94,9 @@ class ConfirmationsController < Devise::ConfirmationsController
       remember_token: nil,
       remember_created_at: nil,
     )
-    Authentication::AuthToken.revoke_for_user!(user.id)
+    revoked = Authentication::AuthToken.revoke_for_user!(user.id)
+    raise "Unable to revoke existing authentication tokens" unless revoked
+
     user.send(:set_reset_password_token)
   end
 end
