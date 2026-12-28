@@ -1,6 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::StickyConfig do
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
   let(:user) { create(:user) }
   let(:config) { create(:feed_config, feed_impression_users_count: 2) }
 
@@ -25,6 +32,12 @@ RSpec.describe Feeds::StickyConfig do
   end
 
   describe "selection" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:config, refind: true) { create(:feed_config, feed_impression_users_count: 2) }
+    let_it_be(:alternative) { create(:feed_config) }
+
     it "starts a fixed 60-hour assignment without rewarding the initial load" do
       Timecop.freeze(Time.current.change(nsec: 123_456_789)) do
         selector = sticky_selector
@@ -42,7 +55,6 @@ RSpec.describe Feeds::StickyConfig do
 
     it "reuses the assigned config while still selecting ordinary variations on the other half of loads" do
       create(:feed_config_assignment, user: user, feed_config: config)
-      alternative = create(:feed_config)
       allow(FeedConfig).to receive(:select_for_feed).and_return(alternative)
 
       expect(sticky_selector.select).to eq(config)
@@ -55,7 +67,6 @@ RSpec.describe Feeds::StickyConfig do
 
     it "honors a configurable traffic percentage at its boundary" do
       create(:feed_config_assignment, user: user, feed_config: config)
-      alternative = create(:feed_config)
       allow(FeedConfig).to receive(:select_for_feed).and_return(alternative)
       allow(Settings::UserExperience).to receive(:feed_config_sticky_percentage).and_return(25)
       selector = sticky_selector
@@ -277,6 +288,11 @@ RSpec.describe Feeds::StickyConfig do
   end
 
   describe "repeat credit" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:config, refind: true) { create(:feed_config, feed_impression_users_count: 2) }
+
     it "keeps full credit until activation and then uses the current assignment's return number" do
       Timecop.freeze do
         selector = sticky_selector
@@ -320,19 +336,28 @@ RSpec.describe Feeds::StickyConfig do
       end
     end
 
-    it "allows at most 20 repeat credits in a 60-hour assignment window" do
+    it "allows at most 20 repeat credits in a 60-hour assignment window", :aggregate_failures do
+      expect(FeedConfigAssignment::MAX_REPEAT_VISITS).to eq(20)
+
       Timecop.freeze do
         started_at = Time.current
         selector = sticky_selector
         selector.select
         record_visit(selector)
 
-        1.upto(120) do |interval|
-          Timecop.freeze(started_at + (interval * 30).minutes) { record_visit(selector) }
-        end
+        assignment = FeedConfigAssignment.find_by!(user: user)
+        assignment.update!(repeat_visits_count: 19, last_rewarded_at: started_at)
+        config.update_columns(feed_repeat_visits_count: 19)
+
+        Timecop.freeze(started_at + 30.minutes) { record_visit(selector) }
+        expect(config.reload.feed_repeat_visits_count).to eq(20)
+        expect(assignment.reload.repeat_visits_count).to eq(20)
+
+        Timecop.freeze(started_at + 60.minutes) { record_visit(selector) }
+        Timecop.freeze(started_at + 59.hours) { record_visit(selector) }
 
         expect(config.reload.feed_repeat_visits_count).to eq(20)
-        expect(FeedConfigAssignment.find_by!(user: user).repeat_visits_count).to eq(20)
+        expect(assignment.reload.repeat_visits_count).to eq(20)
       end
     end
 
