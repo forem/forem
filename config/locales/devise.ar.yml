@@ -65,7 +65,7 @@ ar:
       title:
         invite_only_commuty: '%{community_name} بالدعوة فقط.'
         join_community: انضم إلى %{community_name}
-        welcome_back_community: انضم إلى %{community_name}
+        welcome_back_community: مرحبًا بعودتك إلى %{community_name}
       update_needs_confirmation: تم تحديث حسابك بنجاح، لكننا بحاجة إلى التحقق من عنوان بريدك الإلكتروني الجديد. يرجى مراجعة بريدك الإلكتروني واتباع رابط التأكيد لتأكيد عنوانك الجديد.
       updated: تم تحديث حسابك بنجاح.
       updated_but_not_signed_in: تم تحديث حسابك بنجاح، ولكن بما أنه تم تغيير كلمة المرور، يجب عليك تسجيل الدخول مرة أخرى.

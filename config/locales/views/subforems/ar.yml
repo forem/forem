@@ -12,7 +12,7 @@ ar:
         search_results: نتائج البحث عن %{q}
       search:
         aria_labels:
-          search_input: عبارة البحث عن وسم
+          search_input: عبارة البحث عن Subforem
           submit: البحث في Subforems
         placeholder: بحث عن Subforem
       edit:
