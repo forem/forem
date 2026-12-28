@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   let(:mascot_account)  { build_stubbed(:user, :without_profile, profile_image: nil) }
@@ -7,19 +8,23 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
     create(:article, user: staff_account, published: true, tags: "welcome", with_main_image: false)
   end
 
-  # welcome_broadcast is explicitly not readonly so that we can test against an inactive broadcast
-  let(:welcome_broadcast)          { create(:welcome_broadcast) }
-  let(:twitter_connect_broadcast)  { create(:twitter_connect_broadcast) }
-  let(:github_connect_broadcast)   { create(:github_connect_broadcast) }
-  let(:facebook_connect_broadcast) { create(:facebook_connect_broadcast) }
-  let(:apple_connect_broadcast)    { create(:apple_connect_broadcast) }
-  let(:forem_connect_broadcast)    { create(:forem_connect_broadcast) }
-  let(:google_oauth2_connect_broadcast) { create(:google_oauth2_connect_broadcast) }
-  let(:mlh_connect_broadcast)      { create(:mlh_connect_broadcast) }
-  let(:customize_feed_broadcast)   { create(:customize_feed_broadcast) }
-  let(:discuss_and_ask_broadcast)  { create(:discuss_and_ask_broadcast) }
-  let(:customize_ux_broadcast)     { create(:customize_ux_broadcast) }
-  let(:download_app_broadcast)     { create(:download_app_broadcast) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  # welcome_broadcast is refound so examples can toggle active state cleanly
+  let_it_be(:welcome_broadcast, refind: true) { create(:welcome_broadcast) }
+  let_it_be(:twitter_connect_broadcast)  { create(:twitter_connect_broadcast) }
+  let_it_be(:github_connect_broadcast)   { create(:github_connect_broadcast) }
+  let_it_be(:facebook_connect_broadcast) { create(:facebook_connect_broadcast) }
+  let_it_be(:apple_connect_broadcast)    { create(:apple_connect_broadcast) }
+  let_it_be(:forem_connect_broadcast)    { create(:forem_connect_broadcast) }
+  let_it_be(:google_oauth2_connect_broadcast) { create(:google_oauth2_connect_broadcast) }
+  let_it_be(:mlh_connect_broadcast)      { create(:mlh_connect_broadcast) }
+  let_it_be(:customize_feed_broadcast)   { create(:customize_feed_broadcast) }
+  let_it_be(:discuss_and_ask_broadcast)  { create(:discuss_and_ask_broadcast) }
+  let_it_be(:customize_ux_broadcast)     { create(:customize_ux_broadcast) }
+  let_it_be(:download_app_broadcast)     { create(:download_app_broadcast) }
 
   before do
     allow(Notification).to receive(:send_welcome_notification).and_call_original
@@ -28,11 +33,11 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
     allow(Settings::Authentication).to receive(:providers).and_return(Authentication::Providers.available)
   end
 
-  def create_auth_broadcasts
-    [
-      twitter_connect_broadcast, github_connect_broadcast, facebook_connect_broadcast,
-      apple_connect_broadcast, forem_connect_broadcast, google_oauth2_connect_broadcast, mlh_connect_broadcast
-    ]
+  def attach_identities(target_user, providers)
+    providers.each do |provider|
+      auth = OmniAuth.config.mock_auth.fetch(provider.to_sym)
+      create(:identity, user: target_user, provider: provider, uid: auth.uid, auth_data_dump: auth)
+    end
   end
 
   def perform_welcome_call(user_id)
@@ -64,14 +69,14 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
 
   describe ".call" do
     it "skips notifications when unsubscribed or when no active broadcast exists", :aggregate_failures do
-      user = create(:user, :without_profile, profile_image: nil, created_at: 1.week.ago)
-      broadcast = create(:welcome_broadcast, active: false)
+      user.update_columns(created_at: 1.week.ago)
+      welcome_broadcast.update!(active: false)
 
       expect do
         Timecop.freeze(1.week.ago + 4.hours) { perform_welcome_call(user.id) }
       end.not_to change(user.notifications, :count)
 
-      broadcast.update!(active: true)
+      welcome_broadcast.update!(active: true)
       user.notification_setting.update!(welcome_notifications: false)
       expect { perform_welcome_call(user.id) }.to not_change(user.notifications, :count)
     end
@@ -79,10 +84,8 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
     # rubocop:disable RSpec/MultipleExpectations
     it "sends only 1 notification at a time, in the correct order" do
       omniauth_mock_providers_payload
-      user = create(:user, :without_profile, :with_identity, profile_image: nil,
-                                                             identities: ["github"], created_at: 1.day.ago)
-      [welcome_broadcast, *create_auth_broadcasts, customize_feed_broadcast, customize_ux_broadcast,
-       discuss_and_ask_broadcast, download_app_broadcast]
+      user.update_columns(created_at: 1.day.ago)
+      attach_identities(user, ["github"])
 
       expect { perform_welcome_call(user.id) }.to change(user.notifications, :count).by(1)
       expect(user.notifications.last.notifiable).to eq(welcome_broadcast)
@@ -119,8 +122,6 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_welcome_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
-
     it "skips newly-created users, sends once without duplicates once eligible, and skips welcome-thread commenters",
        :aggregate_failures do
       welcome_broadcast
@@ -146,8 +147,7 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
 
     it "skips new or fully-connected users, skips connected providers, and sends per-provider broadcasts once",
        :aggregate_failures do
-      create_auth_broadcasts
-      user = create(:user, :without_profile, :with_identity, profile_image: nil)
+      attach_identities(user, Authentication::Providers.available)
 
       perform_welcome_method(user.id, :send_authentication_notification)
       expect(Notification).not_to have_received(:send_welcome_notification)
@@ -166,8 +166,6 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_feed_customization_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
-
     it "skips new users and users following 2 tags, and sends once without duplicates for 0 tag follows",
        :aggregate_failures do
       customize_feed_broadcast
@@ -188,8 +186,6 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_ux_customization_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
-
     it "skips newly-created users and sends once without duplicates after 5 days", :aggregate_failures do
       customize_ux_broadcast
       perform_welcome_method(user.id, :send_ux_customization_notification)
@@ -203,7 +199,6 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_discuss_and_ask_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
     let(:ask_question_broadcast) { create(:ask_question_broadcast) }
     let(:start_discussion_broadcast) { create(:start_discussion_broadcast) }
 
@@ -241,8 +236,6 @@ RSpec.describe Broadcasts::WelcomeNotification::Generator, type: :service do
   end
 
   describe "#send_download_app_notification" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
-
     it "skips newly-created users and sends once without duplicates after 7 days", :aggregate_failures do
       download_app_broadcast
       perform_welcome_method(user.id, :send_download_app_notification)
