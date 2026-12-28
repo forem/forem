@@ -399,4 +399,145 @@ RSpec.describe "Organization directory" do
     expect(queries.select { |sql| sql.include?('FROM "pages"') }).to be_empty
     expect(verified).to be_present
   end
+
+  describe "Following view" do
+    let_it_be(:member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:other_member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+    it "falls back to all organizations without showing a Following tab when signed out", :aggregate_failures do
+      org = create(:organization, name: "Public Org")
+
+      get organization_directory_path(status: "following")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).not_to eq("no-store")
+      html = Nokogiri::HTML(response.body)
+      expect(html.css("nav.org-dir-tabs a").map { |tab| tab.text.squish }).to eq(["All 1", "Showcase 0", "Verified 0"])
+      expect(html.at_css("nav.org-dir-tabs [aria-current='page']").text.squish).to eq("All 1")
+      expect(html.css("[data-directory-card] a").pluck("href")).to eq([org.path])
+    end
+
+    context "when signed in" do
+      around { |example| I18n.with_locale(I18n.default_locale) { example.run } }
+
+      before { sign_in member }
+
+      it "filters followed orgs with single-query counts, no-store caching, categories, and pagination",
+         :aggregate_failures do
+        stub_const("OrganizationDirectoryController::BATCH_SIZE", 1)
+        followed_featured = create(:organization, name: "Alpha Org", verified: true, directory_categories: ["security"])
+        followed_first = create(:organization, name: "Bravo Org", directory_categories: ["mobile"])
+        followed_second = create(:organization, name: "Charlie Org", directory_categories: ["mobile"])
+        hidden_followed = create(:organization, name: "Hidden Org", directory_priority: -5)
+        blocked_org = create(:organization, name: "Blocked Org", directory_categories: ["data_databases"])
+        unfollowed = create(:organization, name: "Delta Org", directory_categories: ["data_databases"])
+
+        [followed_featured, followed_first, followed_second, hidden_followed, blocked_org].each { |o| member.follow(o) }
+        Follow.find_by!(follower: member, followable: blocked_org).update!(blocked: true)
+        other_member.follow(unfollowed)
+
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get organization_directory_path }
+
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
+        html = Nokogiri::HTML(response.body)
+        expect(html.css("nav.org-dir-tabs a").map { |tab| tab.text.squish })
+          .to eq(["All 5", "Showcase 0", "Verified 1", "Following 3"])
+        count_queries = queries.select { |sql| sql.include?('FROM "organizations"') && sql.include?("COUNT(*)") }
+        expect(count_queries.count { |sql| sql.include?("FILTER (WHERE") }).to eq(1)
+        expect(count_queries.size).to eq(2)
+        expect(queries.grep(/\bFROM\s+"?follows"?\b/i).size).to eq(1)
+
+        queries.clear
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get organization_directory_path(status: "following")
+        end
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
+        expect(queries.grep(/\bFROM\s+"?follows"?\b/i).size).to eq(1)
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css("nav.org-dir-tabs [aria-current='page']").text.squish).to eq("Following 3")
+        expect(html.at_css("form input[name='status']")["value"]).to eq("following")
+        expect(html.css(".org-dir-pills a").map(&:text)).to eq(["All categories", "Security", "Mobile"])
+        expect(html.css("[data-directory-card] a").pluck("href")).to eq([followed_featured.path, followed_first.path])
+
+        get html.at_css("org-directory-more")["data-src"]
+        expect(response.headers["Cache-Control"]).to eq("private, no-store")
+        expect(response.headers["Surrogate-Control"]).to eq("no-store")
+        expect(Nokogiri::HTML.fragment(response.body).css("[data-directory-card] a").pluck("href"))
+          .to eq([followed_second.path])
+
+        get organization_directory_path(status: "following", category: "security")
+        expect(Nokogiri::HTML(response.body).css("[data-directory-card] a").pluck("href"))
+          .to eq([followed_featured.path])
+      end
+
+      it "shows contextual empty states with recovery links and skips follows queries when following none",
+         :aggregate_failures do
+        create(:organization, name: "Signal Tools", directory_categories: ["developer_tools"])
+
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          get organization_directory_path
+          get organization_directory_path(status: "following")
+        end
+        expect(queries.grep(/\bFROM\s+"?follows"?\b/i)).to be_empty
+        empty = Nokogiri::HTML(response.body).at_css(".org-dir-empty")
+        expect(empty.text).to include(I18n.t("directory.empty_following"), I18n.t("directory.empty_following_hint"))
+        expect(empty.at_css("a")["href"]).to eq(organization_directory_path)
+
+        get organization_directory_path(status: "following", q: "Signal")
+        links = Nokogiri::HTML(response.body).css(".org-dir-empty a").to_h { |a| [a.text.strip, a["href"]] }
+        expect(links).to eq(
+          I18n.t("directory.show_all_following") => organization_directory_path(status: "following"),
+          I18n.t("directory.show_all_matching") => organization_directory_path(q: "Signal"),
+        )
+
+        get organization_directory_path(status: "following", q: "NoSuchOrg")
+        links = Nokogiri::HTML(response.body).css(".org-dir-empty a").to_h { |a| [a.text.strip, a["href"]] }
+        expect(links).to eq(
+          I18n.t("directory.show_all_following") => organization_directory_path(status: "following"),
+          I18n.t("directory.reset") => organization_directory_path,
+        )
+      end
+
+      %w[fr pt].each do |locale|
+        it "preserves the #{locale} locale across tabs, forms, categories, pagination, and empty links",
+           :aggregate_failures do
+          stub_const("OrganizationDirectoryController::BATCH_SIZE", 1)
+          member.follow(create(:organization, name: "Alpha Org", directory_categories: ["security"]))
+          member.follow(create(:organization, name: "Bravo Org", directory_categories: ["security"]))
+
+          get "/locale/#{locale}/orgs"
+          html = Nokogiri::HTML(response.body)
+          expect(html.at_css("form.org-dir-inputs")["action"]).to eq("/locale/#{locale}/orgs")
+          following_tab = html.css("nav.org-dir-tabs a").last
+          expect(following_tab.text.squish).to eq("#{I18n.t('directory.following', locale: locale)} 2")
+          expect(following_tab["href"]).to eq("/locale/#{locale}/orgs?status=following")
+
+          get following_tab["href"]
+          filtered = Nokogiri::HTML(response.body)
+          expect(filtered.at_css(".org-dir-pills a[data-category='security']")["href"])
+            .to eq("/locale/#{locale}/orgs?category=security&status=following")
+          expect(filtered.at_css("org-directory-more a")["href"]).to start_with("/locale/#{locale}/orgs?continuation=")
+          expect(filtered.at_css("org-directory-more")["data-src"])
+            .to start_with("/locale/#{locale}/orgs?continuation=")
+
+          get "/locale/#{locale}/orgs?status=following&q=NoMatch"
+          expect(Nokogiri::HTML(response.body).css(".org-dir-empty a").pluck("href"))
+            .to eq(["/locale/#{locale}/orgs?status=following", "/locale/#{locale}/orgs"])
+        end
+      end
+
+      it "does not propagate unsupported locale path segments into directory links", :aggregate_failures do
+        get "/locale/es/orgs"
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css("form.org-dir-inputs")["action"]).to eq(organization_directory_path)
+        expect(html.css("nav.org-dir-tabs a").last["href"]).to eq(organization_directory_path(status: "following"))
+      end
+    end
+  end
 end

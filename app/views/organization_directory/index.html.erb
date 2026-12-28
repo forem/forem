@@ -3,27 +3,27 @@
   <org-directory-previews hidden></org-directory-previews>
   <header class="org-dir-hero">
     <h1 class="crayons-title"><%= t("directory.title") %></h1>
-    <form class="org-dir-inputs" role="search" method="get" action="<%= organization_directory_path %>">
+    <form class="org-dir-inputs" role="search" method="get" action="<%= organization_directory_path(locale: @locale_param) %>">
       <% unless @status == "all" %><%= hidden_field_tag :status, @status %><% end %>
       <% if @category %><%= hidden_field_tag :category, @category %><% end %>
       <org-directory-search class="org-dir-search relative">
-        <input class="crayons-textfield" name="q" value="<%= @query %>" type="search" placeholder="<%= t("directory.search") %>" aria-label="<%= t("directory.search") %>">
+        <input class="crayons-textfield" name="q" value="<%= @query %>" type="search" autocomplete="off" placeholder="<%= t("directory.search") %>" aria-label="<%= t("directory.search") %>">
         <button class="c-btn c-btn--icon-alone absolute inset-px right-auto mt-0 py-0" type="submit" aria-label="<%= t("directory.search") %>"><%= crayons_icon_tag(:search, aria_hidden: true) %></button>
       </org-directory-search>
     </form>
   </header>
   <div data-directory-results>
     <div class="org-dir-tools">
-      <div class="org-dir-tabs" role="group" aria-label="<%= t("directory.status") %>">
+      <nav class="org-dir-tabs flex-wrap" aria-label="<%= t("directory.status") %>">
         <% @counts.each do |key, count| %>
-          <%= link_to organization_directory_path(q: @query.presence, category: @category, status: (key unless key == :all)), aria: { current: ("page" if @status == key.to_s) } do %>
+          <%= link_to organization_directory_path(locale: @locale_param, q: @query.presence, category: @category, status: (key unless key == :all)), aria: { current: ("page" if @status == key.to_s) } do %>
             <%= t("directory.#{key}") %> <span><%= number_with_delimiter(count) %></span>
           <% end %>
         <% end %>
-      </div>
+      </nav>
     </div>
     <% if @categories.any? %>
-      <% filters = { q: @query.presence, status: (@status unless @status == "all") }.compact %>
+      <% filters = { locale: @locale_param, q: @query.presence, status: (@status unless @status == "all") }.compact %>
       <org-category-filter class="org-dir-categories">
         <button type="button" data-step="-1" hidden aria-label="<%= t("directory.previous_categories") %>">‹</button>
         <nav class="org-dir-pills" aria-label="<%= t("directory.category") %>">
@@ -59,8 +59,24 @@
     <% end %>
     <% if @organizations.empty? && @featured.empty? %>
       <div class="org-dir-empty">
-        <h2><%= t("directory.empty") %></h2>
-        <%= link_to t("directory.reset"), organization_directory_path, class: "crayons-btn crayons-btn--secondary" %>
+        <% if @status == "following" && @query.blank? && @category.blank? && @counts[:following].zero? %>
+          <h2><%= t("directory.empty_following") %></h2>
+          <p class="color-base-70 mb-4"><%= t("directory.empty_following_hint") %></p>
+          <%= link_to t("directory.browse_all"), organization_directory_path(locale: @locale_param), class: "crayons-btn crayons-btn--secondary" %>
+        <% elsif @status == "following" %>
+          <h2><%= t("directory.empty") %></h2>
+          <div class="flex flex-wrap justify-center gap-2">
+            <%= link_to t("directory.show_all_following"), organization_directory_path(locale: @locale_param, status: "following"), class: "crayons-btn crayons-btn--secondary" %>
+            <% if (@query.present? || @category.present?) && @counts[:all].positive? %>
+              <%= link_to t("directory.show_all_matching"), organization_directory_path(locale: @locale_param, q: @query.presence, category: @category), class: "crayons-btn crayons-btn--ghost" %>
+            <% else %>
+              <%= link_to t("directory.reset"), organization_directory_path(locale: @locale_param), class: "crayons-btn crayons-btn--ghost" %>
+            <% end %>
+          </div>
+        <% else %>
+          <h2><%= t("directory.empty") %></h2>
+          <%= link_to t("directory.reset"), organization_directory_path(locale: @locale_param), class: "crayons-btn crayons-btn--secondary" %>
+        <% end %>
       </div>
     <% end %>
   </div>
