@@ -71,6 +71,7 @@ function initEditCurator() {
     sessionId: sessionId,
     sessionSlug: sessionSlug,
     mode: 'edit',
+    parserLayout: <%= @agent_session.metadata["parser_layout"].to_json %>,
   });
 
   // Re-curation from S3
@@ -93,7 +94,7 @@ function initEditCurator() {
         .then(function(content) {
           if (!window.AgentSessionUpload) throw new Error('Parser not loaded');
           var toolName = curator.dataset.toolName || null;
-          var result = window.AgentSessionUpload.parseSessionFile(content, toolName);
+          var result = window.AgentSessionUpload.parseSessionFile(content, toolName, { legacyLayout: <%= (@agent_session.metadata["parser_layout"] != "attached-responses-v1").to_json %> });
 
           // Re-init curator with full message set
           window.AgentSessionCurator.init({
@@ -104,6 +105,7 @@ function initEditCurator() {
             sessionId: sessionId,
             sessionSlug: sessionSlug,
             mode: 'edit',
+            parserLayout: result.metadata && result.metadata.parser_layout,
             useCuratedData: true,
           });
 

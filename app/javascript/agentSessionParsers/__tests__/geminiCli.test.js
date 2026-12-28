@@ -158,6 +158,195 @@ describe('geminiCli parser', () => {
     expect(userToolBlocks).toHaveLength(0);
   });
 
+  function callEntry(id, city) {
+    return {
+      type: 'model',
+      content: [
+        {
+          functionCall: {
+            id,
+            name: 'get_weather',
+            args: { city },
+          },
+        },
+      ],
+    };
+  }
+
+  function responseEntry(id, output) {
+    return {
+      type: 'user',
+      content: [
+        {
+          functionResponse: {
+            id,
+            name: 'get_weather',
+            response: { output },
+          },
+        },
+      ],
+    };
+  }
+
+  function toolBlocks(result) {
+    return result.messages.flatMap((m) => m.content || []).filter((b) => b.type === 'tool_call');
+  }
+
+  it('correlates out-of-order responses by invocation ID', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      callEntry('call_B', 'Paris'),
+      responseEntry('call_B', 'paris-output'),
+      responseEntry('call_A', 'oslo-output'),
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].input).toContain('Oslo');
+    expect(blocks[0].output).toBe(JSON.stringify({ output: 'oslo-output' }));
+    expect(blocks[1].input).toContain('Paris');
+    expect(blocks[1].output).toBe(JSON.stringify({ output: 'paris-output' }));
+  });
+
+  it('attaches a partial response to its own call only', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      callEntry('call_B', 'Paris'),
+      responseEntry('call_B', 'paris-output'),
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks[0].output).toBeUndefined();
+    expect(blocks[1].output).toBe(JSON.stringify({ output: 'paris-output' }));
+  });
+
+  it('preserves a response with an unknown invocation ID', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      responseEntry('call_UNKNOWN', 'mystery-output'),
+    ]);
+    const result = parse(input);
+    const blocks = toolBlocks(result);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].output).toBeUndefined();
+    expect(blocks[1].output).toBe(JSON.stringify({ output: 'mystery-output' }));
+    expect(result.messages.some((m) => m.role === 'user')).toBe(true);
+  });
+
+  it('correlates an inline assistant functionResponse by ID', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      callEntry('call_B', 'Paris'),
+      {
+        type: 'model',
+        content: [
+          {
+            functionResponse: {
+              id: 'call_B',
+              name: 'get_weather',
+              response: { output: 'paris-output' },
+            },
+          },
+        ],
+      },
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].output).toBeUndefined();
+    expect(blocks[1].output).toBe(JSON.stringify({ output: 'paris-output' }));
+  });
+
+  it('does not attach a nameless response to a nameless call', () => {
+    const input = JSON.stringify([
+      {
+        type: 'model',
+        content: [{ functionCall: { args: { city: 'Oslo' } } }],
+      },
+      {
+        type: 'user',
+        content: [{ functionResponse: { response: { output: 'anon-output' } } }],
+      },
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].output).toBeUndefined();
+  });
+
+  it('matches a displayName toolCall by canonical name for ID-less responses', () => {
+    const input = JSON.stringify([
+      {
+        type: 'model',
+        toolCalls: [
+          {
+            name: 'read_file',
+            displayName: 'ReadFile',
+            args: { path: '/tmp/x' },
+          },
+        ],
+      },
+      {
+        type: 'user',
+        content: [
+          {
+            functionResponse: {
+              name: 'read_file',
+              response: { output: 'file-contents' },
+            },
+          },
+        ],
+      },
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].name).toBe('ReadFile');
+    expect(blocks[0].output).toBe(JSON.stringify({ output: 'file-contents' }));
+  });
+
+  it('keeps text from a mixed text + functionResponse user entry', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      {
+        type: 'user',
+        content: [
+          { text: 'here is the result' },
+          {
+            functionResponse: {
+              id: 'call_A',
+              name: 'get_weather',
+              response: { output: 'oslo-output' },
+            },
+          },
+        ],
+      },
+    ]);
+    const result = parse(input);
+    const userMessages = result.messages.filter((m) => m.role === 'user');
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0].content).toEqual([{ type: 'text', text: 'here is the result' }]);
+  });
+
+  it('stamps the attached layout version by default', () => {
+    const result = parse(JSON.stringify([callEntry('call_A', 'Oslo')]));
+    expect(result.metadata.parser_layout).toBe('attached-responses-v1');
+  });
+
+  it('preserves legacy message positions in legacy layout', () => {
+    const input = JSON.stringify([
+      callEntry('call_A', 'Oslo'),
+      responseEntry('call_A', 'oslo-output'),
+      { type: 'model', content: [{ text: 'summary' }] },
+    ]);
+    const legacy = parse(input, { legacyLayout: true });
+    expect(legacy.metadata.parser_layout).toBe('legacy-responses-v1');
+    expect(legacy.messages.map((m) => m.index)).toEqual([0, 1, 2]);
+    const blocks = toolBlocks(legacy);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].output).toBeUndefined();
+    expect(blocks[1].output).toBe(JSON.stringify({ output: 'oslo-output' }));
+
+    const attached = parse(input);
+    expect(attached.messages.map((m) => m.index)).toEqual([0, 1]);
+    expect(toolBlocks(attached)[0].output).toBe(JSON.stringify({ output: 'oslo-output' }));
+  });
+
   it('falls back to JSONL parsing if JSON.parse fails', () => {
     const input = [
       JSON.stringify({ type: 'user', content: 'Line 1' }),

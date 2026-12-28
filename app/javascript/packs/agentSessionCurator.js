@@ -459,6 +459,7 @@
             redactions: redactionsForMessages(curatedMsgs)
           }
         };
+        if (config.parserLayout) curatedDataObj.metadata.parser_layout = config.parserLayout;
         var payload = { agent_session: { curated_data: JSON.stringify(curatedDataObj), slices: slices } };
 
         fetch('/agent_sessions/' + sessionId, {

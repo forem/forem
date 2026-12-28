@@ -23,10 +23,10 @@ export function parserFor(toolName) {
   return parser;
 }
 
-export function detectAndParse(content) {
+export function detectAndParse(content, options) {
   const toolName = detectTool(content);
   const parser = parserFor(toolName);
-  const result = parser.parse(content);
+  const result = parser.parse(content, options);
   return { toolName, result };
 }
 

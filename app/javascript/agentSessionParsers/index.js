@@ -11,18 +11,18 @@ export { scrub, scrubText };
  * @param {string} [toolName] - Explicit tool name, or 'auto'/null for auto-detection
  * @returns {{ messages: Array, metadata: Object, toolName: string, redactions: Array }}
  */
-export function parseSessionFile(content, toolName) {
+export function parseSessionFile(content, toolName, options) {
   let detectedTool;
   let result;
 
   if (!toolName || toolName === 'auto') {
-    const detected = detectAndParse(content);
+    const detected = detectAndParse(content, options);
     detectedTool = detected.toolName;
     result = detected.result;
   } else {
     detectedTool = toolName;
     const parser = parserFor(toolName);
-    result = parser.parse(content);
+    result = parser.parse(content, options);
   }
 
   // Scrub secrets

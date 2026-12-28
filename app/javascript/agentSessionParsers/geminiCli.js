@@ -3,9 +3,14 @@ import {
   truncateOutput, truncateStr, MAX_JSON_NESTING,
 } from './base.js';
 
-export function parse(rawContent) {
+export function parse(rawContent, options = {}) {
   const data = parseData(rawContent);
   const messages = [];
+  const ctx = {
+    attachResponses: !(options && options.legacyLayout),
+    byId: new Map(),
+    byName: new Map(),
+  };
 
   const sessionModel = (data && typeof data === 'object' && !Array.isArray(data))
     ? data.messages?.[0]?.model
@@ -18,7 +23,7 @@ export function parse(rawContent) {
 
     if (role === 'user') {
       const blocks = extractContentBlocks(entry)
-        .filter(b => !(isOrphanOutput(b) && attachOrphanOutput(messages, b)));
+        .filter(b => !(isOrphanOutput(b) && attachOrphanOutput(ctx, b)));
       if (blocks.length > 0) {
         messages.push(buildMessage({
           role: 'user',
@@ -28,11 +33,11 @@ export function parse(rawContent) {
         }));
       }
     } else {
-      emitAssistantMessages(entry, messages, sessionModel);
+      emitAssistantMessages(entry, messages, sessionModel, ctx);
     }
   }
 
-  const metadata = extractMetadata(data, messages);
+  const metadata = extractMetadata(data, messages, ctx.attachResponses);
   return buildResult(messages, metadata);
 }
 
@@ -68,7 +73,7 @@ function normalizeRole(type) {
   }
 }
 
-function emitAssistantMessages(entry, messages, sessionModel) {
+function emitAssistantMessages(entry, messages, sessionModel, ctx) {
   const textBlocks = [];
 
   // Extract thoughts
@@ -105,12 +110,14 @@ function emitAssistantMessages(entry, messages, sessionModel) {
         : truncateStr(JSON.stringify(input), 200);
       const output = extractToolOutput(tc);
 
+      const block = toolCallBlock({ name, input: inputStr, output, toolCallId: tc.id });
       messages.push(buildMessage({
         role: 'assistant',
-        contentBlocks: [toolCallBlock({ name, input: inputStr, output })],
+        contentBlocks: [block],
         timestamp: tc.timestamp || entry.timestamp,
         model: sessionModel,
       }));
+      registerPending(ctx, block, tc.name || name);
     }
   }
 
@@ -119,13 +126,14 @@ function emitAssistantMessages(entry, messages, sessionModel) {
   for (const tcBlock of toolCallContentBlocks) {
     // A bare functionResponse is the output of an earlier call, not a new
     // call: attach it to the matching block instead of emitting an orphan.
-    if (isOrphanOutput(tcBlock) && attachOrphanOutput(messages, tcBlock)) continue;
+    if (isOrphanOutput(tcBlock) && attachOrphanOutput(ctx, tcBlock)) continue;
     messages.push(buildMessage({
       role: 'assistant',
       contentBlocks: [tcBlock],
       timestamp: entry.timestamp,
       model: sessionModel,
     }));
+    registerPending(ctx, tcBlock, tcBlock.name);
   }
 }
 
@@ -133,34 +141,48 @@ function isOrphanOutput(block) {
   return block.type === 'tool_call' && block.input == null && block.output != null;
 }
 
-// Per-parse index of assistant tool_call blocks still waiting for output,
-// grouped by tool name. Avoids rescanning every message for each orphan.
-const pendingCalls = new WeakMap();
-
-function attachOrphanOutput(messages, orphan) {
-  let state = pendingCalls.get(messages);
-  if (!state) {
-    state = { scanned: 0, byName: new Map() };
-    pendingCalls.set(messages, state);
-  }
-  for (; state.scanned < messages.length; state.scanned += 1) {
-    const message = messages[state.scanned];
-    if (message.role !== 'assistant') continue;
-    for (const block of message.content || []) {
-      if (block.type !== 'tool_call' || block.output != null) continue;
-      const queue = state.byName.get(block.name) || [];
-      queue.push(block);
-      state.byName.set(block.name, queue);
+// Per-parse index of assistant tool_call blocks still waiting for output.
+// Explicit invocation IDs match only via byId; ID-less responses fall back
+// to a FIFO cursor queue keyed by canonical tool name.
+function registerPending(ctx, block, canonicalName) {
+  if (block.output != null) return;
+  if (block.tool_call_id != null) ctx.byId.set(block.tool_call_id, block);
+  if (typeof canonicalName === 'string' && canonicalName !== '') {
+    let queue = ctx.byName.get(canonicalName);
+    if (!queue) {
+      queue = { items: [], head: 0 };
+      ctx.byName.set(canonicalName, queue);
     }
+    queue.items.push(block);
   }
-  const queue = state.byName.get(orphan.name);
-  while (queue?.length) {
-    const block = queue.shift();
+}
+
+function attachOrphanOutput(ctx, orphan) {
+  if (!ctx.attachResponses) return false;
+
+  if (orphan.tool_call_id != null) {
+    const block = ctx.byId.get(orphan.tool_call_id);
+    if (block && block.output == null) {
+      block.output = orphan.output;
+      ctx.byId.delete(orphan.tool_call_id);
+      return true;
+    }
+    return false;
+  }
+
+  if (typeof orphan.name !== 'string' || orphan.name === '') return false;
+  const queue = ctx.byName.get(orphan.name);
+  if (!queue) return false;
+  while (queue.head < queue.items.length) {
+    const block = queue.items[queue.head];
+    queue.head += 1;
     if (block.output == null) {
       block.output = orphan.output;
+      if (queue.head >= queue.items.length) ctx.byName.delete(orphan.name);
       return true;
     }
   }
+  ctx.byName.delete(orphan.name);
   return false;
 }
 
@@ -194,6 +216,7 @@ function extractContentBlocks(entry) {
           blocks.push(toolCallBlock({
             name: call.name,
             input: truncateStr(JSON.stringify(call.args), 200),
+            toolCallId: call.id ?? call.tool_call_id,
           }));
         } else if (part.functionResponse || part.tool_result) {
           const resp = part.functionResponse || part.tool_result;
@@ -202,6 +225,7 @@ function extractContentBlocks(entry) {
             output: truncateOutput(
               resp.response ? JSON.stringify(resp.response) : resp.content
             ),
+            toolCallId: resp.id ?? resp.tool_call_id ?? resp.tool_use_id,
           }));
         }
       }
@@ -210,7 +234,7 @@ function extractContentBlocks(entry) {
   return blocks;
 }
 
-function extractMetadata(data, messages) {
+function extractMetadata(data, messages, attachResponses) {
   let metaObj = {};
   let sessionId = null;
   let startTime = null;
@@ -228,6 +252,7 @@ function extractMetadata(data, messages) {
   const meta = {
     tool_name: 'gemini_cli',
     total_messages: messages.length,
+    parser_layout: attachResponses ? 'attached-responses-v1' : 'legacy-responses-v1',
   };
   if (sessionId) meta.session_id = sessionId;
   if (startTime) meta.start_time = startTime;
