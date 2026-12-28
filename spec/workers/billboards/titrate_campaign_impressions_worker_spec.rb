@@ -1,10 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboards::TitrateCampaignImpressionsWorker, type: :worker do
   include ActiveSupport::Testing::TimeHelpers
 
+  let_it_be(:billboard_pool) do
+    RequestStore.clear!
+    Array.new(4) do |index|
+      Billboard.create!(placement_area: "sidebar_left", body_markdown: "Pool billboard #{index}",
+                        approved: false, published: false, priority: false, weight: 1.0)
+    end
+  end
+
   let(:worker) { described_class.new }
   let(:now) { Time.utc(2026, 11, 20, 14, 0, 0) }
+  let(:available_billboards) { billboard_pool.dup }
+
+  def create(name, **options)
+    return super unless name == :billboard
+
+    record = Billboard.find(available_billboards.shift.id)
+    options[:billboard_campaign_id] = options.delete(:billboard_campaign)&.id if options.key?(:billboard_campaign)
+    record.update_columns(options)
+    record
+  end
 
   before do
     Sidekiq::Worker.clear_all
