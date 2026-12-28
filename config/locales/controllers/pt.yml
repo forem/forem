@@ -25,6 +25,7 @@ pt:
     moderated: Não permitido devido a ação de moderação
   confirmations_controller:
     email_sent: E-mail enviado! Entre em contato com o suporte em %{email} se você estiver tendo problemas para receber suas instruções de confirmação.
+    set_password: Seu e-mail foi confirmado. Defina uma nova senha para concluir a proteção da sua conta.
   credits_controller:
     done:
       one: "%{count} novo crédito comprado!"

@@ -25,6 +25,7 @@ fr:
     moderated: Non autorisé en raison d'une action de modération.
   confirmations_controller:
     email_sent: E-mail envoyé ! Veuillez contacter le service d'assistance à l'adresse %{email} si vous avez des difficultés à recevoir les instructions de confirmation.
+    set_password: Votre e-mail est confirmé. Définissez un nouveau mot de passe pour sécuriser votre compte.
   credits_controller:
     done:
       one: "%{count} nouveau crédit acheté !"
