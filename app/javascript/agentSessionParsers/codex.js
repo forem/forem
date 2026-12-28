@@ -176,14 +176,18 @@ function extractOutputContent(payload) {
 
 function unwrapJsonOutput(raw) {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    return raw.output ?? raw.content ?? JSON.stringify(raw);
+    const value = raw.output ?? raw.content;
+    if (value != null) return typeof value === 'string' ? value : JSON.stringify(value);
+    return JSON.stringify(raw);
   }
   if (typeof raw === 'string') {
     if (raw.trim().startsWith('{')) {
       try {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
-          return parsed.output ?? parsed.content ?? raw;
+          const value = parsed.output ?? parsed.content;
+          if (value != null) return typeof value === 'string' ? value : JSON.stringify(value);
+          return raw;
         }
       } catch {
         // Not JSON
