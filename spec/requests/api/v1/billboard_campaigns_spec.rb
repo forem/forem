@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::BillboardCampaigns" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: user) }
+
   let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:api_secret) { create(:api_secret) }
   let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
   let(:campaign_params) do
     {
