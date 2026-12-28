@@ -1,7 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/customization/html_variants" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:single_resource_admin, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: HtmlVariant, profile_image: nil)
+  end
+  let_it_be(:wrong_single_resource_admin, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: Article, profile_image: nil)
+  end
+
   let(:get_resource) { get admin_html_variants_path }
   let(:params) do
     { name: "Banner", html: "<h1>Hello HTML Variants!</h1>", group: "campaign",
@@ -10,13 +22,12 @@ RSpec.describe "/admin/customization/html_variants" do
   let(:post_resource) { post admin_html_variants_path, params: params }
 
   it_behaves_like "an InternalPolicy dependant request", HtmlVariant do
+    let(:user) { regular_user }
     let(:request) { get_resource }
   end
 
   context "when the user is not an admin" do
-    let(:user) { create(:user) }
-
-    before { sign_in user }
+    before { sign_in regular_user }
 
     describe "GET /admin/customization/html_variants" do
       it "blocks the request" do
@@ -32,8 +43,6 @@ RSpec.describe "/admin/customization/html_variants" do
   end
 
   context "when the user is a super admin" do
-    let(:super_admin) { create(:user, :super_admin) }
-
     before { sign_in super_admin }
 
     describe "GET /admin/customization/html_variants" do
@@ -52,7 +61,7 @@ RSpec.describe "/admin/customization/html_variants" do
     end
 
     describe "PUT /admin/customization/html_variants" do
-      let!(:html_variant) { create(:html_variant, approved: false) }
+      let!(:html_variant) { create(:html_variant, user: regular_user, approved: false) }
 
       it "updates HtmlVariant's approved value" do
         Timecop.freeze(Time.current) do
@@ -64,7 +73,7 @@ RSpec.describe "/admin/customization/html_variants" do
     end
 
     describe "DELETE /admin/customization/html_variants/:id" do
-      let!(:html_variant) { create(:html_variant) }
+      let!(:html_variant) { create(:html_variant, user: regular_user) }
 
       it "deletes the Billboard" do
         expect do
@@ -76,8 +85,6 @@ RSpec.describe "/admin/customization/html_variants" do
   end
 
   context "when the user is a single resource admin" do
-    let(:single_resource_admin) { create(:user, :single_resource_admin, resource: HtmlVariant) }
-
     before { sign_in single_resource_admin }
 
     describe "GET /admin/customization/html_variants" do
@@ -96,7 +103,7 @@ RSpec.describe "/admin/customization/html_variants" do
     end
 
     describe "PUT /admin/customization/html_variants" do
-      let!(:html_variant) { create(:html_variant, approved: false) }
+      let!(:html_variant) { create(:html_variant, user: regular_user, approved: false) }
 
       it "updates HtmlVariant's approved value" do
         Timecop.freeze(Time.current) do
@@ -108,7 +115,7 @@ RSpec.describe "/admin/customization/html_variants" do
     end
 
     describe "DELETE /admin/customization/html_variants/:id" do
-      let!(:html_variant) { create(:html_variant) }
+      let!(:html_variant) { create(:html_variant, user: regular_user) }
 
       it "deletes the Billboard" do
         expect do
@@ -120,9 +127,7 @@ RSpec.describe "/admin/customization/html_variants" do
   end
 
   context "when the user is the wrong single resource admin" do
-    let(:single_resource_admin) { create(:user, :single_resource_admin, resource: Article) }
-
-    before { sign_in single_resource_admin }
+    before { sign_in wrong_single_resource_admin }
 
     describe "GET /admin/customization/html_variants" do
       it "blocks the request" do
@@ -138,19 +143,18 @@ RSpec.describe "/admin/customization/html_variants" do
   end
 
   context "with filters" do
-    let(:admin) { create(:user, :super_admin) }
-    let(:other_admin) { create(:user, :admin) }
+    let_it_be(:other_admin) { create(:user, :admin, :without_profile, profile_image: nil) }
 
-    before do
-      create(:html_variant, user: admin, name: "Ruby Variant", group: "article_show_below_article_cta",
+    before_all do
+      create(:html_variant, user: super_admin, name: "Ruby Variant", group: "article_show_below_article_cta",
                             published: true, approved: true)
       create(:html_variant, user: other_admin, name: "Python Variant", group: "badge_landing_page", published: true)
-      create(:html_variant, user: admin, name: "Java Variant", group: "campaign")
-      create(:html_variant, user: admin, name: "Linux Variant", group: "campaign", published: true)
+      create(:html_variant, user: super_admin, name: "Java Variant", group: "campaign")
+      create(:html_variant, user: super_admin, name: "Linux Variant", group: "campaign", published: true)
       create(:html_variant, user: other_admin, name: "Go Variant", group: "campaign", published: true, approved: true)
-
-      sign_in admin
     end
+
+    before { sign_in super_admin }
 
     describe "GET /admin/customization/html_variants" do
       it "returns only published and approved variants" do

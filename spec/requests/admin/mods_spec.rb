@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/moderation/mods" do
-  let!(:admin) { create(:user, :admin) }
-  let!(:regular_user) { create(:user) }
-  let!(:moderator) { create(:user, :trusted) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:moderator, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
 
   describe "GET /admin/moderation/mods" do
     before do
@@ -11,7 +14,9 @@ RSpec.describe "/admin/moderation/mods" do
     end
 
     context "when the user is a single resource admin" do
-      let(:single_resource_admin) { create(:user, :single_resource_admin, resource: Mod) }
+      let(:single_resource_admin) do
+        create(:user, :single_resource_admin, :without_profile, resource: Mod, profile_image: nil)
+      end
 
       before do
         sign_in single_resource_admin
@@ -42,23 +47,15 @@ RSpec.describe "/admin/moderation/mods" do
       end
     end
 
-    it "displays mod user" do
+    it "displays mod users and excludes non-mods", :aggregate_failures do
       get admin_mods_path
       expect(response.body).to include(moderator.username)
-    end
-
-    it "does not display non-mod" do
-      get admin_mods_path
       expect(response.body).not_to include(regular_user.username)
     end
 
-    it "lists regular users as potential mods" do
+    it "lists regular users as potential mods and excludes existing mods", :aggregate_failures do
       get "#{admin_mods_path}?state=potential"
       expect(response.body).to include(regular_user.username)
-    end
-
-    it "does not list mods as potential mods" do
-      get "#{admin_mods_path}?state=potential"
       expect(response.body).not_to include(moderator.username)
     end
 
