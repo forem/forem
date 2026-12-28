@@ -82,9 +82,37 @@ pt:
         view_public: Ver séries públicas
         description: Só é possível excluir séries sem artigos. Os rascunhos contam como artigos.
         empty: Nenhuma série pessoal para exibir.
+        search: "Buscar séries"
+        no_results: "Nenhuma série corresponde a “%{query}”."
         posts:
           one: "%{count} artigo"
           other: "%{count} artigos"
+        breakdown:
+          published:
+            one: "%{count} publicado"
+            other: "%{count} publicados"
+          draft:
+            one: "%{count} rascunho"
+            other: "%{count} rascunhos"
+          scheduled:
+            one: "%{count} agendado"
+            other: "%{count} agendados"
+        status:
+          aria_label: "Filtrar séries por status"
+          all: "Todas"
+          published: "Publicadas"
+          draft: "Rascunhos"
+          empty: "Vazias"
+          show_all: "Mostrar todas as séries"
+          empty_state:
+            published: "Nenhuma série publicada aqui."
+            draft: "Nenhuma série com rascunhos aqui."
+            empty: "Nenhuma série vazia aqui."
+        sort:
+          aria_label: "Ordenar séries"
+          newest: "Criadas recentemente"
+          posts-desc: "Mais artigos"
+          name-asc: "Nome (A–Z)"
         delete: Excluir série
         confirm: 'Excluir permanentemente a série “%{name}”?'
         confirm_button: Confirmar exclusão

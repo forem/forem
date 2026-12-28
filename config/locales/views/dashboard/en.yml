@@ -82,9 +82,37 @@ en:
         view_public: View public series
         description: Only series without posts can be deleted. Drafts count as posts.
         empty: No personal series to show.
+        search: "Search series"
+        no_results: "No series match “%{query}”."
         posts:
           one: "%{count} post"
           other: "%{count} posts"
+        breakdown:
+          published:
+            one: "%{count} published"
+            other: "%{count} published"
+          draft:
+            one: "%{count} draft"
+            other: "%{count} drafts"
+          scheduled:
+            one: "%{count} scheduled"
+            other: "%{count} scheduled"
+        status:
+          aria_label: "Filter series by status"
+          all: "All"
+          published: "Published"
+          draft: "Drafts"
+          empty: "Empty"
+          show_all: "Show all series"
+          empty_state:
+            published: "No published series here."
+            draft: "No series with drafts here."
+            empty: "No empty series here."
+        sort:
+          aria_label: "Sort series"
+          newest: "Recently created"
+          posts-desc: "Most posts"
+          name-asc: "Name (A–Z)"
         delete: Delete series
         confirm: 'Permanently delete the series “%{name}”?'
         confirm_button: Confirm deletion

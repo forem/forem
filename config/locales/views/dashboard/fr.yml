@@ -82,9 +82,37 @@ fr:
         view_public: Voir les séries publiques
         description: Seules les séries sans articles peuvent être supprimées. Les brouillons comptent comme des articles.
         empty: Aucune série personnelle à afficher.
+        search: "Rechercher une série"
+        no_results: "Aucune série ne correspond à « %{query} »."
         posts:
           one: "%{count} article"
           other: "%{count} articles"
+        breakdown:
+          published:
+            one: "%{count} publié"
+            other: "%{count} publiés"
+          draft:
+            one: "%{count} brouillon"
+            other: "%{count} brouillons"
+          scheduled:
+            one: "%{count} planifié"
+            other: "%{count} planifiés"
+        status:
+          aria_label: "Filtrer les séries par statut"
+          all: "Toutes"
+          published: "Publiées"
+          draft: "Brouillons"
+          empty: "Vides"
+          show_all: "Afficher toutes les séries"
+          empty_state:
+            published: "Aucune série publiée ici."
+            draft: "Aucune série avec des brouillons ici."
+            empty: "Aucune série vide ici."
+        sort:
+          aria_label: "Trier les séries"
+          newest: "Création récente"
+          posts-desc: "Plus d'articles"
+          name-asc: "Nom (A–Z)"
         delete: Supprimer la série
         confirm: 'Supprimer définitivement la série « %{name} » ?'
         confirm_button: Confirmer la suppression
