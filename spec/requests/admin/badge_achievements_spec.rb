@@ -1,9 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/content_manager/badge_achievements" do
-  let(:admin) { create(:user, :super_admin) }
-  let!(:badge) { create(:badge, title: "Not 'Hello, world!'") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:badge, refind: true) { create(:badge, title: "Not 'Hello, world!'") }
   let(:params) do
     {
       badge: {
@@ -16,16 +21,16 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
   end
 
   it_behaves_like "an InternalPolicy dependant request", Badge do
+    let(:user) { regular_user }
     let(:request) { get admin_badges_path }
   end
 
   describe "GET /admin/content_manager/badge_achievements" do
-    let(:user) { create(:user) }
-    let(:other_user) { create(:user) }
-    let!(:older_achievement) { create(:badge_achievement, user: user, badge: badge) }
-    let!(:newer_achievement) do
-      create(:badge_achievement, user: other_user, badge: create(:badge, title: "Second Badge"))
-    end
+    let_it_be(:second_badge) { create(:badge, title: "Second Badge") }
+    let_it_be(:older_achievement) { create(:badge_achievement, user: regular_user, badge: badge) }
+    let_it_be(:newer_achievement) { create(:badge_achievement, user: other_user, badge: second_badge) }
+
+    let(:user) { regular_user }
 
     before do
       sign_in admin
@@ -67,8 +72,8 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
   end
 
   describe "POST /admin/content_manager/badge_achievements/award_badges" do
-    let(:user) { create(:user) }
-    let(:user2) { create(:user) }
+    let(:user) { regular_user }
+    let(:user2) { other_user }
     let(:usernames_string) { "#{user.username}, #{user2.username}" }
     let(:usernames_array) { [user.username, user2.username] }
     let(:expected_message) do
@@ -189,7 +194,7 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
   end
 
   describe "DELETE /admin/content_manager/badge_achievements/:id" do
-    let!(:badge_achievement) { create(:badge_achievement) }
+    let!(:badge_achievement) { create(:badge_achievement, user: regular_user, badge: badge) }
 
     before do
       sign_in admin
@@ -203,11 +208,14 @@ RSpec.describe "/admin/content_manager/badge_achievements" do
   end
 
   describe "restricted BadgeAchievement sub-permission UI parity" do
-    let(:target_user) { create(:user) }
-    let!(:existing_achievement) { create(:badge_achievement, user: target_user, badge: badge) }
+    let_it_be(:existing_achievement, refind: true) do
+      create(:badge_achievement, user: regular_user, badge: badge)
+    end
+
+    let(:target_user) { regular_user }
 
     def grant_restricted(*clauses)
-      create(:user).tap do |u|
+      create(:user, :without_profile, profile_image: nil).tap do |u|
         u.add_role(:single_resource_admin, BadgeAchievement)
         SubPermissions.update_grant(
           user: u,
