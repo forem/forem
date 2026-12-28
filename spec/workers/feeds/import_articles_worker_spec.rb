@@ -1,6 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::ImportArticlesWorker, sidekiq: :inline, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:alice) { create(:user, :without_profile, profile_image: nil, last_article_at: 1.week.ago) }
+  let_it_be(:bob) { create(:user, :without_profile, profile_image: nil, last_article_at: 1.week.ago) }
   let(:worker) { subject }
   let(:feed_url) { "https://medium.com/feed/@vaidehijoshi" }
 
@@ -13,8 +18,6 @@ RSpec.describe Feeds::ImportArticlesWorker, sidekiq: :inline, type: :worker do
   describe "#perform" do
     it "processes jobs for users with feeds" do
       allow(Feeds::Import).to receive(:call)
-      alice = create(:user, last_article_at: 1.week.ago)
-      bob = create(:user, last_article_at: 1.week.ago)
       create(:feed_source, user: bob, feed_url: feed_url)
 
       # bob has a feed, and alice doesn't, so we only enqueued for bob
@@ -33,7 +36,7 @@ RSpec.describe Feeds::ImportArticlesWorker, sidekiq: :inline, type: :worker do
 
     it "enqueues job for user with the given time" do
       allow(Feeds::Import).to receive(:call)
-      user = create(:user, last_article_at: 1.week.ago)
+      user = bob
       create(:feed_source, user: user, feed_url: feed_url)
 
       earlier_than = 1.minute.ago
@@ -46,7 +49,7 @@ RSpec.describe Feeds::ImportArticlesWorker, sidekiq: :inline, type: :worker do
     end
 
     it "calls Feeds::Import with the users from the given user ids and no time" do
-      user = create(:user)
+      user = alice
 
       allow(Feeds::Import).to receive(:call)
 
@@ -57,10 +60,10 @@ RSpec.describe Feeds::ImportArticlesWorker, sidekiq: :inline, type: :worker do
 
     it "skips users whose active feed sources were fetched more recently than earlier_than" do
       allow(Feeds::Import).to receive(:call)
-      recent_user = create(:user, last_article_at: 1.week.ago)
+      recent_user = alice
       create(:feed_source, user: recent_user, feed_url: feed_url, last_fetched_at: 1.hour.ago)
 
-      due_user = create(:user, last_article_at: 1.week.ago)
+      due_user = bob
       create(:feed_source, user: due_user, feed_url: feed_url, last_fetched_at: 5.hours.ago)
 
       Timecop.freeze(Time.current) do

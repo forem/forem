@@ -1,8 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::ResolveAuthor do
-  let(:feed_owner) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:feed_owner, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
   let(:feed_source) { build(:feed_source, user: feed_owner) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
 
   before do
     allow(Feeds::ValidateUrl).to receive(:call).and_return(true)
@@ -20,11 +30,10 @@ RSpec.describe Feeds::ResolveAuthor do
 
   describe ".call" do
     context "when feed source has an organization" do
-      let(:organization) { create(:organization) }
-      let(:feed_source) do
+      let_it_be(:owner_membership) do
         create(:organization_membership, user: feed_owner, organization: organization, type_of_user: "admin")
-        build(:feed_source, user: feed_owner, organization: organization)
       end
+      let(:feed_source) { build(:feed_source, user: feed_owner, organization: organization) }
 
       it "resolves authors by email or name among active org members only", :aggregate_failures do
         alice = create(:user, name: "Alice Johnson", email: "alice@example.com")
@@ -60,7 +69,6 @@ RSpec.describe Feeds::ResolveAuthor do
     end
 
     context "when feed source has an organization and owner is a non-admin member" do
-      let(:organization) { create(:organization) }
       let(:feed_source) do
         create(:organization_membership, user: feed_owner, organization: organization, type_of_user: "member")
         build(:feed_source, user: feed_owner, organization: organization)
@@ -112,7 +120,6 @@ RSpec.describe Feeds::ResolveAuthor do
 
     context "when RSS author does not match any user" do
       it "falls back to feed source default author for an org-scoped feed" do
-        organization = create(:organization)
         default_author = create(:user)
         create(:organization_membership, user: feed_owner, organization: organization, type_of_user: "admin")
         create(:organization_membership, user: default_author, organization: organization, type_of_user: "member")
@@ -156,7 +163,6 @@ RSpec.describe Feeds::ResolveAuthor do
       end
 
       it "matches the correct org member when names collide across orgs" do
-        organization = create(:organization)
         create(:organization_membership, user: feed_owner, organization: organization, type_of_user: "admin")
         org_feed_source = build(:feed_source, user: feed_owner, organization: organization)
 

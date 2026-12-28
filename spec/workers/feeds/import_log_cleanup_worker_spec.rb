@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::ImportLogCleanupWorker, type: :worker do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
 
   describe "#perform" do
     it "deletes logs older than 30 days" do
