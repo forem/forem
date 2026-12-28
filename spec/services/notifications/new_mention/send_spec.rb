@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.shared_examples "mentionable" do
   let(:mention) { create(:mention, mentionable: mentionable, user: user) }
@@ -24,11 +25,18 @@ RSpec.shared_examples "mentionable" do
 end
 
 RSpec.describe Notifications::NewMention::Send, type: :service do
-  let(:user) { create(:user) }
-  let(:subforem) { create(:subforem) }
-  let!(:article) { create(:article, subforem: subforem) }
-  let(:article_author) { article.user }
-  let!(:mention) { create(:mention, mentionable: article, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article_author, refind: true) { create(:user, :without_profile) }
+  let_it_be(:comment_author, refind: true) { create(:user, :without_profile) }
+  let_it_be(:mascot_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:subforem, refind: true) { create(:subforem) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: article_author, subforem: subforem, with_main_image: false)
+  end
+  let_it_be(:mention, refind: true) { create(:mention, mentionable: article, user: user) }
 
   it "creates users notifications" do
     expect do
@@ -73,7 +81,7 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
 
   it "does not raise or send when the mentionable has been deleted" do
     user.notification_setting.update!(mobile_mention_notifications: true)
-    comment = create(:comment, commentable: article)
+    comment = create(:comment, user: comment_author, commentable: article)
     comment_mention = create(:mention, mentionable: comment, user: user)
     Comment.where(id: comment.id).delete_all
     allow(PushNotifications::Send).to receive(:call)
@@ -89,9 +97,8 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
   end
 
   it "does not send if the mentionable has an active mascot vomit reaction even before score recalculation" do
-    mascot_user = create(:user)
     allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
-    comment = create(:comment, commentable: article)
+    comment = create(:comment, user: comment_author, commentable: article)
     comment_mention = create(:mention, mentionable: comment, user: user)
     create(:reaction, user: mascot_user, reactable: comment, category: "vomit", status: "valid")
 
@@ -100,9 +107,8 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
   end
 
   it "still sends if the mascot vomit reaction was marked invalid by an admin" do
-    mascot_user = create(:user)
     allow(Settings::General).to receive(:mascot_user_id).and_return(mascot_user.id)
-    comment = create(:comment, commentable: article)
+    comment = create(:comment, user: comment_author, commentable: article)
     comment_mention = create(:mention, mentionable: comment, user: user)
     create(:reaction, user: mascot_user, reactable: comment, category: "vomit", status: "invalid")
 
@@ -135,7 +141,8 @@ RSpec.describe Notifications::NewMention::Send, type: :service do
       legacy_article_json = Notification.find_by!(notifiable: mention, user_id: user.id).json_data
       expect(native_article_json).to eq(legacy_article_json)
 
-      comment = create(:comment, commentable: article, body_markdown: "Hello @#{user.username} & **friends**!")
+      comment = create(:comment, commentable: article, user: comment_author,
+                                 body_markdown: "Hello @#{user.username} & **friends**!")
       comment_mention = create(:mention, mentionable: comment, user: user)
       allow(Notifications).to receive(:mention_insert_sql).and_call_original
       described_class.call(comment_mention)
