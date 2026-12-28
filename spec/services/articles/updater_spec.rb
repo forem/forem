@@ -1,10 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Updater, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:draft, refind: true) do
+    create(:article, user: user, published: false, published_at: nil, with_tags: false, with_main_image: false)
+  end
   let(:attributes) { { body_markdown: "sample" } }
-  let(:draft) { create(:article, user: user, published: false, published_at: nil) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -39,19 +45,29 @@ RSpec.describe Articles::Updater, type: :service do
   end
 
   it "creates a collection for the user, not admin when updated by admin" do
-    admin = create(:user, :super_admin)
     attributes[:series] = "new-slug"
     described_class.call(admin, article, attributes)
     expect(article.reload.collection.user).to eq(article.user)
   end
 
   context "with organization collections" do
-    let(:organization) { create(:organization) }
-    let(:org_member) { create(:user) }
-    let(:org_article) { create(:article, user: org_member, organization: organization) }
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:other_org) { create(:organization) }
+    let_it_be(:org_member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:different_member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:org_article, refind: true) do
+      create(:article, user: org_member, organization: organization, with_tags: false, with_main_image: false)
+    end
+    let_it_be(:personal_article, refind: true) do
+      create(:article, user: org_member, organization: nil, with_tags: false, with_main_image: false)
+    end
+    let_it_be(:different_article, refind: true) do
+      create(:article, user: different_member, organization: organization, with_tags: false, with_main_image: false)
+    end
 
-    before do
+    before_all do
       create(:organization_membership, user: org_member, organization: organization, type_of_user: "member")
+      create(:organization_membership, user: different_member, organization: organization, type_of_user: "member")
     end
 
     it "creates an organization collection when series is provided and article is under org" do
@@ -64,7 +80,6 @@ RSpec.describe Articles::Updater, type: :service do
     end
 
     it "creates a personal collection when series is provided and article has no org" do
-      personal_article = create(:article, user: org_member, organization: nil)
       attributes[:series] = "personal-series"
       described_class.call(org_member, personal_article, attributes)
       collection = personal_article.reload.collection
@@ -79,7 +94,6 @@ RSpec.describe Articles::Updater, type: :service do
       org_article.update_column(:collection_id, org_collection.id)
 
       # Change to different org
-      other_org = create(:organization)
       create(:organization_membership, user: org_member, organization: other_org, type_of_user: "member")
       attributes[:organization_id] = other_org.id
       attributes[:series] = "other-org-series"
@@ -92,15 +106,9 @@ RSpec.describe Articles::Updater, type: :service do
 
     it "finds existing organization collection regardless of user_id" do
       # Create collection with one user
-      original_user = create(:user)
-      create(:organization_membership, user: original_user, organization: organization, type_of_user: "member")
-      existing_collection = create(:collection, user: original_user, organization: organization, slug: "shared-series")
+      existing_collection = create(:collection, user: org_member, organization: organization, slug: "shared-series")
 
       # Try to update article with same series using different user in same organization
-      different_member = create(:user)
-      create(:organization_membership, user: different_member, organization: organization, type_of_user: "member")
-      different_article = create(:article, user: different_member, organization: organization)
-
       attributes[:series] = "shared-series"
       described_class.call(different_member, different_article, attributes)
 
@@ -344,8 +352,15 @@ description:\ntags: heytag\n---\n\nHey this is the article"
   describe "onboarding checklist" do
     before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
 
-    let(:checklist_user) { create(:user) }
-    let(:draft) { create(:article, user: checklist_user, published: false, published_at: nil) }
+    let_it_be(:checklist_user, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap do |u|
+        OnboardingChecklist.find_or_create_by!(user: u)
+      end
+    end
+    let_it_be(:draft, refind: true) do
+      create(:article, user: checklist_user, published: false, published_at: nil, with_tags: false,
+                       with_main_image: false)
+    end
 
     it "completes made_first_post only when a draft is published by a user registered within 28 days",
        :aggregate_failures do

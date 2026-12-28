@@ -1,12 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Unpublish, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, published: true) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:published_article, user: author, tag_list: "") }
   let(:frontmatter) { "---\ntitle: Hellohnnnn#{rand(1000)}\npublished: true\ntags: hiring\n---\n\nHello" }
   let(:frontmatter_article) { create(:article, body_markdown: frontmatter) }
 
-  before { article.update(body_markdown: Faker::Hipster.paragraph(sentence_count: 2)) }
+  def create(name, *traits, **options)
+    if name == :article
+      options[:user] = author unless options.key?(:user) || options.key?(:user_id)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+    end
+    super
+  end
 
   it "unpublishes article without frontmatter" do
     expect(article.has_frontmatter?).to be(false)
