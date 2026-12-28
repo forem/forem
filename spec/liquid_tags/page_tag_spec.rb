@@ -1,14 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe PageTag, type: :liquid_tag do
+  before_all { RequestStore.clear! }
+
   after do
     RequestStore.store[:subforem_id] = nil
   end
 
   describe "{% page ... %}" do
-    it "renders an iframe with ?mode=embed for a /page/:slug page via URL, path, or bare slug", :aggregate_failures do
-      create(:page, slug: "custom-landing", title: "Custom Landing", body_markdown: "Hello world")
+    let_it_be(:page) { create(:page, slug: "custom-landing", title: "Custom Landing", body_markdown: "Hello world") }
 
+    it "renders an iframe with ?mode=embed for a /page/:slug page via URL, path, or bare slug", :aggregate_failures do
       [
         "#{URL.url}/page/custom-landing",
         "/page/custom-landing",
@@ -130,15 +133,11 @@ RSpec.describe PageTag, type: :liquid_tag do
     end
 
     it "preserves URL fragments alongside ?mode=embed" do
-      page = create(:page, slug: "faq-details", title: "FAQ Details", body_markdown: "Details")
-
       rendered = Liquid::Template.parse("{% page /page/#{page.slug}#pricing %}").render
-      expect(rendered).to include("src=\"#{URL.url}/page/faq-details?mode=embed#pricing\"")
+      expect(rendered).to include("src=\"#{URL.url}/page/#{page.slug}?mode=embed#pricing\"")
     end
 
     it "supports optional height and ratio arguments", :aggregate_failures do
-      page = create(:page, slug: "sized-page", title: "Sized Page", body_markdown: "Body")
-
       expect(Liquid::Template.parse("{% page /page/#{page.slug} 450 %}").render).to include('height="450px"')
       expect(Liquid::Template.parse("{% page /page/#{page.slug} 480px %}").render).to include('height="480px"')
       expect(Liquid::Template.parse("{% page /page/#{page.slug} height=520 %}").render).to include('height="520px"')
@@ -149,8 +148,6 @@ RSpec.describe PageTag, type: :liquid_tag do
     end
 
     it "keeps the frame by default and drops it with the frameless keyword", :aggregate_failures do
-      page = create(:page, slug: "framed-page", title: "Framed Page", body_markdown: "Body")
-
       framed = Liquid::Template.parse("{% page /page/#{page.slug} 450 %}").render
       expect(framed).to include("style=\"#{described_class::FRAMED_STYLE}\"")
 
@@ -212,8 +209,8 @@ RSpec.describe PageTag, type: :liquid_tag do
     end
 
     it "falls back to LinkTag when URL or path points to an Article rather than a Page", :aggregate_failures do
-      author = create(:user, username: "articleauthor")
-      article = create(:article, user: author, title: "Fallback Article")
+      author = create(:user, :without_profile, profile_image: nil, username: "articleauthor")
+      article = create(:article, user: author, title: "Fallback Article", with_tags: false, with_main_image: false)
 
       [
         "#{URL.url}#{article.path}",
@@ -245,8 +242,11 @@ RSpec.describe PageTag, type: :liquid_tag do
       FeatureFlag.add(:user_embed_pages)
     end
 
+    let_it_be(:embed_owner, refind: true) do
+      create(:user, :without_profile, profile_image: nil, username: "barowner", name: "Bar Owner")
+    end
+
     it "renders a sandboxed iframe for a user embed_html page when flag is enabled", :aggregate_failures do
-      embed_owner = create(:user, username: "devwidgetauthor", name: "Widget Author")
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[embed_owner])
       create(
         :page,
@@ -272,7 +272,6 @@ RSpec.describe PageTag, type: :liquid_tag do
     end
 
     it "rejects user embed_html pages when feature flag is disabled or owner is suspended", :aggregate_failures do
-      embed_owner = create(:user, username: "gatedwidgetuser")
       create(
         :page,
         user: embed_owner,
@@ -299,10 +298,9 @@ RSpec.describe PageTag, type: :liquid_tag do
     end
 
     it "renders the attribution bar and fullscreen button only in articles", :aggregate_failures do
-      embed_owner = create(:user, username: "barowner", name: "Bar Owner")
-      article_author = create(:user, username: "postwriter")
-      article = build(:article, user: article_author)
-      comment = build(:comment, user: article_author)
+      article_author = create(:user, :without_profile, profile_image: nil, username: "postwriter")
+      article = build(:article, user: article_author, with_tags: false, with_main_image: false)
+      comment = build(:comment, user: article_author, commentable: article)
       org = create(:organization, slug: "bar-org", name: "Bar Org")
 
       FeatureFlag.enable(:user_embed_pages, FeatureFlag::Actor[embed_owner])
@@ -318,6 +316,7 @@ RSpec.describe PageTag, type: :liquid_tag do
         body_markdown: nil,
         body_html: "<div>Card</div>",
       )
+
       create(
         :page,
         organization: org,

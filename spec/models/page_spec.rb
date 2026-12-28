@@ -1,6 +1,9 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Page do
+  before_all { RequestStore.clear! }
+
   describe "organization tab visibility" do
     it "defaults to visible" do
       expect(build(:page).show_in_navigation?).to be(true)
@@ -14,7 +17,7 @@ RSpec.describe Page do
     end
 
     it "rejects a null value with a validation error instead of a database error" do
-      page = build(:page, organization: create(:organization), position: 2, show_in_navigation: nil)
+      page = build(:page, organization: build_stubbed(:organization), position: 2, show_in_navigation: nil)
 
       expect(page).not_to be_valid
       expect(page.errors[:show_in_navigation]).to be_present
@@ -48,14 +51,14 @@ RSpec.describe Page do
     end
 
     it "rejects a hidden subforem page" do
-      page = build(:page, subforem: create(:subforem), show_in_navigation: false)
+      page = build(:page, subforem: build_stubbed(:subforem), show_in_navigation: false)
 
       expect(page).not_to be_valid
       expect(page.errors[:show_in_navigation]).to include(I18n.t("models.page.navigation_organization_only"))
     end
 
     context "with an organization" do
-      let(:organization) { create(:organization) }
+      let_it_be(:organization, refind: true) { create(:organization) }
 
       it "rejects a hidden first page" do
         page = build(:page, organization: organization, show_in_navigation: false)
@@ -104,7 +107,11 @@ RSpec.describe Page do
   end
 
   describe "organization embed page cap" do
-    let(:organization) { create(:organization) }
+    let_it_be(:organization, refind: true) { create(:organization) }
+    let_it_be(:existing_embed, refind: true) do
+      create(:page, organization: organization, template: "embed_html", body_markdown: nil,
+                    body_html: "<p>first</p>", slug: "#{organization.slug}/embed/first")
+    end
 
     def build_org_embed(suffix)
       build(:page, organization: organization, template: "embed_html", body_markdown: nil,
@@ -113,7 +120,6 @@ RSpec.describe Page do
 
     before do
       stub_const("Page::MAX_ORGANIZATION_EMBED_PAGES", 1)
-      build_org_embed("first").save!
     end
 
     it "rejects another embed page once the organization reaches the cap", :aggregate_failures do
@@ -137,9 +143,9 @@ RSpec.describe Page do
   end
 
   describe ".from_subforem" do
-    let!(:page_subforem_1) { create(:page, subforem_id: 1) }
-    let!(:page_subforem_2) { create(:page, subforem_id: 2) }
-    let!(:page_no_subforem) { create(:page, subforem_id: nil) }
+    let_it_be(:page_subforem_1) { create(:page, subforem_id: 1) }
+    let_it_be(:page_subforem_2) { create(:page, subforem_id: 2) }
+    let_it_be(:page_no_subforem) { create(:page, subforem_id: nil) }
 
     after do
       # Clean up to avoid polluting other specs
@@ -171,13 +177,12 @@ RSpec.describe Page do
     end
 
     context "when ENV['NO_SUBFOREM_FILTER'] is true" do
-      before do
-        @orig_val = ENV["NO_SUBFOREM_FILTER"]
+      around do |example|
+        orig_val = ENV.fetch("NO_SUBFOREM_FILTER", nil)
         ENV["NO_SUBFOREM_FILTER"] = "true"
-      end
-
-      after do
-        ENV["NO_SUBFOREM_FILTER"] = @orig_val
+        example.run
+      ensure
+        ENV["NO_SUBFOREM_FILTER"] = orig_val
       end
 
       it "returns all records, including those with subforem_id present and nil" do
@@ -217,7 +222,7 @@ RSpec.describe Page do
     context "when there's a matching slug" do
       subject(:rendered_html) { described_class.render_safe_html_for(slug: page.slug) }
 
-      let!(:page) { create(:page, slug: "the-given-slug") }
+      let_it_be(:page) { create(:page, slug: "the-given-slug") }
 
       it { is_expected.to be_html_safe }
 
@@ -267,8 +272,6 @@ RSpec.describe Page do
         expect(page.errors[:redirect_to_url]).to be_present
       end
 
-
-
       it "is valid when blank" do
         page = build(:page, redirect_to_url: "")
         expect(page).to be_valid
@@ -290,7 +293,7 @@ RSpec.describe Page do
     end
 
     it "takes user username into account" do
-      create(:user, username: "bennybenben")
+      create(:user, :without_profile, profile_image: nil, username: "bennybenben")
       page = build(:page, slug: "bennybenben")
       expect(page).not_to be_valid
       expect(page.errors[:slug].to_s.include?("taken")).to be true
@@ -320,7 +323,7 @@ RSpec.describe Page do
   end
 
   context "when callbacks are triggered before save" do
-    let(:page) { create(:page) }
+    let_it_be(:page, refind: true) { create(:page) }
 
     describe "#processed_html" do
       it "accepts body markdown and turns it into html" do
@@ -348,7 +351,7 @@ RSpec.describe Page do
       end
 
       it "preserves descriptive errors from invalid Liquid tag references" do
-        organization = create(:organization)
+        organization = build_stubbed(:organization)
         invalid_tags = {
           "{% podcast /missing-podcast/missing-episode %}" =>
             I18n.t("liquid_tags.podcast_tag.invalid_podcast_link"),
@@ -415,8 +418,9 @@ RSpec.describe Page do
   end
 
   describe "slug uniqueness across models" do
-    let(:subforem) { create(:subforem, domain: "d0.com") }
-    let!(:existing_page) { create(:page, slug: "existing-slug", subforem: subforem) }
+    let_it_be(:subforem) { create(:subforem, domain: "d0.com") }
+    let_it_be(:other_subforem) { create(:subforem, domain: "d1.com") }
+    let_it_be(:existing_page) { create(:page, slug: "existing-slug", subforem: subforem) }
 
     context "when a Page with the same slug exists in the same subforem scope" do
       it "does not check uniqueness across other models" do
@@ -431,32 +435,32 @@ RSpec.describe Page do
 
     context "when a Page with the same slug exists in a different subforem" do
       it "allows page to exist if unique within scope" do
-        new_page = build(:page, slug: "existing-slug", subforem: create(:subforem, domain: "d3.com"))
+        new_page = build(:page, slug: "existing-slug", subforem: other_subforem)
         expect(new_page).to be_valid
       end
     end
 
     context "when no Page with the same slug exists" do
-      let!(:user) { create(:user, username: "unique-slug") }
+      let_it_be(:user) { create(:user, :without_profile, profile_image: nil, username: "unique-slug") }
 
       it "checks uniqueness across other models" do
-        new_page = build(:page, slug: "unique-slug", subforem: create(:subforem, domain: "d1.com"))
+        new_page = build(:page, slug: "unique-slug", subforem: other_subforem)
         expect(new_page).not_to be_valid
         expect(new_page.errors[:slug]).to include("is already taken by another entity")
       end
 
       it "allows the slug if no conflicts exist" do
-        new_page = build(:page, slug: "completely-unique-slug", subforem: create(:subforem, domain: "d2.com"))
+        new_page = build(:page, slug: "completely-unique-slug", subforem: other_subforem)
         expect(new_page).to be_valid
       end
     end
   end
 
   describe "event-owned pages and showcase" do
-    let(:event) { create(:event, event_name_slug: "ruby-conf", event_variation_slug: "2026") }
+    let_it_be(:event, refind: true) { create(:event, event_name_slug: "ruby-conf", event_variation_slug: "2026") }
 
     it "rejects assigning multiple owners to a page" do
-      org = create(:organization)
+      org = build_stubbed(:organization)
       page = build(:page, organization: org, event: event, slug: event.page_slug_for("about"))
 
       expect(page).not_to be_valid
