@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::Update, type: :service do
   def sidekiq_assert_resave_article_worker(user, &block)
@@ -10,13 +11,14 @@ RSpec.describe Users::Update, type: :service do
     )
   end
 
-  let(:profile) do
+  let_it_be(:profile, refind: true) do
+    RequestStore.clear!
     create(:profile, data: { test_field: "maybe", removed: "Bla" })
   end
   let(:user) { profile.user }
 
   it "automatically creates a profile for a user if it does not exist" do
-    user = create(:user, _skip_creating_profile: true)
+    user = create(:user, _skip_creating_profile: true, profile_image: nil)
 
     expect(user.profile).to be_nil
 
@@ -159,9 +161,9 @@ RSpec.describe Users::Update, type: :service do
     end
 
     it "changes user's articles path" do
-      article = create(:article, user: user)
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
       old_path = article.path
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Users::ResaveArticlesWorker) do
         described_class.call(user, user: { username: new_username })
       end
       article.reload
@@ -171,9 +173,9 @@ RSpec.describe Users::Update, type: :service do
 
     # testing against gsub'ing username
     it "sets the correct article path when its slug contains username" do
-      article = create(:article, user: user, slug: "#{user.username}-hello")
+      article = create(:article, user: user, slug: "#{user.username}-hello", with_tags: false, with_main_image: false)
       old_path = article.path
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Users::ResaveArticlesWorker) do
         described_class.call(user, user: { username: new_username })
       end
       article.reload
@@ -183,6 +185,7 @@ RSpec.describe Users::Update, type: :service do
   end
 
   context "when conditionally resaving articles" do
+    let_it_be(:suspended_user, refind: true) { create(:user, :suspended, profile_image: nil) }
     it "enqueues resave articles job when changing username" do
       sidekiq_assert_resave_article_worker(user) do
         described_class.call(user, user: { username: "#{user.username}_changed" })
@@ -223,8 +226,6 @@ RSpec.describe Users::Update, type: :service do
       end
 
       it "doesn't enqueue resave articles job when changing #{username_field} for a suspended user" do
-        suspended_user = create(:user, :suspended)
-
         expect do
           described_class.call(suspended_user, user: { username_field => "greatnewusername" })
         end.not_to change(Users::ResaveArticlesWorker.jobs, :size)

@@ -1,16 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::DeleteActivity, type: :service do
-  let(:user) { create(:user) }
-  let(:other_user) { create(:user) }
-  let(:article) { create(:article, user: other_user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:extra_users, refind: true) do
+    create_list(:user, 3, :without_profile, :trusted, profile_image: nil)
+  end
+  let_it_be(:articles, refind: true) do
+    create_list(:article, 3, user: other_user, with_tags: false, with_main_image: false)
+  end
+  let(:article) { articles.first }
 
   # Forces several batches with a handful of records
   before { stub_const("#{described_class}::BATCH_SIZE", 2) }
 
   it "deletes the user's notifications across batches" do
-    create_list(:notification, 3, user: user)
-    kept = create(:notification, user: other_user)
+    articles.each { |notifiable| create(:notification, user: user, notifiable: notifiable) }
+    kept = create(:notification, user: other_user, notifiable: article)
 
     described_class.call(user)
 
@@ -18,7 +28,7 @@ RSpec.describe Users::DeleteActivity, type: :service do
   end
 
   it "deletes the user's reactions across batches" do
-    create_list(:article, 3).each { |a| create(:reaction, user: user, reactable: a, category: "like") }
+    articles.each { |a| create(:reaction, user: user, reactable: a, category: "like") }
     kept = create(:reaction, user: other_user, reactable: article, category: "like")
 
     described_class.call(user)
@@ -27,8 +37,8 @@ RSpec.describe Users::DeleteActivity, type: :service do
   end
 
   it "deletes reactions to the user across batches" do
-    create_list(:user, 3, :trusted).each { |reactor| create(:vomit_reaction, user: reactor, reactable: user) }
-    kept = create(:vomit_reaction, reactable: other_user)
+    extra_users.each { |reactor| create(:vomit_reaction, user: reactor, reactable: user) }
+    kept = create(:vomit_reaction, user: extra_users.first, reactable: other_user)
 
     described_class.call(user)
 
@@ -36,11 +46,11 @@ RSpec.describe Users::DeleteActivity, type: :service do
   end
 
   it "deletes who the user follows and their followers across batches", :aggregate_failures do
-    create_list(:user, 3).each do |followed|
+    extra_users.each do |followed|
       user.follow(followed)
       followed.follow(user)
     end
-    kept = other_user.follow(create(:user))
+    kept = other_user.follow(extra_users.first)
 
     described_class.call(user)
 
@@ -67,7 +77,7 @@ RSpec.describe Users::DeleteActivity, type: :service do
   end
 
   it "resets already loaded associations it deleted in batches" do
-    create(:notification, user: user)
+    create(:notification, user: user, notifiable: article)
     user.notifications.load
 
     described_class.call(user)

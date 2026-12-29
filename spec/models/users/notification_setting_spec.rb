@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::NotificationSetting do
-  let!(:user) { create(:user) }
-  let(:notification_setting) { user.notification_setting.reload }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let(:notification_setting) { user.notification_setting }
 
   describe "validations" do
     it "covers every boolean column on users_notification_settings" do
