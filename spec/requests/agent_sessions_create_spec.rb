@@ -310,59 +310,83 @@ RSpec.describe "AgentSessions#create" do
   end
 
   describe "GET /agent_sessions/:id/edit (parser layout rendering)" do
-    def create_session(curated)
-      AgentSession.create!(
-        user: user, title: "Layout Session", tool_name: "gemini_cli",
-        curated_data: curated, s3_key: valid_s3_key
-      )
-    end
-
-    let(:messages) do
+    let(:layout_messages) do
       [{ "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] }]
     end
 
-    it "renders an attached parser layout as valid JavaScript" do
-      session = create_session(
-        "messages" => messages,
-        "metadata" => { "tool_name" => "gemini_cli", "parser_layout" => "attached-responses-v1" }
-      )
+    context "with an attached parser layout" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {
+            "messages" => layout_messages,
+            "metadata" => { "tool_name" => "gemini_cli", "parser_layout" => "attached-responses-v1" }
+          },
+          s3_key: valid_s3_key
+        )
+      end
 
-      get edit_agent_session_path(session)
+      it "renders an attached parser layout as valid JavaScript" do
+        get edit_agent_session_path(agent_session)
 
-      expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("&quot;attached-responses-v1&quot;")
-      expect(response.body).to include('parserLayout:')
-      expect(response.body).to include('legacyLayout: false')
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("&quot;attached-responses-v1&quot;")
+        expect(response.body).to include('parserLayout:')
+        expect(response.body).to include('legacyLayout: false')
+      end
     end
 
-    it "uses legacy layout for unversioned sessions with saved messages" do
-      session = create_session(
-        "messages" => messages,
-        "metadata" => { "tool_name" => "gemini_cli" }
-      )
+    context "with saved messages but no parser layout" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {
+            "messages" => layout_messages,
+            "metadata" => { "tool_name" => "gemini_cli" }
+          },
+          s3_key: valid_s3_key
+        )
+      end
 
-      get edit_agent_session_path(session)
+      it "uses legacy layout" do
+        get edit_agent_session_path(agent_session)
 
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include('legacyLayout: true')
-      expect(response.body).to include('parserLayout: null')
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: true')
+        expect(response.body).to include('parserLayout: null')
+      end
     end
 
-    it "renders when metadata is nil" do
-      session = create_session("messages" => messages, "metadata" => nil)
+    context "with nil metadata" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: { "messages" => layout_messages, "metadata" => nil },
+          s3_key: valid_s3_key
+        )
+      end
 
-      get edit_agent_session_path(session)
+      it "renders" do
+        get edit_agent_session_path(agent_session)
 
-      expect(response).to have_http_status(:ok)
+        expect(response).to have_http_status(:ok)
+      end
     end
 
-    it "does not force legacy layout for uncurated draft sessions" do
-      session = create_session({})
+    context "with an uncurated draft" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {}, s3_key: valid_s3_key
+        )
+      end
 
-      get edit_agent_session_path(session)
+      it "does not force legacy layout" do
+        get edit_agent_session_path(agent_session)
 
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include('legacyLayout: false')
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: false')
+      end
     end
   end
 end
