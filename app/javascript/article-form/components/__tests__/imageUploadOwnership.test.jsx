@@ -100,6 +100,26 @@ describe('Markdown image upload ownership', () => {
     expect(textarea.value).not.toContain('forem-image-upload');
   });
 
+  it('keeps the next image on its own line when the first paste fails', async () => {
+    const first = deferred();
+    const second = deferred();
+    global.fetch
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    textarea.value = '# Heading';
+    upload('first.png', textarea.value.length);
+    upload('second.png', textarea.selectionStart);
+    first.resolve({ json: async () => ({ error: 'Upload failed' }) });
+    await flush();
+    second.resolve({ json: async () => ({ links: ['second.png'] }) });
+    await flush();
+
+    expect(textarea.value).toMatch(
+      /^# Heading\n!\[Image description\]\(second.png\)/,
+    );
+    expect(textarea.value).not.toContain('forem-image-upload');
+  });
+
   it('leaves the draft unchanged if the user removed the pending placeholder', async () => {
     const pending = deferred();
     global.fetch.mockReturnValueOnce(pending.promise);

@@ -17,7 +17,7 @@ export function startMarkdownImageUpload(
   const { value, selectionStart, selectionEnd } = textarea;
   textarea.value =
     value.slice(0, selectionStart) + insertion + value.slice(selectionEnd);
-  const cursor = selectionStart + marker.length + 1;
+  const cursor = selectionStart + insertion.length;
   textarea.setSelectionRange(cursor, cursor);
 
   return { textarea, marker, insertion };
