@@ -1,38 +1,36 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Moderator::UnpublishAllArticles, type: :service do
-  let!(:user) { create(:user) }
-  let!(:admin) { create(:user, :admin) }
-  let!(:articles) { create_list(:article, 3, user: user, with_tags: false) }
-  let!(:comments) { create_list(:comment, 3, user: user, commentable: articles.sample) }
+  before_all { RequestStore.clear! }
 
-  it "unpublishes all articles, soft-deletes related comments, and applies proper frontmatter", :aggregate_failures do
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:articles, refind: true) do
+    create_list(:article, 3, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comments, refind: true) { create_list(:comment, 3, user: user, commentable: articles.sample) }
+
+  it "unpublishes all articles, soft-deletes comments, applies frontmatter, and cleans up notifications",
+     :aggregate_failures do
+    allow(Notification).to receive(:remove_all_by_action_without_delay).and_call_original
+    articles.each do |article|
+      create(:context_notification, context: article, action: "Published")
+    end
+
     expect do
       described_class.call(target_user_id: user.id, action_user_id: admin.id)
     end.to change { user.articles.published.size }.from(3).to(0)
       .and change { user.comments.where(deleted: false).size }.from(3).to(0)
+      .and change(ContextNotification, :count).by(-3)
 
     articles.each(&:reload)
     expect(articles.map { |a| a.body_markdown.include?("published: false") }.uniq).to eq([true])
     expect(articles.map { |a| a.body_markdown.include?("published: true") }.uniq).to eq([false])
-  end
-
-  it "destroys the pre-existing notifications" do
-    allow(Notification).to receive(:remove_all_by_action_without_delay).and_call_original
-    described_class.call(target_user_id: user.id, action_user_id: admin.id)
     articles.map(&:id).each do |id|
       attrs = { notifiable_ids: id, notifiable_type: "Article", action: "Published" }
       expect(Notification).to have_received(:remove_all_by_action_without_delay).with(attrs)
     end
-  end
-
-  it "destroys the pre-existing context notifications" do
-    articles.each do |article|
-      create(:context_notification, context: article, action: "Published")
-    end
-    expect do
-      described_class.call(target_user_id: user.id, action_user_id: admin.id)
-    end.to change(ContextNotification, :count).by(-3)
   end
 
   it "creates audit_log records" do
