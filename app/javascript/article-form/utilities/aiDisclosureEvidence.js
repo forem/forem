@@ -138,12 +138,15 @@ const liquidReplacement = (inner) => {
 function withoutHtmlComments(text) {
   let out = '';
   let pos = 0;
+  // A comment ends at "-->" or at "--!>", as in the HTML specification
+  const closeRe = /--!?>/g;
   let open = text.indexOf('<!--');
   while (open !== -1) {
-    const close = text.indexOf('-->', open + 4);
-    if (close === -1) break;
+    closeRe.lastIndex = open + 4;
+    const close = closeRe.exec(text);
+    if (!close) break;
     out += `${text.slice(pos, open)} `;
-    pos = close + 3;
+    pos = close.index + close[0].length;
     open = text.indexOf('<!--', pos);
   }
   return out + text.slice(pos);
@@ -288,7 +291,7 @@ function withoutInlineCode(paragraph) {
 // Indented code inside an HTML block is still part of that block, so keep its
 // closing tags for the HTML pass
 const keepClosers = (block) => {
-  const closers = block.match(/<\/(?:pre|code)\s*>|%\}|-->/gi);
+  const closers = block.match(/<\/(?:pre|code)\s*>|%\}|--!?>/gi);
   return closers ? `${closers.join(' ')}\n` : '';
 };
 
