@@ -63,6 +63,56 @@ describe('findAiEvidence', () => {
       'fully_autonomous',
       'This post was written by AI',
     ],
+    [
+      'Intro:\n\n    ```js\n    const x = 1;\n\nThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      'Intro:\n\n\t```js\n\tconst x = 1;\n\nThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      'Intro:\n\n    ~~~\n    hello\n\nThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      '10. item\n\n    ```js\n    code\n    ```\n\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '10. item\n\n        ```js\n        const x = 1;\n\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '> - item\n\n    ```js\n    const x = 1;\n\nThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      '---\n\nThis post was written by AI.\n\n---',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '---\n---\n\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      'A stray <code> tag.\n\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      'Use `<pre>` for blocks.\n\nThis post was written by AI.\n\n<pre>code</pre>',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -104,6 +154,19 @@ describe('findAiEvidence', () => {
     ['> ```\n> This post was written by AI\n> ```'],
     ['1. ```\n   This post was written by AI\n   ```'],
     ['Example:\n\n    This post was written by AI'],
+    ['10. item\n\n    ```js\n  This post was written by AI.\n    ```'],
+    ['- item\n\n    ```js\n  This post was written by AI.\n    ```'],
+    ['10. item\n\n      ```js\n  This post was written by AI.\n      ```'],
+    [
+      '---\ntitle: My post\ncanonical_url: https://example.com/?utm_source=chatgpt.com\n---\n\nHello world.',
+    ],
+    [
+      '---\ntitle: My post\ndescription: This post was written by AI\n---\n\nHello world.',
+    ],
+    ['<pre><code>This post was written by AI.</code></pre>'],
+    ['<pre>\ncode\n\nThis post was written by AI.\n</pre>'],
+    ['Strip <code>utm_source=chatgpt.com</code> from URLs.'],
+    ['{% link https://example.com/?utm_source=chatgpt.com %}'],
     ['Use ``oaicite`` in your parser.'],
     ['Use `` `oaicite` `` in your parser.'],
   ])('ignores %j', (body) => {
@@ -115,6 +178,11 @@ describe('findAiEvidence', () => {
     ['line prefixes', '> '],
     ['backticks', '`'],
     ['uneven backtick runs', '` `` '],
+    ['unclosed code tags', '<code>'],
+    ['unclosed pre tags', '<pre>'],
+    ['unclosed liquid tags', '{% '],
+    ['unclosed front matter markers', '---\n'],
+    ['unclosed yaml lines', '---\nkey: val\n'],
   ])('stays fast on a long run of %s', (_name, text) => {
     const start = performance.now();
     findAiEvidence(`${text.repeat(100000)}z`);
