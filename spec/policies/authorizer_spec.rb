@@ -1,12 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/PredicateMatcher
 RSpec.describe Authorizer, type: :policy do
   subject(:authorizer) { described_class.for(user: user) }
 
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:mod_user) { create(:user, :without_profile, :super_moderator, profile_image: nil) }
+  let_it_be(:admin_user, refind: true) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:super_admin_user, refind: true) { create(:user, :without_profile, :super_admin, profile_image: nil) }
+  let_it_be(:leader_level_1) { create(:user, :without_profile, :community_leader_level_1, profile_image: nil) }
+  let_it_be(:leader_level_2) { create(:user, :without_profile, :community_leader_level_2, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag) { create(:tag) }
+  let_it_be(:other_tag) { create(:tag) }
+  let_it_be(:subforem) { create(:subforem) }
+
   let(:authorizer_mod_role) { described_class.for(user: mod_user) }
-  let(:user) { create(:user) }
-  let(:mod_user) { create(:user, :super_moderator) }
 
   describe "#any_admin?" do
     it "queries the user's roles" do
@@ -29,19 +41,19 @@ RSpec.describe Authorizer, type: :policy do
     let(:resource) { nil }
 
     context "when not an admin or super admin and not given a resource" do
-      let(:user) { build(:user) }
+      let(:user) { build(:user, :without_profile, profile_image: nil) }
 
       it { is_expected.to be_falsey }
     end
 
     context "when an admin and not given a resource" do
-      let(:user) { build(:user, :admin) }
+      let(:user) { build(:user, :without_profile, :admin, profile_image: nil) }
 
       it { is_expected.to be_truthy }
     end
 
     context "when a super_admin and not given a resource" do
-      let(:user) { build(:user, :super_admin) }
+      let(:user) { build(:user, :without_profile, :super_admin, profile_image: nil) }
 
       it { is_expected.to be_truthy }
     end
@@ -88,19 +100,17 @@ RSpec.describe Authorizer, type: :policy do
     end
 
     it "is true for a level 1 leader" do
-      leader = described_class.for(user: create(:user, :community_leader_level_1))
+      leader = described_class.for(user: leader_level_1)
       expect(leader.community_leader?).to be_truthy
     end
 
     it "is true for a level 2 leader" do
-      leader = described_class.for(user: create(:user, :community_leader_level_2))
+      leader = described_class.for(user: leader_level_2)
       expect(leader.community_leader?).to be_truthy
     end
   end
 
   describe "#tag_moderator?" do
-    let(:tag) { create(:tag) }
-
     context "when the user is a regular user" do
       it "is false without a tag" do
         expect(authorizer.tag_moderator?).to be_falsey
@@ -123,12 +133,12 @@ RSpec.describe Authorizer, type: :policy do
       end
 
       it "is false for a tag they do not moderate" do
-        expect(authorizer.tag_moderator?(tag: create(:tag))).to be_falsey
+        expect(authorizer.tag_moderator?(tag: other_tag)).to be_falsey
       end
     end
 
     context "when the user is a community leader" do
-      let(:user) { create(:user, :community_leader_level_1) }
+      let(:user) { leader_level_1 }
 
       it "is true without a tag (global capability)" do
         expect(authorizer.tag_moderator?).to be_truthy
@@ -141,9 +151,6 @@ RSpec.describe Authorizer, type: :policy do
   end
 
   describe "with preloaded roles" do
-    let(:tag) { create(:tag) }
-    let(:subforem) { create(:subforem) }
-
     before do
       user.add_role(:admin)
       user.add_role(:tag_moderator, tag)
@@ -180,7 +187,6 @@ RSpec.describe Authorizer, type: :policy do
   end
 
   describe "#sub_permission?" do
-    let(:user) { create(:user) }
     let(:clauses) { SubPermissions.clauses_for("Billboard") }
 
     def restrict(user, allow, resource_type: "Billboard")
@@ -198,20 +204,15 @@ RSpec.describe Authorizer, type: :policy do
     end
 
     it "only gives super admins a global override for protected resource roles", :aggregate_failures do
-      admin = create(:user, :admin)
-      super_admin = create(:user, :super_admin)
-
-      expect(admin.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(false)
-      expect(super_admin.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(true)
-      expect(admin.sub_permission?(resource: SpamReport, clause: "submit")).to be(false)
-      expect(super_admin.sub_permission?(resource: SpamReport, clause: "submit")).to be(true)
+      expect(admin_user.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(false)
+      expect(super_admin_user.sub_permission?(resource: OrganizationDirectory, clause: "update_intro")).to be(true)
+      expect(admin_user.sub_permission?(resource: SpamReport, clause: "submit")).to be(false)
+      expect(super_admin_user.sub_permission?(resource: SpamReport, clause: "submit")).to be(true)
     end
 
     it "raises on a clause that is not registered, even for admins", :aggregate_failures do
-      admin = create(:user, :admin)
-
       expect { authorizer.sub_permission?(resource: Billboard, clause: "aprove") }.to raise_error(ArgumentError)
-      expect { described_class.for(user: admin).sub_permission?(resource: Billboard, clause: "aprove") }
+      expect { described_class.for(user: admin_user).sub_permission?(resource: Billboard, clause: "aprove") }
         .to raise_error(ArgumentError)
       expect { authorizer.sub_permission?(resource: Article, clause: "approve") }.to raise_error(ArgumentError)
     end
@@ -240,8 +241,7 @@ RSpec.describe Authorizer, type: :policy do
     end
 
     it "allows every clause to admins and super admins, even with a restricted grant", :aggregate_failures do
-      %i[admin super_admin].each do |role|
-        privileged = create(:user, role)
+      [admin_user, super_admin_user].each do |privileged|
         privileged.add_role(:single_resource_admin, Billboard)
         restrict(privileged, [])
 
@@ -281,13 +281,12 @@ RSpec.describe Authorizer, type: :policy do
     end
 
     it "does not let another user's restriction or grant leak", :aggregate_failures do
-      other = create(:user)
-      other.add_role(:single_resource_admin, Billboard)
+      other_user.add_role(:single_resource_admin, Billboard)
       user.add_role(:single_resource_admin, Billboard)
       restrict(user, [])
 
       expect(allowed_clauses(user)).to be_empty
-      expect(allowed_clauses(other)).to eq(clauses)
+      expect(allowed_clauses(other_user)).to eq(clauses)
     end
 
     context "when the stored configuration is unreadable" do
