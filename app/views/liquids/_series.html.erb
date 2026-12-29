@@ -1,0 +1,25 @@
+<div class="ltag-series">
+  <nav class="series-switcher crayons-card crayons-card--secondary" aria-label="<%= t("liquid_tags.series_tag.aria_label", series: collection.slug) %>">
+    <header class="crayons-card__header">
+      <div class="crayons-subtitle-2"><%= collection_link(collection, size: parts.size) %></div>
+    </header>
+    <div class="series-switcher__list">
+      <% parts.each_with_index do |article, i| %>
+        <% current = article.id == current_article_id %>
+        <% next unless current || i < SeriesTag::MAX_PARTS %>
+        <%= link_to article.path,
+                    class: ["crayons-link crayons-link--contentful series-switcher__link", ("series-switcher__link--active" if current)],
+                    aria: { current: ("page" if current) } do %>
+          <span class="series-switcher__num"><%= i + 1 %></span>
+          <span class="series-switcher__title"><%= article.title %></span>
+        <% end %>
+      <% end %>
+      <% if parts.size > SeriesTag::MAX_PARTS %>
+        <a href="<%= collection.path %>" class="crayons-link crayons-link--contentful series-switcher__link">
+          <span class="series-switcher__num" aria-hidden="true"><%= t("views.articles.series.inbetween.num") %></span>
+          <span class="series-switcher__title"><%= t("liquid_tags.series_tag.view_all", count: parts.size) %></span>
+        </a>
+      <% end %>
+    </div>
+  </nav>
+</div>

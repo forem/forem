@@ -93,6 +93,12 @@ en:
       invalid_replit_id: Invalid Replit URL or @user/slug
     legacy_code_tag:
       invalid_tag: Invalid legacy code tag
+    series_tag:
+      aria_label: "Series: %{series}"
+      not_found: Couldn't find a series with published posts. Use a series URL like /username/series/123 or its ID.
+      view_all:
+        one: View the series
+        other: View all %{count} parts
     slideshare_tag:
       invalid_slideshare_key: Invalid Slideshare Key
     soundcloud_tag:

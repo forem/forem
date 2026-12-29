@@ -93,6 +93,12 @@ pt:
       invalid_replit_id: URL do Replit inválida ou @user/slug
     legacy_code_tag:
       invalid_tag: Tag de código legado inválida
+    series_tag:
+      aria_label: "Série: %{series}"
+      not_found: Não foi possível encontrar uma série com publicações. Use a URL de uma série, como /username/series/123, ou o ID dela.
+      view_all:
+        one: Ver a série
+        other: Ver todas as %{count} partes
     slideshare_tag:
       invalid_slideshare_key: Chave do Slideshare inválida
     soundcloud_tag:

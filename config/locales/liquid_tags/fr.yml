@@ -93,6 +93,12 @@ fr:
       invalid_replit_id: URL Replit non valide ou @user/slug
     legacy_code_tag:
       invalid_tag: Balise de code héritée invalide
+    series_tag:
+      aria_label: "Série : %{series}"
+      not_found: Impossible de trouver une série avec des articles publiés. Utilisez l'URL d'une série comme /username/series/123 ou son identifiant.
+      view_all:
+        one: Voir la série
+        other: Voir les %{count} parties
     slideshare_tag:
       invalid_slideshare_key: Clé Slideshare non valide
     soundcloud_tag:
