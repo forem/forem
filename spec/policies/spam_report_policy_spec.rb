@@ -1,13 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SpamReportPolicy do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
 
   describe "#create?" do
     it "allows super_admin without an explicit grant, but denies regular admin without a grant",
        :aggregate_failures do
-      expect(described_class.new(create(:user, :super_admin), SpamReport).create?).to be(true)
-      expect(described_class.new(create(:user, :admin), SpamReport).create?).to be(false)
+      expect(described_class.new(super_admin, SpamReport).create?).to be(true)
+      expect(described_class.new(admin, SpamReport).create?).to be(false)
       expect(described_class.new(user, SpamReport).create?).to be(false)
     end
 
