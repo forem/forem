@@ -134,9 +134,34 @@ const liquidReplacement = (inner) => {
   return ` ${summary[1].slice(0, end)} `;
 };
 
+// HTML comments are not rendered, so tags inside them must not pair up
+function withoutHtmlComments(text) {
+  let out = '';
+  let pos = 0;
+  let open = text.indexOf('<!--');
+  while (open !== -1) {
+    const close = text.indexOf('-->', open + 4);
+    if (close === -1) break;
+    out += `${text.slice(pos, open)} `;
+    pos = close + 3;
+    open = text.indexOf('<!--', pos);
+  }
+  return out + text.slice(pos);
+}
+
 function withoutHtmlAndLiquid(text) {
-  let cleaned = withoutDelimited(text, /<pre(?=[\s/>])/gi, /<\/pre>/gi, true);
-  cleaned = withoutDelimited(cleaned, /<code(?=[\s/>])/gi, /<\/code>/gi, true);
+  let cleaned = withoutDelimited(
+    withoutHtmlComments(text),
+    /<pre(?=[\s/>])/gi,
+    /<\/pre\s*>/gi,
+    true,
+  );
+  cleaned = withoutDelimited(
+    cleaned,
+    /<code(?=[\s/>])/gi,
+    /<\/code\s*>/gi,
+    true,
+  );
   return withoutDelimited(cleaned, /\{%/g, /%\}/g, false, liquidReplacement);
 }
 
@@ -263,7 +288,7 @@ function withoutInlineCode(paragraph) {
 // Indented code inside an HTML block is still part of that block, so keep its
 // closing tags for the HTML pass
 const keepClosers = (block) => {
-  const closers = block.match(/<\/(?:pre|code)>|%\}/gi);
+  const closers = block.match(/<\/(?:pre|code)\s*>|%\}/gi);
   return closers ? `${closers.join(' ')}\n` : '';
 };
 

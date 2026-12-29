@@ -173,6 +173,16 @@ describe('findAiEvidence', () => {
       'some_ai',
       'This post was written with AI',
     ],
+    [
+      '<code>a</code >\n\nThis post was written by AI.\n\n<code>x</code>',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '<!-- <code> -->\n\nThis post was written by AI.\n\n<!-- </code> -->',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -243,6 +253,7 @@ describe('findAiEvidence', () => {
       '> 10. item\n>\n>     ~~~js\n>     This post was written by AI.\n>     ~~~',
     ],
     ['> - item\n>\n>     ~~~js\n>     This post was written by AI.\n>     ~~~'],
+    ['<!-- This post was written by AI. -->'],
     ['-\titem\n    ~~~js\n    This post was written by AI.\n    ~~~'],
     [
       '10. parent\n    - child\n    ~~~js\n    This post was written by AI.\n    ~~~',
@@ -278,6 +289,12 @@ describe('findAiEvidence', () => {
   ])('stays fast on a long run of %s', (_name, text) => {
     const start = performance.now();
     findAiEvidence(`${text.repeat(20000)}z`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('stays fast on a long run of unclosed comment openers', () => {
+    const start = performance.now();
+    findAiEvidence(`${'<!-- '.repeat(100000)}z`);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
