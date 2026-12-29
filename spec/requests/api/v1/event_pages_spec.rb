@@ -1,25 +1,47 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::EventPages" do
-  let(:v1_accept) { "application/vnd.forem.api-v1+json" }
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:admin_headers) { api_headers_for(super_admin) }
-  let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
-  let(:user_headers) { api_headers_for(regular_user) }
-
-  let!(:published_event) do
+  let_it_be(:super_admin) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin_api_secret) { create(:api_secret, user: super_admin) }
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: regular_user) }
+  let_it_be(:restricted_baseline_admin) do
+    create(:user, :without_profile, profile_image: nil).tap do |u|
+      u.add_role(:single_resource_admin, Event)
+      SubPermissions.update_grant(
+        user: u,
+        resource_type: "Event",
+        sub_permissions: SubPermissions.build(allow: []),
+      )
+    end
+  end
+  let_it_be(:restricted_baseline_secret) { create(:api_secret, user: restricted_baseline_admin) }
+  let_it_be(:published_event, refind: true) do
     create(:event, published: true, event_name_slug: "summit", event_variation_slug: "2026", title: "Summit 2026")
   end
-  let!(:draft_event) do
+  let_it_be(:draft_event, refind: true) do
     create(:event, published: false, event_name_slug: "draft-summit", event_variation_slug: "2026", title: "Draft")
   end
 
-  def api_headers_for(user)
+  let(:v1_accept) { "application/vnd.forem.api-v1+json" }
+  let(:admin_headers) { api_headers_for_secret(admin_api_secret) }
+  let(:user_headers) { api_headers_for_secret(user_api_secret) }
+  let(:restricted_headers) { api_headers_for_secret(restricted_baseline_secret) }
+
+  def api_headers_for_secret(api_secret)
     {
       "Accept" => v1_accept,
-      "api-key" => create(:api_secret, user: user).secret,
+      "api-key" => api_secret.secret,
       "Content-Type" => "application/json"
     }
+  end
+
+  def api_headers_for(user)
+    api_headers_for_secret(create(:api_secret, user: user))
   end
 
   def restricted_event_admin(*clauses)
@@ -115,8 +137,6 @@ RSpec.describe "Api::V1::EventPages" do
     end
 
     it "allows restricted baseline admins to manage markdown/showcase pages on draft events", :aggregate_failures do
-      restricted_headers = api_headers_for(restricted_event_admin)
-
       post "/api/events/#{draft_event.id}/pages",
            params: { kind: "showcase", page: { title: "Welcome", body_markdown: "# Welcome" } }.to_json,
            headers: restricted_headers
@@ -163,7 +183,6 @@ RSpec.describe "Api::V1::EventPages" do
 
     it "enforces publish for published-event pages and manage_embed_pages for embed_html pages",
        :aggregate_failures do
-      restricted_headers = api_headers_for(restricted_event_admin)
       pub_page = create(:page, event: published_event, slug: published_event.page_slug_for("rules"), title: "Rules")
 
       # Published event markdown mutations require publish

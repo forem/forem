@@ -1,6 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "API CSRF protection" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:target_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: user) }
+  let_it_be(:super_admin_api_secret) { create(:api_secret, user: super_admin) }
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
   around do |example|
@@ -18,9 +27,7 @@ RSpec.describe "API CSRF protection" do
   end
 
   describe "Api::V1 cookie-authenticated endpoints" do
-    let(:user) { create(:user) }
-    let(:target_user) { create(:user) }
-    let(:api_secret) { create(:api_secret, user: user) }
+    let(:api_secret) { user_api_secret }
 
     it "rejects cookie-authenticated POST /api/follows without a CSRF token" do
       sign_in user
@@ -43,7 +50,7 @@ RSpec.describe "API CSRF protection" do
     end
 
     it "rejects mixed-credential POST /api/follows (distinct session and API-key users) without a CSRF token" do
-      api_actor = create(:user)
+      api_actor = create(:user, :without_profile, profile_image: nil)
       api_actor_secret = create(:api_secret, user: api_actor)
       allow(Users::FollowWorker).to receive(:perform_async)
       sign_in user
@@ -70,7 +77,6 @@ RSpec.describe "API CSRF protection" do
     end
 
     it "rejects cookie-authenticated V1 admin writes even when current_user is overridden" do
-      super_admin = create(:user, :super_admin)
       sign_in super_admin
 
       expect do
@@ -100,8 +106,7 @@ RSpec.describe "API CSRF protection" do
   end
 
   describe "Api::V0 cookie-authenticated endpoints" do
-    let(:super_admin) { create(:user, :super_admin) }
-    let(:api_secret) { create(:api_secret, user: super_admin) }
+    let(:api_secret) { super_admin_api_secret }
 
     it "rejects cookie-authenticated POST /api/admin/users without a CSRF token" do
       sign_in super_admin
@@ -150,7 +155,6 @@ RSpec.describe "API CSRF protection" do
     end
 
     it "preserves default CSRF verification on V0 controllers that did not skip it" do
-      target_user = create(:user)
       secret = api_secret.secret
 
       post api_follows_path,
@@ -161,7 +165,6 @@ RSpec.describe "API CSRF protection" do
     end
 
     it "allows on-site onboarding POST /api/follows with a valid CSRF token" do
-      target_user = create(:user)
       allow(Users::FollowWorker).to receive(:perform_async)
       csrf_token = fetch_csrf_token_for(super_admin)
 
@@ -257,12 +260,11 @@ RSpec.describe "API CSRF protection" do
 
     it "rejects cookie-authenticated POST /api/badge_achievements without a CSRF token" do
       badge = create(:badge)
-      recipient = create(:user)
       sign_in super_admin
 
       expect do
         post api_badge_achievements_path,
-             params: { username: recipient.username, badge_slug: badge.slug }
+             params: { username: target_user.username, badge_slug: badge.slug }
       end.not_to change(BadgeAchievement, :count)
 
       expect(response).to have_http_status(:unprocessable_entity)
