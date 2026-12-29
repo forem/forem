@@ -1,13 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::AgentSessions" do
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
   let(:valid_s3_key) { "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl" }
 
-  let(:curated_data) do
+  let_it_be(:curated_data) do
     {
       "messages" => [
         { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] },
@@ -40,7 +45,6 @@ RSpec.describe "Api::V1::AgentSessions" do
       end
 
       it "rejects session with invalid or foreign s3_key" do
-        other_user = create(:user)
         post api_agent_sessions_path,
              params: { title: "Bad S3 Session", tool_name: "claude_code",
                        curated_data: curated_data.to_json,
@@ -129,7 +133,6 @@ RSpec.describe "Api::V1::AgentSessions" do
       end
 
       it "rejects draft session with foreign or invalid s3_key" do
-        other_user = create(:user)
         post api_agent_sessions_path,
              params: { title: "Bad CLI Draft", tool_name: "claude_code",
                        s3_key: "agent_sessions/#{other_user.id}/#{SecureRandom.uuid}.jsonl" }.to_json,
@@ -273,11 +276,11 @@ RSpec.describe "Api::V1::AgentSessions" do
   end
 
   describe "GET /api/agent_sessions/:id/raw_url" do
-    let!(:agent_session) do
+    let_it_be(:agent_session) do
       AgentSession.create!(
         user: user, title: "Test", tool_name: "claude_code",
         curated_data: curated_data,
-        s3_key: valid_s3_key
+        s3_key: "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl"
       )
     end
 
@@ -306,7 +309,7 @@ RSpec.describe "Api::V1::AgentSessions" do
   end
 
   describe "GET /api/agent_sessions" do
-    before do
+    before_all do
       AgentSession.create!(user: user, title: "Session A", tool_name: "claude_code", curated_data: curated_data)
       AgentSession.create!(user: user, title: "Session B", tool_name: "codex", curated_data: curated_data)
     end
@@ -325,7 +328,6 @@ RSpec.describe "Api::V1::AgentSessions" do
     end
 
     it "does not return other users' sessions" do
-      other_user = create(:user)
       AgentSession.create!(user: other_user, title: "Other Session", tool_name: "pi", curated_data: curated_data)
 
       get api_agent_sessions_path, headers: auth_headers
@@ -335,7 +337,7 @@ RSpec.describe "Api::V1::AgentSessions" do
   end
 
   describe "GET /api/agent_sessions/:id" do
-    let!(:agent_session) do
+    let_it_be(:agent_session) do
       AgentSession.create!(user: user, title: "My Session", tool_name: "claude_code", curated_data: curated_data)
     end
 
@@ -359,7 +361,6 @@ RSpec.describe "Api::V1::AgentSessions" do
     end
 
     it "returns 404 for another user's session" do
-      other_user = create(:user)
       other_session = AgentSession.create!(
         user: other_user, title: "Other", tool_name: "codex", curated_data: curated_data,
       )
