@@ -331,7 +331,7 @@ RSpec.describe "AgentSessions#create" do
 
         expect(response).to have_http_status(:ok)
         expect(response.body).not_to include("&quot;attached-responses-v1&quot;")
-        expect(response.body).to include('parserLayout:')
+        expect(response.body).to include('parserLayout: \\u0022attached-responses-v1\\u0022')
         expect(response.body).to include('legacyLayout: false')
       end
     end
