@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CoAuthorInvitations::Decline, type: :service do
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author) }
-  let(:invitee) { create(:user) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: author) }
+  let_it_be(:invitee, refind: true) { create(:user) }
 
   it "declines a pending invitation", :aggregate_failures do
     invitation = create(:co_author_invitation, article: article, user: invitee)
