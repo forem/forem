@@ -4,10 +4,6 @@ FactoryBot.define do
     message { Faker::Hipster.paragraph(sentence_count: 1) }
     category { "rude or vulgar" }
     reported_url { "/" }
-
-    after(:create) do |feedback_message, evaluator|
-      feedback_message.update(reporter_id: evaluator.reporter_id)
-    end
   end
 
   trait :abuse_report do

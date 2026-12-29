@@ -1,30 +1,31 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "swagger_helper"
 
 # rubocop:disable RSpec/EmptyExampleGroup
-# rubocop:disable RSpec/ScatteredSetup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::FeedbackMessages" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:feedback_msg) { create(:feedback_message) }
-  let(:reporter) { create(:user) }
-  let(:reporter_api_secret) { create(:api_secret, user: reporter) }
+  before_all { RequestStore.clear! }
 
-  def grant_submit
-    reporter.add_role(:single_resource_admin, SpamReport)
-    SubPermissions.update_grant(user: reporter, resource_type: "SpamReport",
-                                sub_permissions: SubPermissions.build(allow: %w[submit]))
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:reporter, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      user.add_role(:single_resource_admin, SpamReport)
+      SubPermissions.update_grant(user: user, resource_type: "SpamReport",
+                                  sub_permissions: SubPermissions.build(allow: %w[submit]))
+    end
   end
+  let_it_be(:reporter_api_secret) { create(:api_secret, user: reporter) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   describe "POST /api/feedback_messages" do
-    let(:article) { create(:article) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+    let_it_be(:unauthorized_api_secret) { create(:api_secret, user: author) }
     let(:report_params) { { reported_url: URL.url(article.path), reason: "Spam", evidence_url: "https://example.com/evidence" } }
-
-    before { grant_submit }
 
     path "/api/feedback_messages" do
       post "Submit a spam report" do
@@ -91,7 +92,7 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
         end
 
         response "401", "Unauthorized" do
-          let(:"api-key") { create(:api_secret).secret }
+          let(:"api-key") { unauthorized_api_secret.secret }
           context "without a grant" do
             run_test!
           end
@@ -112,15 +113,19 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
   end
 
   describe "PATCH /api/feedback_messages/{id}" do
-    let(:resolver) { create(:user) }
-    let(:resolver_api_secret) { create(:api_secret, user: resolver) }
-    let!(:abuse_report) { create(:feedback_message, :abuse_report, status: "Open") }
-
-    def grant_resolve
-      resolver.add_role(:single_resource_admin, FeedbackMessage)
-      SubPermissions.update_grant(user: resolver, resource_type: "FeedbackMessage",
-                                  sub_permissions: SubPermissions.build(allow: %w[resolve]))
+    let_it_be(:feedback_msg, refind: true) { create(:feedback_message) }
+    let_it_be(:abuse_report, refind: true) { create(:feedback_message, :abuse_report, status: "Open") }
+    let_it_be(:bug_report, refind: true) do
+      create(:feedback_message, feedback_type: "bug-reports", category: "bug", status: "Open")
     end
+    let_it_be(:resolver, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap do |user|
+        user.add_role(:single_resource_admin, FeedbackMessage)
+        SubPermissions.update_grant(user: user, resource_type: "FeedbackMessage",
+                                    sub_permissions: SubPermissions.build(allow: %w[resolve]))
+      end
+    end
+    let_it_be(:resolver_api_secret) { create(:api_secret, user: resolver) }
 
     path "/api/feedback_messages/{id}" do
       patch "Update a feedback message's status (Admin or FeedbackMessage:resolve)" do
@@ -163,8 +168,6 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
             let(:id) { abuse_report.id }
             let(:feedback_params) { { feedback_message: { status: "Resolved" } } }
 
-            before { grant_resolve }
-
             run_test! do |response|
               expect(response.parsed_body).to eq("id" => abuse_report.id, "status" => "Resolved")
             end
@@ -173,11 +176,8 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
 
         response "422", "Unprocessable Entity (invalid status or non-abuse report)" do
           let(:"api-key") { resolver_api_secret.secret }
-          let!(:bug_report) { create(:feedback_message, feedback_type: "bug-reports", category: "bug", status: "Open") }
           let(:id) { bug_report.id }
           let(:feedback_params) { { feedback_message: { status: "Resolved" } } }
-
-          before { grant_resolve }
 
           run_test!
         end
@@ -186,8 +186,6 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
           let(:"api-key") { resolver_api_secret.secret }
           let(:id) { 999_999_999 }
           let(:feedback_params) { { feedback_message: { status: "Resolved" } } }
-
-          before { grant_resolve }
 
           run_test!
         end
@@ -198,7 +196,6 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
           let(:feedback_params) { { feedback_message: { status: "Resolved" } } }
 
           before do
-            grant_resolve
             allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
             allow(Settings::RateLimit).to receive(:api_feedback_message_resolution).and_return(0)
           end
@@ -210,7 +207,6 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
           let(:"api-key") { reporter_api_secret.secret }
           let(:id) { feedback_msg.id }
           let(:feedback_params) { { feedback_message: { status: "Resolved" } } }
-          before { grant_submit }
 
           run_test! do
             expect(feedback_msg.reload.status).not_to eq("Resolved")
@@ -222,6 +218,5 @@ RSpec.describe "Api::V1::Docs::FeedbackMessages" do
 end
 
 # rubocop:enable RSpec/VariableName
-# rubocop:enable RSpec/ScatteredSetup
 # rubocop:enable RSpec/EmptyExampleGroup
 # rubocop:enable Layout/LineLength
