@@ -26,7 +26,8 @@ const LEFTOVER =
 
 // A code fence, which may sit in a quote or open on a list item's first line
 const FENCE = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
-const INDENTED_CODE = /^(?:(?: {4}|\t).*(?:\n|$))+/;
+// Indented code, also inside block quotes ("> " followed by 4 spaces)
+const INDENTED_CODE = /^(?:(?:>[ \t]?)*(?: {4}|\t).*(?:\n|$))+/;
 const LIST_ITEM = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)/;
 const YAML_LINE = /^(?:[a-zA-Z0-9_-]+[ \t]*:(?:[ \t]|$)|[ \t]+\S|#)/;
 
@@ -60,20 +61,47 @@ function withoutFrontMatter(markdown) {
   return markdown;
 }
 
+// Finds the ">" that ends an HTML start tag, skipping quoted attribute values.
+// Returns -1 when a "<" comes first (incomplete tag) and -2 when the text ends.
+function startTagEnd(text, from) {
+  let quote = '';
+  for (let i = from; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    } else if (ch === '<') {
+      return -1;
+    }
+  }
+  return -2;
+}
+
 // Strip delimited spans (HTML <pre>/<code>, Liquid {% ... %}) in linear time
 // without regex backtracking on unclosed openers.
-function withoutDelimited(text, openRe, closeRe, tagEnd, replacement) {
+function withoutDelimited(text, openRe, closeRe, isHtml, replacement) {
   let out = '';
   let pos = 0;
+  let unresolved = 0;
   openRe.lastIndex = 0;
   let openMatch = openRe.exec(text);
   while (openMatch) {
     let from = openMatch.index + openMatch[0].length;
-    if (tagEnd) {
-      // Without a closing ">" anywhere ahead, no later opener can complete either
-      const end = text.indexOf(tagEnd, from);
-      if (end === -1) break;
-      from = end + tagEnd.length;
+    if (isHtml) {
+      const end = startTagEnd(text, from);
+      if (end < 0) {
+        // An incomplete start tag is plain text. Scans that run to the end of
+        // the text are capped so unclosed quotes cannot make this quadratic.
+        if (end === -2) unresolved += 1;
+        if (unresolved > 8) break;
+        openRe.lastIndex = openMatch.index + 1;
+        openMatch = openRe.exec(text);
+        continue;
+      }
+      from = end + 1;
     }
     closeRe.lastIndex = from;
     const closeMatch = closeRe.exec(text);
@@ -90,16 +118,16 @@ function withoutDelimited(text, openRe, closeRe, tagEnd, replacement) {
 }
 
 // {% details Summary %} renders its argument as visible text, so keep it
-const SUMMARY_TAG = /^\s*(?:details|spoiler|collapsible)\b([\s\S]*)$/i;
+const SUMMARY_TAG = /^[-+\s]*(?:details|spoiler|collapsible)\b([\s\S]*)$/i;
 const liquidReplacement = (inner) => {
   const summary = inner.match(SUMMARY_TAG);
-  return summary ? ` ${summary[1]} ` : ' ';
+  return summary ? ` ${summary[1].replace(/[-+\s]*$/, '')} ` : ' ';
 };
 
 function withoutHtmlAndLiquid(text) {
-  let cleaned = withoutDelimited(text, /<pre\b/gi, /<\/pre>/gi, '>');
-  cleaned = withoutDelimited(cleaned, /<code\b/gi, /<\/code>/gi, '>');
-  return withoutDelimited(cleaned, /\{%/g, /%\}/g, null, liquidReplacement);
+  let cleaned = withoutDelimited(text, /<pre\b/gi, /<\/pre>/gi, true);
+  cleaned = withoutDelimited(cleaned, /<code\b/gi, /<\/code>/gi, true);
+  return withoutDelimited(cleaned, /\{%/g, /%\}/g, false, liquidReplacement);
 }
 
 const quoteDepth = (line) => line.match(/^[ \t>]*/)[0].split('>').length - 1;
@@ -156,7 +184,7 @@ function withoutFencedCode(markdown) {
     const listMatch = line.match(LIST_ITEM);
     // A marker indented like code is not a list item
     const markerIndent = listMatch
-      ? indentWidth(listMatch[0].replace(/[-*+\d.)][ \t]*$/, ''))
+      ? indentWidth(listMatch[0].replace(/(?:[-*+]|\d+[.)])[ \t]*$/, ''))
       : 0;
     const isListItem = listMatch && markerIndent <= maxMarkerIndent;
     if (isListItem) {
@@ -181,7 +209,8 @@ function withoutFencedCode(markdown) {
       };
       return '';
     }
-    return line;
+    // An ATX heading ends its block, so indented code may follow without a blank line
+    return /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) ? `${line}\n` : line;
   });
   return lines.join('\n');
 }

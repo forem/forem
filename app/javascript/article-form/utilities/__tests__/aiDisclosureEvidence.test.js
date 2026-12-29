@@ -128,6 +128,21 @@ describe('findAiEvidence', () => {
       'fully_autonomous',
       'This post was written by AI',
     ],
+    [
+      '<code\n</code>\nThis post was written by AI.\n<code>x</code>',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '# Title\nThis post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      '{%- details This post was written by AI -%}\nbody\n{% enddetails %}',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -184,6 +199,11 @@ describe('findAiEvidence', () => {
     ['{% link https://example.com/?utm_source=chatgpt.com %}'],
     ['Use ``oaicite`` in your parser.'],
     ['Use `` `oaicite` `` in your parser.'],
+    ['   1. Step:\n      ~~~js\n      This post was written by AI.\n      ~~~'],
+    ['  10. a\n      ~~~js\n      This post was written by AI.\n      ~~~'],
+    ['1000. ~~~js\n      This post was written by AI.\n      ~~~'],
+    ['## Example\n    ~~~\n    // This post was written by AI.\n\nHello.'],
+    ['>     - ~~~js\n>       This post was written by AI.\n>       ~~~'],
     ['-\titem\n    ~~~js\n    This post was written by AI.\n    ~~~'],
     [
       '10. parent\n    - child\n    ~~~js\n    This post was written by AI.\n    ~~~',
@@ -200,6 +220,8 @@ describe('findAiEvidence', () => {
     ['unclosed code tags', '<code>'],
     ['incomplete code openers', '<code '],
     ['incomplete pre openers', '<pre '],
+    ['unclosed quoted code attributes', '<code a="'],
+    ['unclosed quoted pre attributes', "<pre a='"],
     ['unclosed pre tags', '<pre>'],
     ['unclosed liquid tags', '{% '],
     ['unclosed front matter markers', '---\n'],
