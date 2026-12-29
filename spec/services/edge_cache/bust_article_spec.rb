@@ -1,10 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe EdgeCache::BustArticle, type: :service do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
   let(:article) { create(:article) }
 
+  def create(name, *traits, **options)
+    if name == :article
+      options[:user] = user unless options.key?(:user) || options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
   before do
-    article
     allow(EdgeCache::PurgeByKey).to receive(:call)
   end
 
@@ -22,6 +36,10 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
   end
 
   it "batches article and user surrogate keys into a single EdgeCache::PurgeByKey call", :aggregate_failures do
+    article
+    RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
+    allow(EdgeCache::PurgeByKey).to receive(:call)
+
     described_class.call(article)
 
     expect(EdgeCache::PurgeByKey).to have_received(:call).once do |keys, fallback_paths:|
@@ -44,8 +62,12 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
   end
 
   context "when an article is part of an organization" do
+    let_it_be(:organization, refind: true) do
+      RequestStore.clear!
+      create(:organization)
+    end
+
     it "includes the organization surrogate key and fallback path" do
-      organization = create(:organization)
       article.organization = organization
       RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
       allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -59,7 +81,7 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
     end
 
     it "includes the custom domain article URL in fallback_paths when org custom domain is enabled" do
-      organization = create(:organization, custom_domain: "blog.example.com")
+      organization.update!(custom_domain: "blog.example.com")
       article.organization = organization
       FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
       RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
@@ -75,6 +97,17 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
   end
 
   describe "timeframe pruning in home and tag target collection" do
+    def insert_competitor_articles(count, tag:, published_at:, score: 0, hotness_score: 0)
+      now = Time.current
+      token = SecureRandom.hex(4)
+      Article.insert_all!(Array.new(count) do |i|
+        slug = "competitor-#{token}-#{i}"
+        { user_id: user.id, title: "Competitor #{token} #{i}", slug: slug, path: "/#{user.username}/#{slug}",
+          published: true, published_at: published_at, score: score, hotness_score: hotness_score,
+          cached_tag_list: tag, tags_array: [tag], created_at: published_at, updated_at: now }
+      end)
+    end
+
     def captured_purge_for(target_article)
       captured = nil
       allow(EdgeCache::PurgeByKey).to receive(:call) do |keys, fallback_paths:|
@@ -85,7 +118,7 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
     end
 
     it "stops checking wider timeframes once a recent article is not in the top 3 for week" do
-      create_list(:article, 3, :past, tags: "javascript", score: 100, published: true, past_published_at: 2.days.ago)
+      insert_competitor_articles(3, tag: "javascript", score: 100, published_at: 2.days.ago)
       low = create(:article, :past, tags: "javascript", score: 1, published: true, past_published_at: 1.day.ago)
 
       result = captured_purge_for(low)
@@ -107,8 +140,8 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
     end
 
     it "busts top surrogate keys and fallback paths for an article in the top 3 among lower-scoring articles" do
-      create_list(:article, 2, :past, tags: "go", score: 50, published: true, past_published_at: 2.days.ago)
-      create_list(:article, 3, :past, tags: "go", score: 5, published: true, past_published_at: 2.days.ago)
+      insert_competitor_articles(2, tag: "go", score: 50, published_at: 2.days.ago)
+      insert_competitor_articles(3, tag: "go", score: 5, published_at: 2.days.ago)
       third = create(:article, :past, tags: "go", score: 20, published: true, past_published_at: 1.day.ago)
 
       result = captured_purge_for(third)
@@ -118,7 +151,7 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
     end
 
     it "ranks by the stored score rather than a stale in-memory score" do
-      create_list(:article, 3, :past, tags: "elixir", score: 100, published: true, past_published_at: 2.days.ago)
+      insert_competitor_articles(3, tag: "elixir", score: 100, published_at: 2.days.ago)
       low = create(:article, :past, tags: "elixir", score: 1, published: true, past_published_at: 1.day.ago)
       high = create(:article, :past, tags: "rust", score: 500, published: true, past_published_at: 1.day.ago)
 
@@ -146,7 +179,7 @@ RSpec.describe EdgeCache::BustArticle, type: :service do
     it "bounds hotness_score checks and ranks by the stored hotness_score" do
       allow(described_class).to receive(:rand).with(2).and_return(1)
 
-      create_list(:article, 4, :past, tags: "go", hotness_score: 500, published: true, past_published_at: 2.days.ago)
+      insert_competitor_articles(4, tag: "go", hotness_score: 500, published_at: 2.days.ago)
       low_hot = create(:article, :past, tags: "go", hotness_score: 50, published: true, past_published_at: 2.days.ago)
       top_hot = create(:article, :past, tags: "go", hotness_score: 900, published: true, past_published_at: 2.days.ago)
 

@@ -1,32 +1,51 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::SuggestStickies, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user, published: true, cached_tag_list: "ruby") }
-  let(:suggestion_author) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:suggestion_author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    RequestStore.clear!
+    create(:article, user: user, published: true, cached_tag_list: "ruby", with_tags: false, with_main_image: false)
+  end
+
+  def create(name, *traits, **options)
+    if name == :article
+      options[:user] = suggestion_author unless options.key?(:user) || options.key?(:user_id)
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    Array.new(amount) { create(name, *traits, **options) }
+  end
 
   # Create articles with SUGGESTION_TAGS that meet the score/comment_score thresholds.
-  # We create first, then update published_at via update_column to bypass validation.
-  # Only examples that need suggestion candidates reference these.
-  let(:career_articles) do
-    articles = create_list(:article, 3, user: suggestion_author, published: true, cached_tag_list: "career",
-                                        score: 50, comment_score: 20)
-    articles.each { |a| a.update_columns(published_at: 1.day.ago) }
-    articles
-  end
-  let(:discuss_articles) do
-    articles = create_list(:article, 2, user: suggestion_author, published: true, cached_tag_list: "discuss",
-                                        score: 50, comment_score: 20)
-    articles.each { |a| a.update_columns(published_at: 1.day.ago) }
-    articles
+  # Only contexts that need suggestion candidates include this shared context.
+  shared_context "with qualifying suggestion articles" do
+    let_it_be(:career_articles, refind: true) do
+      RequestStore.clear!
+      create_list(:article, 3, :past, published: true, cached_tag_list: "career",
+                                      score: 50, comment_score: 20, past_published_at: 1.day.ago)
+    end
+    let_it_be(:discuss_articles, refind: true) do
+      RequestStore.clear!
+      create_list(:article, 2, :past, published: true, cached_tag_list: "discuss",
+                                      score: 50, comment_score: 20, past_published_at: 1.day.ago)
+    end
   end
 
   describe ".call" do
     context "with qualifying suggestion articles" do
-      before do
-        career_articles
-        discuss_articles
-      end
+      include_context "with qualifying suggestion articles"
 
       it "returns a sampled array of view-ready articles, excluding the current article and its author",
          :aggregate_failures do
@@ -97,7 +116,7 @@ RSpec.describe Articles::SuggestStickies, type: :service do
     end
 
     context "when in production environment" do
-      let(:ruby_article) { create(:article, user: user, published: true, tags: "ruby") }
+      let(:ruby_article) { article }
 
       before do
         allow(Rails.env).to receive(:production?).and_return(true)
@@ -136,11 +155,11 @@ RSpec.describe Articles::SuggestStickies, type: :service do
     end
 
     context "when Rails.cache is backed by a real store" do
+      include_context "with qualifying suggestion articles"
+
       before do
         allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
         MemoryFirstCache.clear
-        career_articles
-        discuss_articles
       end
 
       after { MemoryFirstCache.clear }
@@ -160,7 +179,7 @@ RSpec.describe Articles::SuggestStickies, type: :service do
           second_result = described_class.call(article, sample_size: 3)
           expect(second_result.size).to eq(3)
           expect(second_result.map(&:id)).not_to include(career_articles.first.id, discuss_articles.first.id)
-          expect(second_result.find { |a| a.id == career_articles[1].id }.path).to eq("/updated/new-path")
+          expect(second_result.detect { |a| a.id == career_articles[1].id }.path).to eq("/updated/new-path")
         end
         expect(queries).to contain_exactly(satisfy { |sql| sql.exclude?("RANDOM()") })
       end
