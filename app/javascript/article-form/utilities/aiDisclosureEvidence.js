@@ -26,8 +26,9 @@ const LEFTOVER =
 
 // A code fence, which may sit in a quote or open on a list item's first line
 const FENCE = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
-// Indented code, also inside block quotes ("> " followed by 4 spaces)
-const INDENTED_CODE = /^(?:(?:>[ \t]?)*(?: {4}|\t).*(?:\n|$))+/;
+// Indented code, also inside block quotes (">" followed by 5 spaces). The
+// lookahead keeps the quote prefix from giving back its optional space.
+const INDENTED_CODE = /^(?:(?=((?:>[ \t]?)*))\1(?: {4}|\t).*(?:\n|$))+/;
 const LIST_ITEM = /^[ \t>]*((?:[-*+]|\d+[.)])[ \t]+)/;
 const YAML_LINE = /^(?:[a-zA-Z0-9_-]+[ \t]*:(?:[ \t]|$)|[ \t]+\S|#)/;
 
@@ -67,6 +68,12 @@ function startTagEnd(text, from) {
   let quote = '';
   for (let i = from; i < text.length; i += 1) {
     const ch = text[i];
+    if (ch === '\n') {
+      // A start tag cannot span a blank line
+      let j = i + 1;
+      while (text[j] === ' ' || text[j] === '\t') j += 1;
+      if (text[j] === '\n') return -1;
+    }
     if (quote) {
       if (ch === quote) quote = '';
     } else if (ch === '"' || ch === "'") {
@@ -125,8 +132,8 @@ const liquidReplacement = (inner) => {
 };
 
 function withoutHtmlAndLiquid(text) {
-  let cleaned = withoutDelimited(text, /<pre\b/gi, /<\/pre>/gi, true);
-  cleaned = withoutDelimited(cleaned, /<code\b/gi, /<\/code>/gi, true);
+  let cleaned = withoutDelimited(text, /<pre(?=[\s/>])/gi, /<\/pre>/gi, true);
+  cleaned = withoutDelimited(cleaned, /<code(?=[\s/>])/gi, /<\/code>/gi, true);
   return withoutDelimited(cleaned, /\{%/g, /%\}/g, false, liquidReplacement);
 }
 
@@ -210,7 +217,7 @@ function withoutFencedCode(markdown) {
       return '';
     }
     // An ATX heading ends its block, so indented code may follow without a blank line
-    return /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) ? `${line}\n` : line;
+    return /^#{1,6}(?:[ \t]|$)/.test(line) ? `${line}\n` : line;
   });
   return lines.join('\n');
 }

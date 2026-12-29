@@ -143,6 +143,36 @@ describe('findAiEvidence', () => {
       'fully_autonomous',
       'This post was written by AI',
     ],
+    [
+      '>    This post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      '>\tThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      'Intro\n\n>\tThis post was written with AI assistance.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      ' ## Heading\n    This post was written by AI.',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
+      'Avoid a bare <code in prose.\n\n> This post was written with AI assistance.\n\nUse <code>x</code> instead.',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      'Run the <pre-commit> hook.\n\nThis post was written with AI assistance.\n\n<pre>x</pre>',
+      'some_ai',
+      'This post was written with AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -229,6 +259,16 @@ describe('findAiEvidence', () => {
   ])('stays fast on a long run of %s', (_name, text) => {
     const start = performance.now();
     findAiEvidence(`${text.repeat(100000)}z`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  // Every blank line is also a paragraph break, so use fewer repetitions
+  it.each([
+    ['code openers across blank lines', '<code\n\n'],
+    ['quoted code openers across blank lines', '<code "\n\n'],
+  ])('stays fast on a long run of %s', (_name, text) => {
+    const start = performance.now();
+    findAiEvidence(`${text.repeat(20000)}z`);
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
