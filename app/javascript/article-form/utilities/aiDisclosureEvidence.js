@@ -128,7 +128,10 @@ function withoutDelimited(text, openRe, closeRe, isHtml, replacement) {
 const SUMMARY_TAG = /^[-+\s]*(?:details|spoiler|collapsible)\b([\s\S]*)$/i;
 const liquidReplacement = (inner) => {
   const summary = inner.match(SUMMARY_TAG);
-  return summary ? ` ${summary[1].replace(/[-+\s]*$/, '')} ` : ' ';
+  if (!summary) return ' ';
+  let end = summary[1].length;
+  while (end > 0 && /[-+\s]/.test(summary[1][end - 1])) end -= 1;
+  return ` ${summary[1].slice(0, end)} `;
 };
 
 function withoutHtmlAndLiquid(text) {
@@ -143,9 +146,20 @@ const quoteDepth = (line) => line.match(/^[ \t>]*/)[0].split('>').length - 1;
 function indentWidth(prefix) {
   let col = 0;
   let base = 0;
+  let afterQuote = false;
   for (const ch of prefix) {
-    col += ch === '\t' ? 4 - (col % 4) : 1;
-    if (ch === '>') base = col;
+    if (ch === '>') {
+      col += 1;
+      base = col;
+      afterQuote = true;
+    } else {
+      col += ch === '\t' ? 4 - (col % 4) : 1;
+      // A quote marker consumes one optional space column after it
+      if (afterQuote) {
+        if (ch === ' ' || ch === '\t') base += 1;
+        afterQuote = false;
+      }
+    }
   }
   return col - base;
 }
@@ -179,9 +193,11 @@ function withoutFencedCode(markdown) {
       if (closesFence(line, open)) open = null;
       return '';
     }
-    const leading = indentWidth(line.match(/^[ \t>]*/)[0]);
-    // Leaving a list item restores the enclosing one rather than ending all
-    if (line.trim() !== '') {
+    const prefix = line.match(/^[ \t>]*/)[0];
+    const leading = indentWidth(prefix);
+    // Leaving a list item restores the enclosing one rather than ending all.
+    // A line holding only quote markers is blank and leaves the list alone.
+    if (line.length > prefix.length) {
       while (listStack.length && leading < listStack[listStack.length - 1]) {
         listStack.pop();
       }

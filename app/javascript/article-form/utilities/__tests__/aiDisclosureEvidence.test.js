@@ -234,6 +234,15 @@ describe('findAiEvidence', () => {
     ['1000. ~~~js\n      This post was written by AI.\n      ~~~'],
     ['## Example\n    ~~~\n    // This post was written by AI.\n\nHello.'],
     ['>     - ~~~js\n>       This post was written by AI.\n>       ~~~'],
+    ['>    ~~~js\n>    This post was written by AI.\n>    ~~~'],
+    ['>    - ~~~js\n>      This post was written by AI.\n>      ~~~'],
+    [
+      '>    - item\n>      ~~~js\n>      This post was written by AI.\n>      ~~~',
+    ],
+    [
+      '> 10. item\n>\n>     ~~~js\n>     This post was written by AI.\n>     ~~~',
+    ],
+    ['> - item\n>\n>     ~~~js\n>     This post was written by AI.\n>     ~~~'],
     ['-\titem\n    ~~~js\n    This post was written by AI.\n    ~~~'],
     [
       '10. parent\n    - child\n    ~~~js\n    This post was written by AI.\n    ~~~',
@@ -271,4 +280,13 @@ describe('findAiEvidence', () => {
     findAiEvidence(`${text.repeat(20000)}z`);
     expect(performance.now() - start).toBeLessThan(1000);
   });
+
+  it.each([['-'], [' ']])(
+    'stays fast on a long run of %j inside a details summary',
+    (char) => {
+      const start = performance.now();
+      findAiEvidence(`{% details ${char.repeat(200000)}x %}`);
+      expect(performance.now() - start).toBeLessThan(1000);
+    },
+  );
 });
