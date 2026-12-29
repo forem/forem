@@ -1,6 +1,5 @@
 import { detectTool, detectAndParse, parserFor } from './autoDetect.js';
 import { scrub, scrubText } from './sensitiveDataScrubber.js';
-import { truncateStr } from './base.js';
 
 export { detectTool, detectAndParse, parserFor };
 export { scrub, scrubText };
@@ -26,21 +25,10 @@ export function parseSessionFile(content, toolName) {
     result = parser.parse(content);
   }
 
-  // Scrub secrets
+  // Scrub secrets. The scrubber also applies the deferred input cap for
+  // marked blocks (see sensitiveDataScrubber.js).
   const scrubResult = scrub(result);
 
-  // Cap marked tool-call inputs only after the counted scrubber has seen
-  // the full text, so a secret crossing the cutoff is still redacted.
-  // Unmarked inputs (intentionally uncapped paths and parsers that cap at
-  // parse time) are left untouched.
-  for (const message of scrubResult.scrubbed_data.messages || []) {
-    for (const block of message.content || []) {
-      if (block._truncateAfterScrub) {
-        delete block._truncateAfterScrub;
-        if (typeof block.input === 'string') block.input = truncateStr(block.input, 200);
-      }
-    }
-  }
 
   return {
     messages: scrubResult.scrubbed_data.messages,

@@ -1,3 +1,5 @@
+import { truncateStr } from './base.js';
+
 const REDACTED_LABEL = '[REDACTED]';
 
 // All 81 patterns ported from Ruby's SensitiveDataScrubber
@@ -59,7 +61,8 @@ const PATTERNS = [
   { name: 'Slack Webhook',
     regex: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/g },
   { name: 'Discord Token',
-    regex: /[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}/g },
+    regex: /[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}/g,
+    discordToken: true },
   { name: 'Twilio API Key',
     regex: /SK[a-f0-9]{32}/g },
   { name: 'SendGrid API Key',
@@ -127,6 +130,48 @@ const PATTERNS = [
 
 const SKIP_IN_TOOL_OUTPUT = new Set(['Home Directory', 'IPv4 Address', 'Email Address']);
 
+// Linear-time Discord token matcher. The regex form backtracks
+// quadratically on long word runs (e.g. repeated 'M') because every
+// candidate start rescans the run. This scanner preserves the regex
+// semantics ([MN] + >=23 alnum + '.' + exactly 6 word chars + '.' +
+// >=27 word chars) in one pass: a failed candidate skips to the end
+// of its first-segment run, since every later start in that run ends
+// at the same dot positions.
+function replaceDiscordTokens(text, onMatch) {
+  const isAlnum = (ch) => ch !== undefined && /[A-Za-z0-9]/.test(ch);
+  const isWord = (ch) => ch !== undefined && /[\w-]/.test(ch);
+  let result = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== 'M' && text[i] !== 'N') {
+      result += text[i];
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (isAlnum(text[j])) j += 1;
+    let matchedEnd = 0;
+    if (j - i >= 24 && text[j] === '.') {
+      let k = j + 1;
+      while (isWord(text[k])) k += 1;
+      if (k - (j + 1) === 6 && text[k] === '.') {
+        let m = k + 1;
+        while (isWord(text[m])) m += 1;
+        if (m - (k + 1) >= 27) matchedEnd = m;
+      }
+    }
+    if (matchedEnd > 0) {
+      onMatch();
+      result += REDACTED_LABEL;
+      i = matchedEnd;
+    } else {
+      result += text.slice(i, j);
+      i = j > i ? j : i + 1;
+    }
+  }
+  return result;
+}
+
 export function scrub(normalizedData) {
   const data = deepClone(normalizedData);
   const redactionCounts = {};
@@ -152,6 +197,10 @@ export function scrub(normalizedData) {
 export function scrubText(text) {
   for (const pattern of PATTERNS) {
     if (pattern.context && !pattern.context.test(text)) continue;
+    if (pattern.discordToken) {
+      text = replaceDiscordTokens(text, () => {});
+      continue;
+    }
     // Reset regex lastIndex for global patterns
     pattern.regex.lastIndex = 0;
     text = text.replace(pattern.regex, REDACTED_LABEL);
@@ -171,6 +220,17 @@ function scrubMessage(message, redactionCounts) {
     }
     if (block.input) {
       block.input = scrubTextField(String(block.input), isToolOutput, redactionCounts, messageRedactionCounts);
+    }
+    if (block._truncateAfterScrub) {
+      delete block._truncateAfterScrub;
+      if (typeof block.input === 'string' && block.input) {
+        const capped = truncateStr(block.input, 200);
+        // Truncation can expose a secret-shaped value that only matches
+        // at the capped length; re-scrub the capped text (counts merge).
+        block.input = capped === block.input
+          ? capped
+          : scrubTextField(capped, isToolOutput, redactionCounts, messageRedactionCounts);
+      }
     }
     if (block.output) {
       block.output = scrubTextField(String(block.output), true, redactionCounts, messageRedactionCounts);
@@ -205,6 +265,13 @@ function scrubTextField(text, isToolOutput, redactionCounts, messageRedactionCou
   for (const pattern of PATTERNS) {
     if (isToolOutput && SKIP_IN_TOOL_OUTPUT.has(pattern.name)) continue;
     if (pattern.context && !pattern.context.test(text)) continue;
+    if (pattern.discordToken) {
+      text = replaceDiscordTokens(text, () => {
+        redactionCounts[pattern.name] = (redactionCounts[pattern.name] || 0) + 1;
+        messageRedactionCounts[pattern.name] = (messageRedactionCounts[pattern.name] || 0) + 1;
+      });
+      continue;
+    }
 
     // Reset regex lastIndex for global patterns
     pattern.regex.lastIndex = 0;

@@ -327,6 +327,60 @@ describe('codex parser', () => {
     expect(block._truncateAfterScrub).toBeUndefined();
   });
 
+  it('re-scrubs a capped input that only matches at the capped length', () => {
+    const fakeKey = `AKIA${'A'.repeat(16)}`;
+    const longInput = `${' '.repeat(180)}${fakeKey}B`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).not.toContain('AKIA');
+    expect(block.input.length).toBeLessThanOrEqual(203);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('redacts a real Discord-shaped token in a long input', () => {
+    const token = `M${'A'.repeat(23)}.${'B'.repeat(6)}.${'C'.repeat(27)}`;
+    const longInput = `${'x '.repeat(200)}${token} tail`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain(token);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('handles a long repeated-letter input without quadratic slowdown', () => {
+    const longInput = 'M'.repeat(32000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+  });
+
   it('caps a response_item surrogate-pair input with exactly three dots', () => {
     const prefix = 'a'.repeat(199);
     const input = [
