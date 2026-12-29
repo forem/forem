@@ -1,4 +1,6 @@
 class ReactionHandler
+  MAX_DEADLOCK_RETRIES = 2
+
   class Result
     attr_accessor :action, :category, :reaction
 
@@ -96,7 +98,8 @@ class ReactionHandler
     result = result(reaction, nil)
 
     begin
-      if reaction.save
+      if save_reaction(result)
+        reaction = result.reaction
         rate_limit_reaction_creation
         sink_articles(reaction)
         send_notifications(reaction)
@@ -104,13 +107,13 @@ class ReactionHandler
         update_last_reacted_at(reaction)
       end
     rescue ActiveRecord::RecordNotUnique
-      Rails.logger.error "Reaction already exists: #{reaction.inspect}"
+      Rails.logger.error "Reaction already exists: #{result.reaction.inspect}"
     end
 
     result.action = "create"
 
     if category == "readinglist" && current_user.setting.experience_level
-      rate_article(reaction)
+      rate_article(result.reaction)
     end
 
     if current_user.auditable?
@@ -118,6 +121,20 @@ class ReactionHandler
     end
 
     result
+  end
+
+  def save_reaction(result)
+    attempts = 0
+    begin
+      result.reaction = build_reaction(category) if attempts.positive?
+      result.reaction.save
+    rescue ActiveRecord::Deadlocked
+      attempts += 1
+      raise if attempts > MAX_DEADLOCK_RETRIES
+
+      sleep(0.05 * attempts)
+      retry
+    end
   end
 
   def build_reaction(category)
