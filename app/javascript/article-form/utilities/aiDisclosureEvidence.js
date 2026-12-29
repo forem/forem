@@ -288,7 +288,7 @@ function withoutInlineCode(paragraph) {
 // Indented code inside an HTML block is still part of that block, so keep its
 // closing tags for the HTML pass
 const keepClosers = (block) => {
-  const closers = block.match(/<\/(?:pre|code)\s*>|%\}/gi);
+  const closers = block.match(/<\/(?:pre|code)\s*>|%\}|-->/gi);
   return closers ? `${closers.join(' ')}\n` : '';
 };
 
