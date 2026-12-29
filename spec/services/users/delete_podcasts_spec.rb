@@ -1,16 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::DeletePodcasts do
-  let!(:user) { create(:user) }
-  let!(:podcast) { create(:podcast, creator: user) }
+  before_all { RequestStore.clear! }
 
-  before do
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:podcast, refind: true) { create(:podcast, creator: user) }
+
+  before_all do
     create(:podcast_ownership, owner: user, podcast: podcast)
   end
 
   context "when podcast is owned by multiple users" do
     before do
-      other_user = create(:user)
       create(:podcast_ownership, owner: other_user, podcast: podcast)
     end
 
