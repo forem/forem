@@ -1,5 +1,5 @@
 ---
-en:
+pt:
   views:
     podcasts:
       meta:
@@ -35,3 +35,7 @@ en:
       suggest_a_podcast: Suggest a Podcast
       view_all_podcasts: View all podcasts
       follow: Follow
+      episode_nav:
+        label: Mais episódios de %{podcast}
+        previous: Episódio anterior
+        next: Próximo episódio

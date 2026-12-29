@@ -92,6 +92,35 @@
         <p><a href="<%= @episode.website_url %>"><%= t("views.podcasts.source") %></a></p>
       </div>
 
+      <% previous_episode = @episode.previous_episode %>
+      <% next_episode = @episode.next_episode %>
+      <% if previous_episode || next_episode %>
+        <% locale = request.path_parameters[:locale] %>
+        <nav class="text-padding flex flex-col s:flex-row gap-4 border-0 border-t-1 border-solid border-base-10"
+             aria-label="<%= t("views.podcasts.episode_nav.label", podcast: @podcast.title) %>">
+          <% if previous_episode %>
+            <%= link_to url_for(controller: "/stories", action: :show, username: @podcast.slug, slug: previous_episode.slug, locale: locale),
+                        rel: "prev", class: "crayons-link flex-1 flex flex-col gap-1" do %>
+              <span class="flex items-center gap-1 fs-s color-base-60">
+                <%= crayons_icon_tag("chevron-left", width: 16, height: 16, aria_hidden: true) %>
+                <%= t("views.podcasts.episode_nav.previous") %>
+              </span>
+              <span class="fw-bold truncate-at-2"><%= previous_episode.title %></span>
+            <% end %>
+          <% end %>
+          <% if next_episode %>
+            <%= link_to url_for(controller: "/stories", action: :show, username: @podcast.slug, slug: next_episode.slug, locale: locale),
+                        rel: "next", class: "crayons-link flex-1 flex flex-col gap-1 s:align-right" do %>
+              <span class="flex items-center gap-1 fs-s color-base-60 s:justify-end">
+                <%= t("views.podcasts.episode_nav.next") %>
+                <%= crayons_icon_tag("chevron-right", width: 16, height: 16, aria_hidden: true) %>
+              </span>
+              <span class="fw-bold truncate-at-2"><%= next_episode.title %></span>
+            <% end %>
+          <% end %>
+        </nav>
+      <% end %>
+
       <section
         class="comments-container text-padding"
         id="comments-container"

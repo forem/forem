@@ -30,6 +30,8 @@ class PodcastEpisode < ApplicationRecord
   # https://github.com/zdennis/activerecord-import#callbacks
   after_update :purge
   after_destroy :purge, :purge_all
+  # Sibling episode pages link here under the show's cache key. Podcast#bust_cache covers a whole-show delete.
+  after_destroy_commit :bust_podcast_cache, unless: :destroyed_by_association
   after_save :bust_cache
 
   pg_search_scope :search_podcast_episodes,
@@ -56,6 +58,26 @@ class PodcastEpisode < ApplicationRecord
     return unless podcast&.slug
 
     "/#{podcast.slug}/#{slug}"
+  end
+
+  # Adjacent reachable episodes of the show. RSS imports store only the date, so the id breaks ties.
+  # `+ INTERVAL '0 seconds'` keeps Postgres on the podcast_id index, not the global published_at one.
+  def previous_episode
+    return unless published_at
+
+    sibling_episodes
+      .where("(podcast_episodes.published_at, podcast_episodes.id) < (?, ?)", published_at, id)
+      .order(Arel.sql("podcast_episodes.published_at + INTERVAL '0 seconds' DESC, podcast_episodes.id DESC"))
+      .first
+  end
+
+  def next_episode
+    return unless published_at
+
+    sibling_episodes
+      .where("(podcast_episodes.published_at, podcast_episodes.id) > (?, ?)", published_at, id)
+      .order(Arel.sql("podcast_episodes.published_at + INTERVAL '0 seconds' ASC, podcast_episodes.id ASC"))
+      .first
   end
 
   def description
@@ -102,8 +124,20 @@ class PodcastEpisode < ApplicationRecord
 
   private
 
+  # RSS upserts skip validations: a blank slug links to the show index, a shared one may open another episode.
+  def sibling_episodes
+    show_episodes = self.class.reachable.where(podcast_id: podcast_id)
+    shared_slugs = show_episodes.group(:slug).having("COUNT(*) > 1").select(:slug)
+    show_episodes.where.not(slug: ["", slug]).where.not(slug: shared_slugs)
+      .select(:id, :podcast_id, :slug, :title, :published_at)
+  end
+
   def bust_cache
     PodcastEpisodes::BustCacheWorker.perform_async(id, path, podcast_slug)
+  end
+
+  def bust_podcast_cache
+    Podcasts::BustCacheWorker.perform_async(podcast.path) if podcast&.path.present?
   end
 
   def process_html_and_prefix_all_images

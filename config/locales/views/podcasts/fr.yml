@@ -35,3 +35,7 @@ fr:
       suggest_a_podcast: Suggérer un podcast
       view_all_podcasts: Voir tous les podcasts
       follow: Follow
+      episode_nav:
+        label: Autres épisodes de %{podcast}
+        previous: Épisode précédent
+        next: Épisode suivant
