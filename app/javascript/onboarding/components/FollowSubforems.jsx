@@ -87,7 +87,8 @@ export class FollowSubforems extends Component {
   }
 
   handleClick(subforem) {
-    if (this.followSubmissionInFlight) return;
+    if (this.followSubmissionInFlight || this.savedFollows.has(subforem.id))
+      return;
     let { selectedSubforems } = this.state;
     if (!selectedSubforems.includes(subforem)) {
       this.setState((prevState) => ({
@@ -174,6 +175,8 @@ export class FollowSubforems extends Component {
               {subforemsToShow.length > 0 ? (
                 subforemsToShow.map((subforem) => {
                   const selected = selectedSubforems.includes(subforem);
+                  const saved = this.savedFollows.has(subforem.id);
+                  const disabled = this.state.saving || saved;
                   const isOriginal = originalSubforemId && subforem.id.toString() === originalSubforemId;
                   
                   return (
@@ -182,7 +185,8 @@ export class FollowSubforems extends Component {
                       className={`onboarding-subforems__item ${
                         selected ? 'onboarding-subforems__item--selected' : ''
                       } ${isOriginal ? 'onboarding-subforems__item--original' : ''}`}
-                      aria-disabled={this.state.saving}
+                      aria-pressed={selected}
+                      aria-disabled={disabled}
                       aria-label={`Follow ${subforem.name}`}
                       key={subforem.id}
                       onClick={() => this.handleClick(subforem)}
@@ -214,14 +218,16 @@ export class FollowSubforems extends Component {
                             {subforem.name}
                           </div>
                           <div className="onboarding-subforems__item__description">
-                            {subforem.description || 'Join this community to connect with like-minded people.'}
+                            {saved
+                              ? locale('core.onboarding_follow_saved')
+                              : subforem.description || 'Join this community to connect with like-minded people.'}
                           </div>
                         </div>
                         <input
                           className="crayons-checkbox"
                           type="checkbox"
                           checked={selected}
-                          disabled={this.state.saving}
+                          disabled={disabled}
                           tabIndex="-1"
                         />
                       </div>

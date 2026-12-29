@@ -84,8 +84,8 @@ export class Navigation extends Component {
 
           {!hideNext && (
             <button
-              disabled={disabled}
-              onClick={next}
+              aria-disabled={disabled || undefined}
+              onClick={disabled ? undefined : next}
               class={`next-button${canSkip ? ' skip-for-now' : ''}`}
               type="button"
             >

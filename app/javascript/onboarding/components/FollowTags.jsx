@@ -86,7 +86,7 @@ export class FollowTags extends Component {
   };
 
   handleClick(tag) {
-    if (this.followSubmissionInFlight) return;
+    if (this.followSubmissionInFlight || this.savedFollows.has(tag.id)) return;
     let { selectedTags } = this.state;
     if (!selectedTags.includes(tag)) {
       this.setState((prevState) => ({
@@ -175,13 +175,16 @@ export class FollowTags extends Component {
             <div data-testid="onboarding-tags" className="onboarding-tags">
               {allTags.map((tag) => {
                 const selected = selectedTags.includes(tag);
+                const saved = this.savedFollows.has(tag.id);
+                const disabled = this.state.saving || saved;
                 return (
                   <div
                     data-testid={`onboarding-tag-item-${tag.id}`}
                     className={`onboarding-tags__item ${
                       selected ? 'onboarding-tags__item--selected' : ''
                     }`}
-                    aria-disabled={this.state.saving}
+                    aria-pressed={selected}
+                    aria-disabled={disabled}
                     aria-label={`Follow ${tag.name}`}
                     key={tag.id}
                     onClick={() => this.handleClick(tag)}
@@ -199,10 +202,18 @@ export class FollowTags extends Component {
                         <div className="onboarding-tags__item__inner__content-name">
                           #{tag.name}
                         </div>
-                        <div className="onboarding-tags__item__inner__content-count">
-                          {tag.taggings_count === 1
-                            ? '1 post'
-                            : `${tag.taggings_count} posts`}
+                        <div
+                          className={
+                            saved
+                              ? 'fs-s fw-medium color-primary'
+                              : 'onboarding-tags__item__inner__content-count'
+                          }
+                        >
+                          {saved
+                            ? locale('core.onboarding_follow_saved')
+                            : tag.taggings_count === 1
+                              ? '1 post'
+                              : `${tag.taggings_count} posts`}
                         </div>
                       </div>
                       <input
@@ -210,7 +221,7 @@ export class FollowTags extends Component {
                         type="checkbox"
                         checked={selected}
                         tabindex="-1"
-                        disabled={this.state.saving}
+                        disabled={disabled}
                       />
                     </div>
                   </div>

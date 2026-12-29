@@ -48,9 +48,13 @@ describe('onboarding follow submission', () => {
     });
     const { findByText, getByRole } = render(<FollowUsers {...props(next)} />);
     await findByText('Alice');
-    fireEvent.click(getByRole('button', { name: 'Continue' }));
+    const submit = getByRole('button', { name: 'Continue' });
+    submit.focus();
+    fireEvent.click(submit);
     expect(next).not.toHaveBeenCalled();
-    expect(getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(submit).toHaveFocus();
+    expect(submit).toBeEnabled();
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
     expect(getByRole('button', { name: /back to previous/i })).toBeDisabled();
     fireEvent.click(getByRole('button', { name: 'Continue' }));
     expect(
@@ -135,12 +139,60 @@ describe('onboarding follow submission', () => {
     fireEvent.click(getByRole('button', { name: 'Continue' }));
     await findByRole('alert');
     expect(next).not.toHaveBeenCalled();
+    const saved = getByRole('button', { name: 'Follow ruby' });
+    expect(saved).toHaveAttribute('aria-disabled', 'true');
+    expect(saved).toHaveTextContent('Saved');
+    expect(saved.querySelector('input')).toBeDisabled();
+    fireEvent.click(saved);
+    expect(saved).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(saved, { keyCode: 32 });
     expect(getByText('2 tags selected')).toBeInTheDocument();
     expect(savedIds).toEqual([1, 2]);
     rejectSecond = false;
     fireEvent.click(getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
     expect(savedIds).toEqual([1, 2, 2]);
+  });
+
+  it('keeps saved communities selected and lets users skip a failed follow', async () => {
+    const next = jest.fn();
+    const writes = [];
+    global.fetch.mockImplementation(async (url, options) => {
+      if (url === '/api/subforems')
+        return response([
+          { id: 1, name: 'Ruby', domain: 'ruby.test' },
+          { id: 2, name: 'Rails', domain: 'rails.test' },
+        ]);
+      if (url === '/follows') {
+        const { followable_id, verb } = JSON.parse(options.body);
+        writes.push([followable_id, verb]);
+        return response({}, followable_id === 1);
+      }
+      return response({});
+    });
+    const { findByRole, getByRole } = render(
+      <FollowSubforems {...props(next)} />,
+    );
+    const saved = await findByRole('button', { name: 'Follow Ruby' });
+    const failed = getByRole('button', { name: 'Follow Rails' });
+    const submit = getByRole('button', { name: 'Continue' });
+    fireEvent.click(saved);
+    fireEvent.click(failed);
+    fireEvent.click(submit);
+    await findByRole('alert');
+    expect(saved).toHaveAttribute('aria-disabled', 'true');
+    expect(saved.querySelector('input')).toBeDisabled();
+    expect(saved).toHaveTextContent('Saved');
+    fireEvent.keyDown(saved, { keyCode: 13 });
+    expect(saved).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(failed);
+    expect(failed).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(submit);
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+    expect(writes).toEqual([
+      [1, 'follow'],
+      [2, 'follow'],
+    ]);
   });
 
   it('allows retrying a failed users request without advancing prematurely', async () => {
