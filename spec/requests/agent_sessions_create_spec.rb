@@ -373,6 +373,23 @@ RSpec.describe "AgentSessions#create" do
       end
     end
 
+    context "with slices but no saved messages" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {}, slices: [{ "name" => "summary", "indices" => [1] }],
+          s3_key: valid_s3_key
+        )
+      end
+
+      it "does not switch a slices-only draft to legacy layout" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: false')
+      end
+    end
+
     context "with an uncurated draft" do
       let(:agent_session) do
         AgentSession.create!(

@@ -56,7 +56,8 @@
 <%= javascript_include_tag "agentSessionUpload", defer: true %>
 
 <% saved_parser_layout = @agent_session.metadata&.dig("parser_layout") %>
-<% legacy_layout = (@agent_session.messages.any? || @agent_session.slices.any?) && saved_parser_layout != "attached-responses-v1" %>
+<%# Legacy layout only when saved messages exist whose positions must be preserved; a slices-only draft was sliced from an attached-layout parse. %>
+<% legacy_layout = @agent_session.messages.any? && saved_parser_layout != "attached-responses-v1" %>
 
 <script>
 function initEditCurator() {
