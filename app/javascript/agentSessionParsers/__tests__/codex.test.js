@@ -381,6 +381,59 @@ describe('codex parser', () => {
     expect(block.input).toHaveLength(203);
   });
 
+  it('handles a long scheme-repeat input without quadratic slowdown', () => {
+    const longInput = 'redis://localhost,'.repeat(8000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+    expect(result.messages[0].metadata).toBeUndefined();
+  });
+
+  it('redacts a valid JWT-shaped token', () => {
+    const token = `eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `auth ${token} end`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain(token);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('handles a long repeated eyJ input without quadratic slowdown', () => {
+    const longInput = 'eyJ'.repeat(8000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+  });
+
   it('caps a response_item surrogate-pair input with exactly three dots', () => {
     const prefix = 'a'.repeat(199);
     const input = [

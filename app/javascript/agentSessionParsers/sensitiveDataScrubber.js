@@ -83,7 +83,8 @@ const PATTERNS = [
 
   // === Database & infrastructure ===
   { name: 'Database URL',
-    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^ \t\n\r\f\v"'`<>]+@[^ \t\n\r\f\v"'`<>]+/g },
+    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^ \t\n\r\f\v"'`<>]+@[^ \t\n\r\f\v"'`<>]+/g,
+    databaseUrl: true },
   { name: 'JDBC Connection',
     regex: /jdbc:[a-z]+:\/\/[^ \t\n\r\f\v"'`<>]+/g },
   { name: 'Firebase URL',
@@ -111,7 +112,8 @@ const PATTERNS = [
   { name: 'Basic Auth Header',
     regex: /Basic\s+[A-Za-z0-9+/=]{20,}/g },
   { name: 'JWT Token',
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+    regex: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    jwtToken: true },
   { name: 'Hex Secret (32+)',
     regex: /(?:secret|token|key|password|passwd|pwd|api_key|apikey|auth)\s*[=:]\s*["']?[A-Fa-f0-9]{32,}["']?/gi },
   { name: 'Base64 Secret',
@@ -138,38 +140,116 @@ const SKIP_IN_TOOL_OUTPUT = new Set(['Home Directory', 'IPv4 Address', 'Email Ad
 // of its first-segment run, since every later start in that run ends
 // at the same dot positions.
 function replaceDiscordTokens(text, onMatch) {
-  const isAlnum = (ch) => ch !== undefined && /[A-Za-z0-9]/.test(ch);
-  const isWord = (ch) => ch !== undefined && /[\w-]/.test(ch);
+  if (text.length < 59 || text.indexOf('.') === -1) return text;
+  const isAlnumCode = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+  const isWordCode = (c) => isAlnumCode(c) || c === 95 || c === 45;
   let result = '';
+  let lastCopied = 0;
   let i = 0;
   while (i < text.length) {
     if (text[i] !== 'M' && text[i] !== 'N') {
-      result += text[i];
       i += 1;
       continue;
     }
     let j = i + 1;
-    while (isAlnum(text[j])) j += 1;
+    while (j < text.length && isAlnumCode(text.charCodeAt(j))) j += 1;
     let matchedEnd = 0;
     if (j - i >= 24 && text[j] === '.') {
       let k = j + 1;
-      while (isWord(text[k])) k += 1;
+      while (k < text.length && isWordCode(text.charCodeAt(k))) k += 1;
       if (k - (j + 1) === 6 && text[k] === '.') {
         let m = k + 1;
-        while (isWord(text[m])) m += 1;
+        while (m < text.length && isWordCode(text.charCodeAt(m))) m += 1;
         if (m - (k + 1) >= 27) matchedEnd = m;
       }
     }
     if (matchedEnd > 0) {
       onMatch();
-      result += REDACTED_LABEL;
+      result += text.slice(lastCopied, i) + REDACTED_LABEL;
+      lastCopied = matchedEnd;
       i = matchedEnd;
     } else {
-      result += text.slice(i, j);
       i = j > i ? j : i + 1;
     }
   }
-  return result;
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
+}
+
+// Linear-time Database URL matcher preserving the regex semantics: within
+// each maximal run of non-whitespace/non-quote/non-angle characters, the
+// match (if any) starts at the earliest scheme whose end is before the
+// run's last '@' (with at least one char around it) and extends to the run
+// end. The regex form rescans to the run end from every scheme occurrence.
+const DB_SCHEMES = ['postgres://', 'mysql://', 'mongodb://', 'redis://', 'amqp://'];
+function replaceDatabaseUrls(text, onMatch) {
+  const isRunChar = (ch) =>
+    ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r' && ch !== '\f' && ch !== '\v' &&
+    ch !== '"' && ch !== "'" && ch !== '`' && ch !== '<' && ch !== '>';
+  let result = '';
+  let lastCopied = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (!isRunChar(text[i])) {
+      i += 1;
+      continue;
+    }
+    let runEnd = i;
+    while (runEnd < text.length && isRunChar(text[runEnd])) runEnd += 1;
+    const run = text.slice(i, runEnd);
+    const lastAt = run.lastIndexOf('@');
+    if (lastAt > 0 && lastAt < run.length - 1) {
+      let best = -1;
+      for (const scheme of DB_SCHEMES) {
+        const at = run.indexOf(scheme);
+        if (at !== -1 && at + scheme.length < lastAt && (best === -1 || at < best)) best = at;
+      }
+      if (best !== -1) {
+        onMatch();
+        result += text.slice(lastCopied, i + best) + REDACTED_LABEL;
+        lastCopied = runEnd;
+      }
+    }
+    i = runEnd;
+  }
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
+}
+
+// Linear-time JWT matcher preserving the regex semantics. A failed
+// candidate at an 'eyJ' start shares its first-segment dot and following
+// segments with every later 'eyJ' start in the same word run, so the scan
+// skips to that run's end instead of retrying at each occurrence.
+function replaceJwtTokens(text, onMatch) {
+  if (text.indexOf('eyJ') === -1) return text;
+  const isWordCode = (c) =>
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 45;
+  let result = '';
+  let lastCopied = 0;
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf('eyJ', i);
+    if (start === -1) break;
+    let j = start;
+    while (j < text.length && isWordCode(text.charCodeAt(j))) j += 1;
+    let matchedEnd = 0;
+    if (j - start >= 13 && text[j] === '.' && text.startsWith('eyJ', j + 1)) {
+      let k = j + 1;
+      while (k < text.length && isWordCode(text.charCodeAt(k))) k += 1;
+      if (k - (j + 1) >= 13 && text[k] === '.') {
+        let m = k + 1;
+        while (m < text.length && isWordCode(text.charCodeAt(m))) m += 1;
+        if (m - (k + 1) >= 10) matchedEnd = m;
+      }
+    }
+    if (matchedEnd > 0) {
+      onMatch();
+      result += text.slice(lastCopied, start) + REDACTED_LABEL;
+      lastCopied = matchedEnd;
+      i = matchedEnd;
+    } else {
+      i = j > start ? j : start + 3;
+    }
+  }
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
 }
 
 export function scrub(normalizedData) {
@@ -199,6 +279,14 @@ export function scrubText(text) {
     if (pattern.context && !pattern.context.test(text)) continue;
     if (pattern.discordToken) {
       text = replaceDiscordTokens(text, () => {});
+      continue;
+    }
+    if (pattern.databaseUrl) {
+      text = replaceDatabaseUrls(text, () => {});
+      continue;
+    }
+    if (pattern.jwtToken) {
+      text = replaceJwtTokens(text, () => {});
       continue;
     }
     // Reset regex lastIndex for global patterns
@@ -265,8 +353,13 @@ function scrubTextField(text, isToolOutput, redactionCounts, messageRedactionCou
   for (const pattern of PATTERNS) {
     if (isToolOutput && SKIP_IN_TOOL_OUTPUT.has(pattern.name)) continue;
     if (pattern.context && !pattern.context.test(text)) continue;
-    if (pattern.discordToken) {
-      text = replaceDiscordTokens(text, () => {
+    if (pattern.discordToken || pattern.databaseUrl || pattern.jwtToken) {
+      const replace = pattern.discordToken
+        ? replaceDiscordTokens
+        : pattern.databaseUrl
+          ? replaceDatabaseUrls
+          : replaceJwtTokens;
+      text = replace(text, () => {
         redactionCounts[pattern.name] = (redactionCounts[pattern.name] || 0) + 1;
         messageRedactionCounts[pattern.name] = (messageRedactionCounts[pattern.name] || 0) + 1;
       });
