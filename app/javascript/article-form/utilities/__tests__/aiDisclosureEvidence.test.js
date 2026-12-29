@@ -109,6 +109,11 @@ describe('findAiEvidence', () => {
       'This post was written by AI',
     ],
     [
+      '<pre>\n\n    </pre>\n\nThis post was written by AI.\n\n<pre>example</pre>',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
+    [
       'Use `<pre>` for blocks.\n\nThis post was written by AI.\n\n<pre>code</pre>',
       'fully_autonomous',
       'This post was written by AI',
@@ -179,6 +184,8 @@ describe('findAiEvidence', () => {
     ['backticks', '`'],
     ['uneven backtick runs', '` `` '],
     ['unclosed code tags', '<code>'],
+    ['incomplete code openers', '<code '],
+    ['incomplete pre openers', '<pre '],
     ['unclosed pre tags', '<pre>'],
     ['unclosed liquid tags', '{% '],
     ['unclosed front matter markers', '---\n'],

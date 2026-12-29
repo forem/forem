@@ -62,13 +62,20 @@ function withoutFrontMatter(markdown) {
 
 // Strip delimited spans (HTML <pre>/<code>, Liquid {% ... %}) in linear time
 // without regex backtracking on unclosed openers.
-function withoutDelimited(text, openRe, closeRe) {
+function withoutDelimited(text, openRe, closeRe, tagEnd) {
   let out = '';
   let pos = 0;
   openRe.lastIndex = 0;
   let openMatch = openRe.exec(text);
   while (openMatch) {
-    closeRe.lastIndex = openMatch.index + openMatch[0].length;
+    let from = openMatch.index + openMatch[0].length;
+    if (tagEnd) {
+      // Without a closing ">" anywhere ahead, no later opener can complete either
+      const end = text.indexOf(tagEnd, from);
+      if (end === -1) break;
+      from = end + tagEnd.length;
+    }
+    closeRe.lastIndex = from;
     const closeMatch = closeRe.exec(text);
     if (!closeMatch) break;
     out += text.slice(pos, openMatch.index) + ' ';
@@ -80,8 +87,8 @@ function withoutDelimited(text, openRe, closeRe) {
 }
 
 function withoutHtmlAndLiquid(text) {
-  let cleaned = withoutDelimited(text, /<pre\b[^>]*>/gi, /<\/pre>/gi);
-  cleaned = withoutDelimited(cleaned, /<code\b[^>]*>/gi, /<\/code>/gi);
+  let cleaned = withoutDelimited(text, /<pre\b/gi, /<\/pre>/gi, '>');
+  cleaned = withoutDelimited(cleaned, /<code\b/gi, /<\/code>/gi, '>');
   return withoutDelimited(cleaned, /\{%/g, /%\}/g);
 }
 
@@ -176,10 +183,17 @@ function withoutInlineCode(paragraph) {
   return text;
 }
 
+// Indented code inside an HTML block is still part of that block, so keep its
+// closing tags for the HTML pass
+const keepClosers = (block) =>
+  (block.match(/<\/(?:pre|code)>|%\}/gi) || []).join(' ');
+
 function withoutCode(markdown) {
   const prose = withoutFencedCode(withoutFrontMatter(markdown))
     .split(/\n(?:[ \t]*\n)+/)
-    .map((paragraph) => withoutInlineCode(paragraph.replace(INDENTED_CODE, '')))
+    .map((paragraph) =>
+      withoutInlineCode(paragraph.replace(INDENTED_CODE, keepClosers)),
+    )
     .join('\n\n');
   return withoutHtmlAndLiquid(prose);
 }
