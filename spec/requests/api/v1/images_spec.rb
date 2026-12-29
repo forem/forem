@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Images" do
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { v1_headers.merge("api-key" => api_secret.secret) }
   let(:json_auth_headers) { auth_headers.merge("Content-Type" => "application/json") }
@@ -38,7 +42,7 @@ RSpec.describe "Api::V1::Images" do
       post api_images_path, params: { image: image }, headers: auth_headers
       url = response.parsed_body["url"]
 
-      article = create(:article, user: user, main_image: url)
+      article = create(:article, user: user, main_image: url, with_tags: false)
       expect(article.reload.main_image).to eq(url)
     end
 

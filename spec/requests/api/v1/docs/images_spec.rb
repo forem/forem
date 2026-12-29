@@ -1,14 +1,18 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "api/v1/images" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
 
   let(:upload_limit) { 10 }
   let(:generation_limit) { 3 }
