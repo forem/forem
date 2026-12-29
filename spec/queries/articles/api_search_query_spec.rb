@@ -1,14 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::ApiSearchQuery, type: :query do
-  let(:user) { create(:user, name: "Jane Doe") }
-
-  before do
-    create(:article, user: user, published: false)
-    create(:article, user: user, title: "Top ten Interview tips")
-    create(:article, user: user, title: "Top ten Ruby tips")
-    create(:article, user: user, title: "Frontend Frameworks")
-    create(:article, user: user)
+  before_all do
+    RequestStore.clear!
+    user = create(:user, :without_profile, profile_image: nil, name: "Jane Doe")
+    create(:article, user: user, published: false, with_tags: false, with_main_image: false)
+    create(:article, user: user, title: "Top ten Interview tips", with_tags: false, with_main_image: false)
+    create(:article, user: user, title: "Top ten Ruby tips", with_tags: false, with_main_image: false)
+    create(:article, user: user, title: "Frontend Frameworks", with_tags: false, with_main_image: false)
+    create(:article, user: user, with_tags: false, with_main_image: false)
   end
 
   context "when there is no query parameter" do

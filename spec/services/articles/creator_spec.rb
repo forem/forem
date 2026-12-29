@@ -1,7 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Creator, type: :service do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
+  def attributes_for(name, *traits, **options)
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
 
   before do
     allow(ENV).to receive(:[]).and_call_original
@@ -12,23 +24,14 @@ RSpec.describe Articles::Creator, type: :service do
   context "when valid attributes" do
     let(:valid_attributes) { attributes_for(:article) }
 
-    it "creates an article" do
+    it "creates a non-decorated persisted article and a notification subscription", :aggregate_failures do
+      article = nil
       expect do
-        described_class.call(user, valid_attributes)
-      end.to change(Article, :count).by(1)
-    end
-
-    it "returns a non decorated, persisted article" do
-      article = described_class.call(user, valid_attributes)
+        article = described_class.call(user, valid_attributes)
+      end.to change(Article, :count).by(1).and change(NotificationSubscription, :count).by(1)
 
       expect(article.decorated?).to be(false)
       expect(article).to be_persisted
-    end
-
-    it "creates a notification subscription" do
-      expect do
-        described_class.call(user, valid_attributes)
-      end.to change(NotificationSubscription, :count).by(1)
     end
   end
 
@@ -40,24 +43,15 @@ RSpec.describe Articles::Creator, type: :service do
       invalid_body_attributes[:body_markdown] = nil
     end
 
-    it "doesn't create an invalid article" do
+    it "returns a non-decorated unpersisted article with errors and creates no subscription", :aggregate_failures do
+      article = nil
       expect do
-        described_class.call(user, invalid_body_attributes)
-      end.not_to change(Article, :count)
-    end
-
-    it "returns a non decorated, non persisted article" do
-      article = described_class.call(user, invalid_body_attributes)
+        article = described_class.call(user, invalid_body_attributes)
+      end.to not_change(Article, :count).and not_change(NotificationSubscription, :count)
 
       expect(article.decorated?).to be(false)
       expect(article).not_to be_persisted
       expect(article.errors.size).to eq(1)
-    end
-
-    it "doesn't create a notification subscription" do
-      expect do
-        described_class.call(user, invalid_body_attributes)
-      end.not_to change(NotificationSubscription, :count)
     end
   end
 
@@ -101,10 +95,16 @@ RSpec.describe Articles::Creator, type: :service do
   end
 
   context "with organization collections" do
-    let(:organization) { create(:organization) }
-    let(:org_member) { create(:user) }
+    let_it_be(:organization) do
+      RequestStore.clear!
+      create(:organization)
+    end
+    let_it_be(:org_member, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
 
-    before do
+    before_all do
       create(:organization_membership, user: org_member, organization: organization, type_of_user: "member")
     end
 
@@ -136,17 +136,14 @@ RSpec.describe Articles::Creator, type: :service do
     end
 
     it "finds existing organization collection regardless of user_id" do
-      # Create collection with one user
-      original_user = create(:user)
-      create(:organization_membership, user: original_user, organization: organization, type_of_user: "member")
-      existing_collection = create(:collection, user: original_user, organization: organization, slug: "shared-series")
-      
+      existing_collection = create(:collection, user: org_member, organization: organization, slug: "shared-series")
+
       # Try to use same series with different user in same organization
-      different_member = create(:user)
+      different_member = create(:user, :without_profile, profile_image: nil)
       create(:organization_membership, user: different_member, organization: organization, type_of_user: "member")
       article_params = attributes_for(:article).merge(series: "shared-series", organization_id: organization.id)
       article = described_class.call(different_member, article_params)
-      
+
       # Should find the existing collection, not create a new one
       expect(article.collection).to eq(existing_collection)
       expect(Collection.where(slug: "shared-series", organization: organization).count).to eq(1)
@@ -154,9 +151,12 @@ RSpec.describe Articles::Creator, type: :service do
   end
 
   describe "onboarding checklist" do
-    before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
+    let(:checklist_user) { user }
 
-    let(:checklist_user) { create(:user) }
+    before do
+      allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true)
+      OnboardingChecklist.create!(user_id: checklist_user.id)
+    end
 
     it "completes made_first_post when a published article is created" do
       described_class.call(checklist_user, attributes_for(:article, published: true))
@@ -171,9 +171,10 @@ RSpec.describe Articles::Creator, type: :service do
     it "does not query or complete made_first_post if the user registered more than 28 days ago" do
       checklist_user.update_column(:registered_at, 29.days.ago)
       # Assert database is not hit for checklist
-      expect(checklist_user).not_to receive(:onboarding_checklist)
-      
+      allow(checklist_user).to receive(:onboarding_checklist)
+
       described_class.call(checklist_user, attributes_for(:article, published: true))
+      expect(checklist_user).not_to have_received(:onboarding_checklist)
     end
   end
 

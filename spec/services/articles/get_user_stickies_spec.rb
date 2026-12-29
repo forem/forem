@@ -1,9 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::GetUserStickies, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user, published: true, cached_tag_list: "ruby") }
-  let!(:other_articles) { create_list(:article, 3, user: user, published: true, cached_tag_list: "ruby") }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    RequestStore.clear!
+    create(:article, user: user, published: true, cached_tag_list: "ruby", with_tags: false, with_main_image: false)
+  end
+  let_it_be(:other_articles, refind: true) do
+    RequestStore.clear!
+    create_list(:article, 3, user: user, published: true, cached_tag_list: "ruby",
+                             with_tags: false, with_main_image: false)
+  end
 
   describe ".call" do
     it "returns articles with limited attributes needed by _sticky_nav" do
@@ -89,11 +100,14 @@ RSpec.describe Articles::GetUserStickies, type: :service do
 
     it "orders published organization articles by published_at descending with a matching partial index" do
       organization = create(:organization)
-      org_article = create(:article, user: user, organization: organization, published: true, cached_tag_list: "ruby")
-      newer_article = create(:article, user: user, organization: organization, published: true, cached_tag_list: "ruby")
-      older_article = create(:article, user: user, organization: organization, published: true, cached_tag_list: "ruby")
-      newer_article.update_column(:published_at, 2.hours.ago)
-      older_article.update_column(:published_at, 3.hours.ago)
+      org_article = create(:article, user: user, organization: organization, published: true,
+                                     cached_tag_list: "ruby", with_tags: false, with_main_image: false)
+      older_article = create(:article, :past, user: user, organization: organization, published: true,
+                                              cached_tag_list: "ruby", past_published_at: 3.hours.ago,
+                                              with_tags: false, with_main_image: false)
+      newer_article = create(:article, :past, user: user, organization: organization, published: true,
+                                              cached_tag_list: "ruby", past_published_at: 2.hours.ago,
+                                              with_tags: false, with_main_image: false)
       relation = described_class.call(org_article, organization)
       index = ActiveRecord::Base.connection.indexes(:articles).detect do |idx|
         idx.name == "index_articles_on_org_id_and_published_at_for_published"
