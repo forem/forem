@@ -1,14 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe RatingVote do
-  let(:user) { create(:user, :trusted) }
-  let(:user2) { create(:user, :trusted) }
-  let(:article) { create(:article, user: user) }
-  let(:rating_vote) { create(:rating_vote, user: user2, article: article) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, :trusted, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, :trusted, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   describe "validations" do
     describe "builtin validations" do
       subject { rating_vote }
+
+      let_it_be(:rating_vote, refind: true) { create(:rating_vote, user: user2, article: article) }
 
       it { is_expected.to belong_to(:article) }
       it { is_expected.to belong_to(:user).optional }
@@ -59,7 +64,7 @@ RSpec.describe RatingVote do
   end
 
   describe "permissions" do
-    let(:untrusted_user) { create(:user) }
+    let_it_be(:untrusted_user) { create(:user, :without_profile, profile_image: nil) }
 
     it "allows untrusted user to leave readinglist_reaction context rating" do
       rating = build(:rating_vote, article_id: article.id, user_id: untrusted_user.id, context: "readinglist_reaction")
@@ -77,7 +82,7 @@ RSpec.describe RatingVote do
     end
 
     it "does allows author to make rating on own post" do
-      article = create(:article, user: untrusted_user)
+      article = create(:article, user: untrusted_user, with_tags: false, with_main_image: false)
       rating = build(:rating_vote, article_id: article.id, user_id: untrusted_user.id)
       expect(rating).to be_valid
     end
