@@ -308,4 +308,61 @@ RSpec.describe "AgentSessions#create" do
       expect(agent_session.total_redactions).to eq(1)
     end
   end
+
+  describe "GET /agent_sessions/:id/edit (parser layout rendering)" do
+    def create_session(curated)
+      AgentSession.create!(
+        user: user, title: "Layout Session", tool_name: "gemini_cli",
+        curated_data: curated, s3_key: valid_s3_key
+      )
+    end
+
+    let(:messages) do
+      [{ "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] }]
+    end
+
+    it "renders an attached parser layout as valid JavaScript" do
+      session = create_session(
+        "messages" => messages,
+        "metadata" => { "tool_name" => "gemini_cli", "parser_layout" => "attached-responses-v1" }
+      )
+
+      get edit_agent_session_path(session)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("&quot;attached-responses-v1&quot;")
+      expect(response.body).to include('parserLayout:')
+      expect(response.body).to include('legacyLayout: false')
+    end
+
+    it "uses legacy layout for unversioned sessions with saved messages" do
+      session = create_session(
+        "messages" => messages,
+        "metadata" => { "tool_name" => "gemini_cli" }
+      )
+
+      get edit_agent_session_path(session)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('legacyLayout: true')
+      expect(response.body).to include('parserLayout: null')
+    end
+
+    it "renders when metadata is nil" do
+      session = create_session("messages" => messages, "metadata" => nil)
+
+      get edit_agent_session_path(session)
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "does not force legacy layout for uncurated draft sessions" do
+      session = create_session({})
+
+      get edit_agent_session_path(session)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('legacyLayout: false')
+    end
+  end
 end

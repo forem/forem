@@ -145,8 +145,8 @@ function isOrphanOutput(block) {
 // Explicit invocation IDs match only via byId; ID-less responses fall back
 // to a FIFO cursor queue keyed by canonical tool name.
 function registerPending(ctx, block, canonicalName) {
-  if (block.output != null) return;
-  if (block.tool_call_id != null) ctx.byId.set(block.tool_call_id, block);
+  if (!ctx.attachResponses || block.output != null) return;
+  if (block.tool_call_id != null && block.tool_call_id !== '') ctx.byId.set(block.tool_call_id, block);
   if (typeof canonicalName === 'string' && canonicalName !== '') {
     let queue = ctx.byName.get(canonicalName);
     if (!queue) {
@@ -160,7 +160,7 @@ function registerPending(ctx, block, canonicalName) {
 function attachOrphanOutput(ctx, orphan) {
   if (!ctx.attachResponses) return false;
 
-  if (orphan.tool_call_id != null) {
+  if (orphan.tool_call_id != null && orphan.tool_call_id !== '') {
     const block = ctx.byId.get(orphan.tool_call_id);
     if (block && block.output == null) {
       block.output = orphan.output;

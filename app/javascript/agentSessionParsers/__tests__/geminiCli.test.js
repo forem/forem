@@ -323,6 +323,34 @@ describe('geminiCli parser', () => {
     expect(userMessages[0].content).toEqual([{ type: 'text', text: 'here is the result' }]);
   });
 
+  it('treats empty-string invocation IDs as ID-less and matches by name', () => {
+    const input = JSON.stringify([
+      {
+        type: 'model',
+        content: [
+          { functionCall: { id: '', name: 'tool_a', args: { n: 1 } } },
+          { functionCall: { id: '', name: 'tool_b', args: { n: 2 } } },
+        ],
+      },
+      {
+        type: 'user',
+        content: [
+          {
+            functionResponse: {
+              id: '',
+              name: 'tool_a',
+              response: { output: 'a-output' },
+            },
+          },
+        ],
+      },
+    ]);
+    const blocks = toolBlocks(parse(input));
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].output).toBe(JSON.stringify({ output: 'a-output' }));
+    expect(blocks[1].output).toBeUndefined();
+  });
+
   it('stamps the attached layout version by default', () => {
     const result = parse(JSON.stringify([callEntry('call_A', 'Oslo')]));
     expect(result.metadata.parser_layout).toBe('attached-responses-v1');

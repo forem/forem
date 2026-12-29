@@ -55,6 +55,9 @@
 
 <%= javascript_include_tag "agentSessionUpload", defer: true %>
 
+<% saved_parser_layout = @agent_session.metadata&.dig("parser_layout") %>
+<% legacy_layout = (@agent_session.messages.any? || @agent_session.slices.any?) && saved_parser_layout != "attached-responses-v1" %>
+
 <script>
 function initEditCurator() {
   var curator = document.getElementById('agent-session-curator');
@@ -71,7 +74,7 @@ function initEditCurator() {
     sessionId: sessionId,
     sessionSlug: sessionSlug,
     mode: 'edit',
-    parserLayout: <%= @agent_session.metadata["parser_layout"].to_json %>,
+    parserLayout: <%= raw(json_escape(saved_parser_layout.to_json)) %>,
   });
 
   // Re-curation from S3
@@ -94,7 +97,7 @@ function initEditCurator() {
         .then(function(content) {
           if (!window.AgentSessionUpload) throw new Error('Parser not loaded');
           var toolName = curator.dataset.toolName || null;
-          var result = window.AgentSessionUpload.parseSessionFile(content, toolName, { legacyLayout: <%= (@agent_session.metadata["parser_layout"] != "attached-responses-v1").to_json %> });
+          var result = window.AgentSessionUpload.parseSessionFile(content, toolName, { legacyLayout: <%= raw(legacy_layout.to_json) %> });
 
           // Re-init curator with full message set
           window.AgentSessionCurator.init({

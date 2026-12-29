@@ -426,7 +426,7 @@
     // === Save curation (edit mode: PATCH to server; upload mode: delegate to onSave) ===
     var saveCurationBtn = curator.querySelector('#save-curation-btn');
     if (saveCurationBtn) {
-      saveCurationBtn.addEventListener('click', function() {
+      saveCurationBtn.onclick = function() {
         if (sliceMode) return;
         var btn = this;
 
@@ -483,7 +483,7 @@
           btn.textContent = 'Save';
           alert('Error saving curation');
         });
-      });
+      };
     }
 
     function redactionsForMessages(messages) {
