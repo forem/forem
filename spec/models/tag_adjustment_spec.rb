@@ -1,19 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe TagAdjustment do
-  before do
-    mod_user.add_role(:tag_moderator, tag)
-    other_mod.add_role(:tag_moderator, tag)
+  let_it_be(:tag) do
+    RequestStore.clear!
+    create(:tag)
   end
-
-  let(:article) { create(:article, tags: nil) }
-  let(:tag) { create(:tag) }
-  let(:admin_user) { create(:user, :admin) }
-  let(:other_admin) { create(:user, :admin) }
-  let(:super_mod) { create(:user, :super_moderator) }
-  let(:mod_user) { create(:user) }
-  let(:other_mod) { create(:user) }
-  let(:regular_user) { create(:user) }
+  let_it_be(:article_owner) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: article_owner, with_tags: false, with_main_image: false) }
+  let_it_be(:tagged_article) { create(:article, user: article_owner, tags: tag.name, with_main_image: false) }
+  let_it_be(:admin_user) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:other_admin) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:super_mod) { create(:user, :without_profile, :super_moderator, profile_image: nil) }
+  let_it_be(:mod_user) do
+    create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:tag_moderator, tag) }
+  end
+  let_it_be(:other_mod) do
+    create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:tag_moderator, tag) }
+  end
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
 
   it { is_expected.to validate_presence_of(:tag_name) }
   it { is_expected.to validate_presence_of(:adjustment_type) }
@@ -71,8 +76,7 @@ RSpec.describe TagAdjustment do
     end
 
     it "allows removal adjustment_types" do
-      article = create(:article, tags: tag.name)
-      tag_adjustment = build(:tag_adjustment, user_id: mod_user.id, article_id: article.id, tag_id: tag.id,
+      tag_adjustment = build(:tag_adjustment, user_id: mod_user.id, article_id: tagged_article.id, tag_id: tag.id,
                                               tag_name: tag.name, adjustment_type: "removal")
       expect(tag_adjustment).to be_valid
     end
@@ -98,22 +102,22 @@ RSpec.describe TagAdjustment do
 
   describe "validates article tag_list" do
     it "does not allow addition on articles with 4 tags" do
-      article_tags_maxed = create(:article, tags: "ruby, javascript, html, css")
+      article_tags_maxed = create(:article, user: article_owner, tags: "ruby, javascript, html, css",
+                                            with_main_image: false)
       tag_adjustment = build(:tag_adjustment, user_id: admin_user.id, article_id: article_tags_maxed.id,
                                               tag_id: tag.id, tag_name: tag.name)
       expect(tag_adjustment).not_to be_valid
     end
 
     it "does not create if removed tag not on tag_list" do
-      article = create(:article, tags: tag.name)
-      tag_adjustment = build(:tag_adjustment, user_id: admin_user.id, article_id: article.id,
+      tag_adjustment = build(:tag_adjustment, user_id: admin_user.id, article_id: tagged_article.id,
                                               adjustment_type: "removal")
       expect(tag_adjustment).not_to be_valid
     end
 
     it "ignores case when checking tag_list" do
       news_tag = create(:tag, name: "news", pretty_name: "News")
-      article = create(:article, tags: news_tag.name)
+      article = create(:article, user: article_owner, tags: news_tag.name, with_main_image: false)
       tag_adjustment = build(
         :tag_adjustment,
         user_id: admin_user.id, article_id: article.id, adjustment_type: "removal",
