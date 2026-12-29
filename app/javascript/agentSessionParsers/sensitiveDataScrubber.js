@@ -80,9 +80,9 @@ const PATTERNS = [
 
   // === Database & infrastructure ===
   { name: 'Database URL',
-    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^\s"'`<>]+@[^\s"'`<>]+/g },
+    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^ \t\n\r\f\v"'`<>]+@[^ \t\n\r\f\v"'`<>]+/g },
   { name: 'JDBC Connection',
-    regex: /jdbc:[a-z]+:\/\/[^\s"'`<>]+/g },
+    regex: /jdbc:[a-z]+:\/\/[^ \t\n\r\f\v"'`<>]+/g },
   { name: 'Firebase URL',
     regex: /https:\/\/[a-z0-9-]+\.firebaseio\.com/g },
   { name: 'Firebase Key',

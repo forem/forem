@@ -17,11 +17,12 @@ export function textBlock(text) {
   return { type: 'text', text };
 }
 
-export function toolCallBlock({ name, input, output, toolCallId }) {
+export function toolCallBlock({ name, input, output, toolCallId, truncateInputAfterScrub }) {
   const block = { type: 'tool_call', name };
   if (input != null) block.input = input;
   if (output != null) block.output = output;
   if (toolCallId != null) block.tool_call_id = toolCallId;
+  if (truncateInputAfterScrub) block._truncateAfterScrub = true;
   return block;
 }
 
@@ -35,6 +36,9 @@ export function truncateStr(str, maxLen) {
   let end = maxLen;
   const lastCode = str.charCodeAt(end - 1);
   if (lastCode >= 0xd800 && lastCode <= 0xdbff) end -= 1;
+  const marker = '[REDACTED]';
+  const markerStart = str.lastIndexOf(marker, end);
+  if (markerStart !== -1 && markerStart + marker.length > end) end = markerStart;
   return str.substring(0, end) + '...';
 }
 

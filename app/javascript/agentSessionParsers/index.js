@@ -29,12 +29,15 @@ export function parseSessionFile(content, toolName) {
   // Scrub secrets
   const scrubResult = scrub(result);
 
-  // Cap tool-call inputs only after the counted scrubber has seen the
-  // full text, so a secret crossing the cutoff is still redacted.
+  // Cap marked tool-call inputs only after the counted scrubber has seen
+  // the full text, so a secret crossing the cutoff is still redacted.
+  // Unmarked inputs (intentionally uncapped paths and parsers that cap at
+  // parse time) are left untouched.
   for (const message of scrubResult.scrubbed_data.messages || []) {
     for (const block of message.content || []) {
-      if (block.type === 'tool_call' && typeof block.input === 'string') {
-        block.input = truncateStr(block.input, 200);
+      if (block._truncateAfterScrub) {
+        delete block._truncateAfterScrub;
+        if (typeof block.input === 'string') block.input = truncateStr(block.input, 200);
       }
     }
   }
