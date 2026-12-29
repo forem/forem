@@ -121,43 +121,47 @@ describe('<Search />', () => {
     expect(setSearchTerm).not.toHaveBeenCalledWith('ruby');
   });
 
-  it('uses browser navigation for a changed-term submission with filters and sorting', () => {
-    const originalLocation = window.location;
-    const originalHref = originalLocation.href;
-    window.history.replaceState(
-      {},
-      '',
-      '/search?q=fish&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc',
-    );
-    const assign = jest.fn();
-    delete window.location;
-    window.location = {
-      href: originalLocation.href,
-      origin: originalLocation.origin,
-      search: originalLocation.search,
-      assign,
-    };
-    try {
-      const setSearchTerm = jest.fn();
-      const { getByRole } = render(
-        <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+  it.each([true, false])(
+    'preserves filters and sorting on a changed search when InstantClick support is %s',
+    (supported) => {
+      global.InstantClick.supported = supported;
+      const originalLocation = window.location;
+      const originalHref = originalLocation.href;
+      window.history.replaceState(
+        {},
+        '',
+        '/search?q=fish&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc',
       );
-      fireEvent.change(getByRole('textbox', { name: /search/i }), {
-        target: { value: ' ruby ' },
-      });
+      const assign = jest.fn();
+      delete window.location;
+      window.location = {
+        href: originalLocation.href,
+        origin: originalLocation.origin,
+        search: originalLocation.search,
+        assign,
+      };
+      try {
+        const setSearchTerm = jest.fn();
+        const { getByRole } = render(
+          <Search searchTerm="fish" setSearchTerm={setSearchTerm} />,
+        );
+        fireEvent.change(getByRole('textbox', { name: /search/i }), {
+          target: { value: ' ruby ' },
+        });
 
-      expect(fireEvent.submit(getByRole('search'))).toBe(false);
-      const expected = `${window.location.origin}/search?q=%20ruby%20&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc`;
-      expect(assign).toHaveBeenCalledTimes(1);
-      expect(assign).toHaveBeenCalledWith(expected);
-      expect(global.InstantClick.preload).not.toHaveBeenCalled();
-      expect(global.InstantClick.display).not.toHaveBeenCalled();
-      expect(setSearchTerm).not.toHaveBeenCalledWith(' ruby ');
-    } finally {
-      window.location = originalLocation;
-      window.history.replaceState({}, '', originalHref);
-    }
-  });
+        expect(fireEvent.submit(getByRole('search'))).toBe(false);
+        const expected = `${window.location.origin}/search?q=%20ruby%20&filters=class_name%3AArticle%26tag_names%3Aruby%23rails&sort_by=published_at&sort_direction=desc`;
+        expect(assign).toHaveBeenCalledTimes(1);
+        expect(assign).toHaveBeenCalledWith(expected);
+        expect(global.InstantClick.preload).not.toHaveBeenCalled();
+        expect(global.InstantClick.display).not.toHaveBeenCalled();
+        expect(setSearchTerm).not.toHaveBeenCalledWith(' ruby ');
+      } finally {
+        window.location = originalLocation;
+        window.history.replaceState({}, '', originalHref);
+      }
+    },
+  );
 
   it('does not intercept submission when the term has not changed', () => {
     const setSearchTerm = jest.fn();

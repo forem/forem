@@ -14,7 +14,10 @@ import { ButtonNew as Button } from '@crayons';
 import SearchIcon from '@images/search.svg';
 import AlgoliaIcon from '@images/algolia.svg';
 import { debounceAction } from '@utilities/debounceAction';
-import { subscribeToSearchNavigation } from '../utilities/search';
+import {
+  hasInstantClick,
+  subscribeToSearchNavigation,
+} from '../utilities/search';
 
 export const SearchForm = forwardRef(
   (
@@ -208,7 +211,8 @@ export const SearchForm = forwardRef(
     const handleKeyDown = (e) => {
       if (!showSuggestions || !suggestions.length) return;
       const activeSuggestion = suggestions[activeSuggestionIndex];
-      if (activeSuggestion) {
+      const useInstantClick = hasInstantClick();
+      if (activeSuggestion && useInstantClick) {
         InstantClick.preload(activeSuggestion.path);
       }
       if (e.key === 'ArrowDown') {
@@ -229,7 +233,11 @@ export const SearchForm = forwardRef(
         e.preventDefault();
         setInputValue(activeSuggestion.title);
         closeSuggestions();
-        InstantClick.display(activeSuggestion.path);
+        if (useInstantClick) {
+          InstantClick.display(activeSuggestion.path);
+        } else {
+          window.location.assign(activeSuggestion.path);
+        }
       }
     };
 

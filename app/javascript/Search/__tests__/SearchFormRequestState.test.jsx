@@ -175,45 +175,63 @@ describe('header typeahead requests', () => {
     );
   });
 
-  it('keeps keyboard selection of an article suggestion on InstantClick', async () => {
-    const originalInstantClick = global.InstantClick;
-    global.InstantClick = {
-      on: jest.fn(),
-      preload: jest.fn(),
-      display: jest.fn(),
-    };
-    const onSubmitSearch = jest.fn();
-    mockSearch.mockResolvedValueOnce(result('article-result'));
-    try {
-      const { getByRole, findByText, unmount } = render(
-        <SearchForm
-          ref={createRef()}
-          searchTerm=""
-          onSubmitSearch={onSubmitSearch}
-          algoliaId="test"
-          algoliaSearchKey="test"
-          branding="default"
-        />,
-      );
-      const textbox = getByRole('textbox', { name: /search term/i });
-      act(() => textbox.focus());
-      fireEvent.change(textbox, { target: { value: 'ruby' } });
-      await findByText('article-result');
-      fireEvent.keyDown(textbox, { key: 'ArrowDown' });
-      expect(fireEvent.keyDown(textbox, { key: 'Enter' })).toBe(false);
+  it.each(['supported', 'unsupported', 'absent'])(
+    'selects a suggestion by keyboard when InstantClick is %s',
+    async (mode) => {
+      const originalInstantClick = global.InstantClick;
+      const originalLocation = window.location;
+      const assign = jest.fn();
+      delete window.location;
+      window.location = { ...originalLocation, assign };
+      const preload = jest.fn();
+      const display = jest.fn();
+      if (mode === 'absent') {
+        delete global.InstantClick;
+      } else {
+        global.InstantClick = {
+          supported: mode === 'supported',
+          on: jest.fn(),
+          preload,
+          display,
+        };
+      }
+      const onSubmitSearch = jest.fn();
+      mockSearch.mockResolvedValueOnce(result('article-result'));
+      try {
+        const { getByRole, findByText, unmount } = render(
+          <SearchForm
+            ref={createRef()}
+            searchTerm=""
+            onSubmitSearch={onSubmitSearch}
+            algoliaId="test"
+            algoliaSearchKey="test"
+            branding="default"
+          />,
+        );
+        const textbox = getByRole('textbox', { name: /search term/i });
+        act(() => textbox.focus());
+        fireEvent.change(textbox, { target: { value: 'ruby' } });
+        await findByText('article-result');
+        fireEvent.keyDown(textbox, { key: 'ArrowDown' });
+        expect(fireEvent.keyDown(textbox, { key: 'Enter' })).toBe(false);
 
-      expect(global.InstantClick.preload).toHaveBeenCalledWith(
-        '/article-result',
-      );
-      expect(global.InstantClick.display).toHaveBeenCalledWith(
-        '/article-result',
-      );
-      expect(onSubmitSearch).not.toHaveBeenCalled();
-      unmount();
-    } finally {
-      global.InstantClick = originalInstantClick;
-    }
-  });
+        if (mode === 'supported') {
+          expect(preload).toHaveBeenCalledWith('/article-result');
+          expect(display).toHaveBeenCalledWith('/article-result');
+          expect(assign).not.toHaveBeenCalled();
+        } else {
+          expect(preload).not.toHaveBeenCalled();
+          expect(display).not.toHaveBeenCalled();
+          expect(assign).toHaveBeenCalledWith('/article-result');
+        }
+        expect(onSubmitSearch).not.toHaveBeenCalled();
+        unmount();
+      } finally {
+        global.InstantClick = originalInstantClick;
+        window.location = originalLocation;
+      }
+    },
+  );
 
   it('ignores an in-flight search when keyboard focus leaves the form', async () => {
     const pending = deferred();

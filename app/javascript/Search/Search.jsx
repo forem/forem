@@ -3,7 +3,6 @@ import PropTypes from 'prop-types';
 import {
   getSearchResultsUrl,
   getSearchTermFromUrl,
-  hasInstantClick,
   subscribeToSearchNavigation,
 } from '../utilities/search';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
@@ -80,8 +79,14 @@ export class Search extends Component {
 
     this.enableSearchPageChecker = false;
 
-    if (hasInstantClick() && searchTerm !== currentSearchTerm) {
-      // InstantClick has no failure recovery for an uncached search request.
+    if (searchTerm === currentSearchTerm) return;
+
+    // A native GET only carries the form fields, so preserve active search options.
+    const params = new URLSearchParams(window.location.search);
+    const hasOptions = ['filters', 'sort_by', 'sort_direction'].some((name) =>
+      params.has(name),
+    );
+    if (hasOptions) {
       const destination = getSearchResultsUrl({ searchTerm });
       event.preventDefault();
       window.location.assign(destination);
