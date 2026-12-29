@@ -46,6 +46,19 @@ RSpec.describe OrganizationInvitationMailer do
       expect(mail.message.delivery_method).not_to be_a(DeliveryMethods::CustomerIo)
     end
 
+    context "when the invited user has no email address" do
+      before do
+        user.update_column(:email, nil)
+        allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
+      end
+
+      it "skips delivery cleanly without building an invalid message", :aggregate_failures do
+        expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+        expect { mail.deliver_now }.not_to change(ActionMailer::Base.deliveries, :count)
+        expect { mail.deliver_now }.not_to change(EmailMessage, :count)
+      end
+    end
+
     context "when routed through Customer.io" do
       before do
         allow(ApplicationConfig).to receive(:[]).and_call_original
