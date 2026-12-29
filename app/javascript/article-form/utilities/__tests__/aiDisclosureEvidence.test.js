@@ -118,6 +118,16 @@ describe('findAiEvidence', () => {
       'fully_autonomous',
       'This post was written by AI',
     ],
+    [
+      '{% details This post was written with AI assistance %}\nbody\n{% enddetails %}',
+      'some_ai',
+      'This post was written with AI',
+    ],
+    [
+      '<pre>\n\n    </pre>\nThis post was written by AI.\n\n<pre>example</pre>',
+      'fully_autonomous',
+      'This post was written by AI',
+    ],
   ])('finds evidence in %j', (body, level, excerpt) => {
     expect(findAiEvidence(body)).toEqual({ level, excerpt });
   });
@@ -174,6 +184,10 @@ describe('findAiEvidence', () => {
     ['{% link https://example.com/?utm_source=chatgpt.com %}'],
     ['Use ``oaicite`` in your parser.'],
     ['Use `` `oaicite` `` in your parser.'],
+    ['-\titem\n    ~~~js\n    This post was written by AI.\n    ~~~'],
+    [
+      '10. parent\n    - child\n    ~~~js\n    This post was written by AI.\n    ~~~',
+    ],
   ])('ignores %j', (body) => {
     expect(findAiEvidence(body)).toBeNull();
   });

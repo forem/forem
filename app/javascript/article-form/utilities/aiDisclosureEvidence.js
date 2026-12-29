@@ -62,7 +62,7 @@ function withoutFrontMatter(markdown) {
 
 // Strip delimited spans (HTML <pre>/<code>, Liquid {% ... %}) in linear time
 // without regex backtracking on unclosed openers.
-function withoutDelimited(text, openRe, closeRe, tagEnd) {
+function withoutDelimited(text, openRe, closeRe, tagEnd, replacement) {
   let out = '';
   let pos = 0;
   openRe.lastIndex = 0;
@@ -78,7 +78,10 @@ function withoutDelimited(text, openRe, closeRe, tagEnd) {
     closeRe.lastIndex = from;
     const closeMatch = closeRe.exec(text);
     if (!closeMatch) break;
-    out += text.slice(pos, openMatch.index) + ' ';
+    const inner = text.slice(from, closeMatch.index);
+    out +=
+      text.slice(pos, openMatch.index) +
+      (replacement ? replacement(inner) : ' ');
     pos = closeMatch.index + closeMatch[0].length;
     openRe.lastIndex = pos;
     openMatch = openRe.exec(text);
@@ -86,16 +89,33 @@ function withoutDelimited(text, openRe, closeRe, tagEnd) {
   return out + text.slice(pos);
 }
 
+// {% details Summary %} renders its argument as visible text, so keep it
+const SUMMARY_TAG = /^\s*(?:details|spoiler|collapsible)\b([\s\S]*)$/i;
+const liquidReplacement = (inner) => {
+  const summary = inner.match(SUMMARY_TAG);
+  return summary ? ` ${summary[1]} ` : ' ';
+};
+
 function withoutHtmlAndLiquid(text) {
   let cleaned = withoutDelimited(text, /<pre\b/gi, /<\/pre>/gi, '>');
   cleaned = withoutDelimited(cleaned, /<code\b/gi, /<\/code>/gi, '>');
-  return withoutDelimited(cleaned, /\{%/g, /%\}/g);
+  return withoutDelimited(cleaned, /\{%/g, /%\}/g, null, liquidReplacement);
 }
 
 const quoteDepth = (line) => line.match(/^[ \t>]*/)[0].split('>').length - 1;
-const expandTabs = (str) => str.replace(/\t/g, '    ');
+// Width of the indentation after the last quote marker, with tabs advancing to
+// the next multiple-of-four column as in CommonMark
+function indentWidth(prefix) {
+  let col = 0;
+  let base = 0;
+  for (const ch of prefix) {
+    col += ch === '\t' ? 4 - (col % 4) : 1;
+    if (ch === '>') base = col;
+  }
+  return col - base;
+}
 const fenceIndent = (line, fence) =>
-  expandTabs(line.slice(0, line.indexOf(fence)).split('>').pop()).length;
+  indentWidth(line.slice(0, line.indexOf(fence)));
 
 // A closing fence is at least as long as the opening one, stands alone, and sits
 // in the same quote without being indented far enough to be code itself
@@ -112,41 +132,46 @@ function closesFence(line, open) {
 
 function withoutFencedCode(markdown) {
   let open = null;
-  let listContentIndent = null;
+  // Content indents of the enclosing list items, innermost last
+  let listStack = [];
   let listDepth = 0;
   const lines = markdown.split(/\r?\n/).map((line) => {
     const depth = quoteDepth(line);
     // Leaving a quote also ends a fence or list inside it
     if (open && depth < open.depth) open = null;
-    if (listContentIndent !== null && depth !== listDepth) {
-      listContentIndent = null;
-    }
+    if (listStack.length && depth !== listDepth) listStack = [];
     if (open) {
       if (closesFence(line, open)) open = null;
       return '';
     }
-    const listMatch = line.match(LIST_ITEM);
-    if (listMatch) {
-      listContentIndent = expandTabs(listMatch[0].split('>').pop()).length;
-      listDepth = depth;
-    } else if (line.trim() !== '') {
-      const leading = expandTabs(
-        line
-          .match(/^[ \t>]*/)[0]
-          .split('>')
-          .pop(),
-      ).length;
-      if (listContentIndent !== null && leading < listContentIndent) {
-        listContentIndent = null;
+    const leading = indentWidth(line.match(/^[ \t>]*/)[0]);
+    // Leaving a list item restores the enclosing one rather than ending all
+    if (line.trim() !== '') {
+      while (listStack.length && leading < listStack[listStack.length - 1]) {
+        listStack.pop();
       }
+    }
+    const parentIndent = listStack.length ? listStack[listStack.length - 1] : 0;
+    const maxMarkerIndent = parentIndent + 3;
+    const listMatch = line.match(LIST_ITEM);
+    // A marker indented like code is not a list item
+    const markerIndent = listMatch
+      ? indentWidth(listMatch[0].replace(/[-*+\d.)][ \t]*$/, ''))
+      : 0;
+    const isListItem = listMatch && markerIndent <= maxMarkerIndent;
+    if (isListItem) {
+      listStack.push(indentWidth(listMatch[0]));
+      listDepth = depth;
     }
     const [, listMarker, fence, rest] = line.match(FENCE) || [];
     const indent = fence ? fenceIndent(line, fence) : 0;
-    const maxIndent = listContentIndent !== null ? listContentIndent + 3 : 3;
+    const maxIndent = listStack.length
+      ? listStack[listStack.length - 1] + 3
+      : 3;
     // Indented 4+ spaces outside a list item is an indented code block, not a fence
     if (
       fence &&
-      (listMarker || indent <= maxIndent) &&
+      (listMarker ? isListItem : indent <= maxIndent) &&
       !(fence[0] === '`' && rest.includes('`'))
     ) {
       open = {
@@ -185,8 +210,10 @@ function withoutInlineCode(paragraph) {
 
 // Indented code inside an HTML block is still part of that block, so keep its
 // closing tags for the HTML pass
-const keepClosers = (block) =>
-  (block.match(/<\/(?:pre|code)>|%\}/gi) || []).join(' ');
+const keepClosers = (block) => {
+  const closers = block.match(/<\/(?:pre|code)>|%\}/gi);
+  return closers ? `${closers.join(' ')}\n` : '';
+};
 
 function withoutCode(markdown) {
   const prose = withoutFencedCode(withoutFrontMatter(markdown))
