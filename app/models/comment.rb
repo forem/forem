@@ -84,6 +84,9 @@ class Comment < ApplicationRecord
   after_save :create_conditional_autovomits
   after_save :synchronous_bust
   after_save :bust_cache
+  # Run after commit so touching the root comment never acquires a comments row lock
+  # while holding the commenter's users row lock (which deadlocks with Reaction#save).
+  after_commit :expire_root_fragment, on: %i[create update]
   after_rollback :release_hourly_mention_reservation
 
   validate :discussion_not_locked, if: :commentable, on: :create
@@ -438,7 +441,6 @@ class Comment < ApplicationRecord
       defer_commentable_purge(commentable)
     end
     user.touch(:last_comment_at) if user&.persisted?
-    expire_root_fragment
   end
 
   def recalculate_article_displayed_comments_count

@@ -482,5 +482,43 @@ RSpec.describe ReactionHandler, type: :service do
         expect(own_article.public_reactions_count).to eq(actual_db_count)
       end
     end
+
+    context "when reaction save hits a PostgreSQL deadlock" do
+      let(:params) { { reactable_id: comment.id, reactable_type: "Comment", category: "like" } }
+
+      it "retries transient deadlocks with a fresh reaction and re-raises once exhausted", :aggregate_failures do
+        saved_instances = []
+        fail_until = 1
+        allow(Reaction).to receive(:new).and_wrap_original do |new_method, *new_args, &new_block|
+          new_method.call(*new_args, &new_block).tap do |instance|
+            allow(instance).to receive(:save).and_wrap_original do |save_method, *save_args|
+              saved_instances << instance
+              raise ActiveRecord::Deadlocked, "PG::TRDeadlockDetected" if saved_instances.size <= fail_until
+
+              save_method.call(*save_args)
+            end
+          end
+        end
+
+        handler = described_class.new(params, current_user: user)
+        allow(handler).to receive(:sleep)
+        outcome = handler.toggle
+        expect(saved_instances.size).to eq(2)
+        expect(saved_instances.last).not_to equal(saved_instances.first)
+        expect(outcome.reaction).to equal(saved_instances.last)
+        expect(outcome).to be_success
+        expect(outcome.reaction).to be_persisted
+        expect(comment.reload.public_reactions_count).to eq(1)
+
+        outcome.reaction.destroy!
+        saved_instances.clear
+        fail_until = described_class::MAX_DEADLOCK_RETRIES + 1
+        retry_handler = described_class.new(params, current_user: user)
+        allow(retry_handler).to receive(:sleep)
+        expect { retry_handler.toggle }.to raise_error(ActiveRecord::Deadlocked)
+        expect(saved_instances.size).to eq(described_class::MAX_DEADLOCK_RETRIES + 1)
+        expect(saved_instances.map(&:object_id).uniq.size).to eq(described_class::MAX_DEADLOCK_RETRIES + 1)
+      end
+    end
   end
 end
