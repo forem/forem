@@ -1,10 +1,16 @@
 # spec/requests/stories_index_spec.rb
 
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "StoriesIndex" do
-  let(:user) { create(:user) }
-  let(:org) { create(:organization) }
+  # Clear RequestStore before before_all and refind shared records after rollback.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:second_user, refind: true) { create(:user) }
+  let_it_be(:org, refind: true) { create(:organization) }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -76,7 +82,7 @@ RSpec.describe "StoriesIndex" do
 
     it "does not redirect an unfound subforem if it is a custom organization domain" do
       ENV["REDIRECT_WWW_TO_ROOT"] = "true"
-      create(:organization, custom_domain: "mlh.example.com")
+      org.update!(custom_domain: "mlh.example.com")
       allow(Subforem).to receive_messages(cached_id_by_domain: nil, cached_root_domain: "example.com")
 
       get "http://mlh.example.com"
@@ -119,7 +125,7 @@ RSpec.describe "StoriesIndex" do
       end
 
       it "does not redirect a custom organization domain" do
-        create(:organization, custom_domain: "mlh.forem.wtf")
+        org.update!(custom_domain: "mlh.forem.wtf")
         allow(Subforem).to receive(:cached_id_by_domain).with("mlh.forem.wtf").and_return(nil)
         get "http://mlh.forem.wtf"
         expect(response).not_to redirect_to("http://default.example.com/")
@@ -199,7 +205,7 @@ RSpec.describe "StoriesIndex" do
 
     it "renders a favorited (gemmed) article even if below home feed minimum score" do
       allow(Settings::UserExperience).to receive(:home_feed_minimum_score).and_return(50)
-      favorited_article = create(:article, score: 5, favorited_by_user: create(:user), favorited_at: Time.current)
+      favorited_article = create(:article, score: 5, favorited_by_user: second_user, favorited_at: Time.current)
       unfavorited_low_score = create(:article, score: 5, featured: false, favorited_by_user: nil)
 
       get "/"
@@ -281,13 +287,14 @@ RSpec.describe "StoriesIndex" do
       expect(response.body).to include("sponsorship-dropdown-trigger-").once
     end
 
-    it "sets dedicated surrogate keys on timeframe and latest feeds", :aggregate_failures do
+    it "sets dedicated surrogate keys and Relevant link on timeframe and latest feeds", :aggregate_failures do
       story = create(:article, score: 25, published: true)
 
       get "/top/week"
       expect(response.headers["Surrogate-Key"].split).to include(
         "main_app_home_page", "stories-top-week", story.record_key
       )
+      expect(response.body).to include('<a data-text="Relevant" href="/"')
 
       get "/latest"
       expect(response.headers["Surrogate-Key"].split).to include(
@@ -306,7 +313,6 @@ RSpec.describe "StoriesIndex" do
       end
 
       it "unsets surrogate control headers when remember_user_token is absent but user is signed in" do
-        user = create(:user)
         sign_in user
         # Explicitly remove remember_user_token cookie to simulate session-only auth
         cookies.delete("remember_user_token")
@@ -399,18 +405,10 @@ RSpec.describe "StoriesIndex" do
       end
     end
 
-    describe "/top/week" do
-      it "includes a link to Relevant", :aggregate_failures do
-        get "/top/week"
-
-        expected_tag = "<a data-text=\"Relevant\" href=\"/\""
-        expect(response.body).to include(expected_tag)
-      end
-    end
-
     describe "/curated" do
-      let(:leader) { create(:user) }
-      let!(:favorited_article) { create(:article, favorited_by_user: leader, favorited_at: Time.current) }
+      let_it_be(:favorited_article, refind: true) do
+        create(:article, favorited_by_user: second_user, favorited_at: Time.current)
+      end
 
       it "renders the curated feed with 200 OK and sidebar containers" do
         get "/curated"
@@ -422,7 +420,7 @@ RSpec.describe "StoriesIndex" do
       end
 
       it "renders preload tags for curated feed and sidebar when signed in" do
-        sign_in leader
+        sign_in second_user
         get "/curated"
 
         expect(response).to have_http_status(:ok)
@@ -482,8 +480,6 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username with a non-HTML Accept header" do
-    let(:user) { create(:user) }
-
     it "returns a 404 that cannot be edge cached for browsers" do
       get "/#{user.username}", headers: { "Accept" => "application/json" }
 
@@ -495,10 +491,8 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username flagged state isolation on cached profile path" do
-    let(:user) { create(:user) }
-
     it "does not query user flag reactions for signed-out or signed-in visitors" do
-      flagger = create(:user, :trusted)
+      flagger = second_user.tap { |u| u.add_role(:trusted) }
       create(:vomit_reaction, user: flagger, reactable: user)
 
       reaction_queries = []
@@ -519,8 +513,7 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username story list reaction preloading" do
-    let(:user) { create(:user) }
-    let!(:article) { create(:article, user: user, published: true) }
+    let_it_be(:article, refind: true) { create(:article, user: user, published: true) }
 
     it "renders the profile without preloading distinct reaction categories" do
       create(:reaction, reactable: article, category: "like")
@@ -554,7 +547,6 @@ RSpec.describe "StoriesIndex" do
     end
 
     it "does not query organizations once per org story when signed out", :aggregate_failures do
-      org = create(:organization)
       count_org_queries = lambda do
         org_queries = 0
         callback = lambda do |*, payload|
@@ -580,7 +572,6 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "edge-cached pages with a pending flash message" do
-    let(:user) { create(:user) }
     let(:reset_notice) { I18n.t("devise.passwords.reset_instructions_sent") }
 
     {
@@ -618,22 +609,25 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:slug (organization page)" do
-    let(:organization) { create(:organization) }
-    let(:user) { create(:user) }
+    let(:organization) { org }
 
-    before do
-      create(:organization_membership, organization: organization, user: user, type_of_user: "member")
-      create(:article, organization: organization, user: user, published: true)
+    before_all do
+      create(:organization_membership, organization: org, user: user, type_of_user: "member")
+      create(:article, organization: org, user: user, published: true)
     end
 
     context "when organization has no readme page" do
-      it "renders the classic show template without showcase/all posts tabs", :aggregate_failures do
-        get "/#{organization.slug}"
+      it "renders the classic show template and skips top-level page and podcast slug queries", :aggregate_failures do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/#{organization.slug}" }
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("sidebar-left")
         expect(response.body).not_to include("Organization Profile Navigation")
         expect(response.body).not_to include("Showcase")
         expect(response.body).not_to include("All Posts")
+        expect(queries.grep(/FROM "podcasts"/)).to be_empty
+        expect(queries.grep(/FROM "pages" WHERE "pages"\."slug" = '#{organization.slug}'/)).to be_empty
       end
     end
 
@@ -681,6 +675,12 @@ RSpec.describe "StoriesIndex" do
     end
 
     context "when organization has a readme page and org_readme flag is enabled" do
+      let_it_be(:main_page, refind: true) do
+        create(:page, organization: org, body_markdown: "**Welcome to our org!**",
+                      title: "Showcase", description: "desc", slug: "#{org.slug}-page",
+                      template: "full_within_layout")
+      end
+
       let(:hidden_page) do
         create(:page, organization: organization, slug: "#{organization.slug}/talk", position: 2,
                       title: "Conference Talk", body_markdown: "**Hidden talk content**",
@@ -688,9 +688,6 @@ RSpec.describe "StoriesIndex" do
       end
 
       before do
-        create(:page, organization: organization, body_markdown: "**Welcome to our org!**",
-                      title: "Showcase", description: "desc", slug: "#{organization.slug}-page",
-                      template: "full_within_layout")
         FeatureFlag.add(:org_readme)
         FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
       end
@@ -841,8 +838,8 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username top-level entity lookup short-circuiting" do
-    it "skips podcast, organization, and top-level page slug queries when a user matches", :aggregate_failures do
-      user = create(:user)
+    it "short-circuits entity and empty-count queries and skips JSON-LD on internal or signed-in requests",
+       :aggregate_failures do
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
 
@@ -854,64 +851,9 @@ RSpec.describe "StoriesIndex" do
       expect(queries.grep(/FROM "podcasts"/)).to be_empty
       expect(queries.grep(/FROM "organizations" WHERE "organizations"\."slug"/)).to be_empty
       expect(queries.grep(/FROM "pages" WHERE "pages"\."slug"/)).to be_empty
-    end
-
-    it "skips top-level page and podcast slug queries when an organization matches", :aggregate_failures do
-      organization = create(:organization)
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "member")
-      create(:article, organization: organization, user: user, published: true)
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/#{organization.slug}"
-      end
-
-      expect(response).to have_http_status(:ok)
-      expect(queries.grep(/FROM "podcasts"/)).to be_empty
-      expect(queries.grep(/FROM "pages" WHERE "pages"\."slug" = '#{organization.slug}'/)).to be_empty
-    end
-
-    it "skips article, profile pin, and followed tag queries when articles_count and following_tags_count are zero",
-       :aggregate_failures do
-      user = create(:user)
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/#{user.username}"
-      end
-
-      expect(response).to have_http_status(:ok)
       expect(queries.grep(/FROM "articles"/)).to be_empty
       expect(queries.grep(/FROM "profile_pins"/)).to be_empty
       expect(queries.grep(/FROM "tags" INNER JOIN "follows"/)).to be_empty
-    end
-
-    it "queries member organizations only once when rendering the profile sidebar", :aggregate_failures do
-      organization = create(:organization)
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "member")
-      queries = []
-      callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
-
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        get "/#{user.username}"
-      end
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include(CGI.escapeHTML(organization.name))
-      expect(queries.grep(/FROM "organization_memberships" WHERE "organization_memberships"\."user_id"/))
-        .to be_empty
-      expect(queries.grep(/FROM "organizations" INNER JOIN "organization_memberships"/))
-        .to have_attributes(size: 1)
-    end
-
-    it "skips JSON-LD generation for internal navigation and signed-in profile requests", :aggregate_failures do
-      user = create(:user)
-
-      get "/#{user.username}"
       expect(response.body).to include('type="application/ld+json"')
 
       get "/#{user.username}", params: { i: "i" }
@@ -921,11 +863,26 @@ RSpec.describe "StoriesIndex" do
       get "/#{user.username}"
       expect(response.body).not_to include('type="application/ld+json"')
     end
+
+    it "queries member organizations only once when rendering the profile sidebar", :aggregate_failures do
+      create(:organization_membership, organization: org, user: user, type_of_user: "member")
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get "/#{user.username}"
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(CGI.escapeHTML(org.name))
+      expect(queries.grep(/FROM "organization_memberships" WHERE "organization_memberships"\."user_id"/))
+        .to be_empty
+      expect(queries.grep(/FROM "organizations" INNER JOIN "organization_memberships"/))
+        .to have_attributes(size: 1)
+    end
   end
 
   describe "GET / home feed context note and organization preloading" do
-    let(:user) { create(:user) }
-
     it "preloads context notes in one query across featured, pinned, and feed stories", :aggregate_failures do
       stories = create_list(:article, 3, user: user, published: true, score: 10, hotness_score: 100)
       pinned = create(:article, user: user, published: true, score: 10, hotness_score: 50)
@@ -970,7 +927,6 @@ RSpec.describe "StoriesIndex" do
     end
 
     it "batches organization lookups for signed-out home feed renders", :aggregate_failures do
-      org = create(:organization)
       count_org_queries = lambda do
         org_queries = 0
         callback = lambda do |*, payload|
@@ -1012,7 +968,7 @@ RSpec.describe "StoriesIndex" do
         start_time: 1.hour.from_now,
         end_time: 2.hours.from_now,
       )
-      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third", organization: org)
 
       allow(Events::UpcomingSidebarEvents).to receive(:call).and_call_original
       get "/"
@@ -1034,7 +990,7 @@ RSpec.describe "StoriesIndex" do
       FeatureFlag.enable(Events::UpcomingSidebarEvents::FEATURE_FLAG)
       create(:tag, name: "rubymagoo")
       allow(Settings::General).to receive(:sidebar_tags).and_return(["rubymagoo"])
-      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third")
+      create(:billboard, published: true, approved: true, placement_area: "sidebar_right_third", organization: org)
       create(
         :event,
         title: "Priority Signed-Out Challenge",
@@ -1107,27 +1063,42 @@ RSpec.describe "StoriesIndex" do
   end
 
   describe "GET /:username (user profile)" do
-    it "skips users_roles and users_settings queries on warm header cache while enforcing spam and suspension checks",
+    it "projects user roles without role_names cache reads and skips users_settings on warm header cache",
        :aggregate_failures do
+      FeatureFlag.enable(:subscriber_icon)
+      user.add_role(:base_subscriber)
+      memory_cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_cache)
+      allow(memory_cache).to receive(:fetch).and_call_original
       original_cache_store = ActionController::Base.cache_store
       original_perform_caching = ActionController::Base.perform_caching
       ActionController::Base.cache_store = ActiveSupport::Cache::MemoryStore.new
       ActionController::Base.perform_caching = true
 
-      get "/#{user.username}"
+      cold_role_queries = []
+      cold_cb = ->(*, payload) { cold_role_queries << payload[:sql] if payload[:sql].include?('"users_roles"') }
+      ActiveSupport::Notifications.subscribed(cold_cb, "sql.active_record") { get "/#{user.username}" }
       expect(response).to have_http_status(:ok)
+      expect(cold_role_queries).to be_empty
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).to include('class="subscription-icon"')
 
       extra_queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
 
         sql = payload[:sql]
-        extra_queries << sql if sql.include?('FROM "users_roles"') || sql.include?('FROM "users_settings"')
+        extra_queries << sql if sql.include?('"users_roles"') || sql.include?('FROM "users_settings"')
       end
 
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/#{user.username}" }
       expect(response).to have_http_status(:ok)
       expect(extra_queries).to be_empty
+      expect(response.body).not_to include('name="robots" content="noindex"')
+
+      user.add_role(:suspended, create(:tag))
+      get "/#{user.username}"
+      expect(response).to have_http_status(:ok)
       expect(response.body).not_to include('name="robots" content="noindex"')
 
       user.add_role(:suspended)
@@ -1141,6 +1112,7 @@ RSpec.describe "StoriesIndex" do
       user.add_role(:spam)
       expect { get "/#{user.username}" }.to raise_error(ActiveRecord::RecordNotFound)
     ensure
+      FeatureFlag.disable(:subscriber_icon)
       ActionController::Base.perform_caching = original_perform_caching
       ActionController::Base.cache_store = original_cache_store
     end

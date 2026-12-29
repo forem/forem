@@ -1,12 +1,18 @@
 # spec/requests/admin/emails_controller_spec.rb
 
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/emails" do
-  let(:admin_user) { create(:user, :admin) }
-  let(:audience_segment) { create(:audience_segment) }
+  let_it_be(:admin_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:audience_segment, refind: true) { create(:audience_segment) }
 
   before do
+    # Match the :admin factory's loaded roles so authorization adds no extra queries.
+    admin_user.roles.load
     # Sign in as admin user
     sign_in admin_user
   end
@@ -324,7 +330,7 @@ RSpec.describe "/admin/emails" do
   end
 
   describe "PATCH /admin/emails/:id" do
-    let!(:email) { create(:email, subject: "Old Subject", body: "Old Body") }
+    let_it_be(:email, refind: true) { create(:email, subject: "Old Subject", body: "Old Body") }
 
     context "with valid parameters" do
       let(:valid_attributes) do
@@ -414,6 +420,8 @@ RSpec.describe "/admin/emails" do
   end
 
   describe "when Customer.io email cutover is active" do
+    let_it_be(:email, refind: true) { create(:email, subject: "Original") }
+
     before do
       allow(ForemInstance).to receive(:customerio_email_cutover?).and_return(true)
     end
@@ -425,7 +433,6 @@ RSpec.describe "/admin/emails" do
     end
 
     it "redirects GET /admin/emails/:id/edit to the index page" do
-      email = create(:email)
       get edit_admin_email_path(email)
       expect(response).to redirect_to(admin_emails_path)
       expect(flash[:danger]).to eq(I18n.t("admin.emails.customerio_cutover_notice"))
@@ -440,7 +447,6 @@ RSpec.describe "/admin/emails" do
     end
 
     it "redirects PATCH /admin/emails/:id to the index page without updating one" do
-      email = create(:email, subject: "Original")
       patch admin_email_path(email), params: { email: { subject: "Changed" } }
       expect(response).to redirect_to(admin_emails_path)
       expect(flash[:danger]).to eq(I18n.t("admin.emails.customerio_cutover_notice"))

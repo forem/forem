@@ -26,48 +26,66 @@ RSpec.describe ForemSsrHelper do
       )
     end
 
-    it "counts headings once and localizes the collapsed outline after notices", :aggregate_failures do
-      notices = create_list(:article_notice, 2, article: article)
+    it "omits both the disclosure and pack by default when the article_outline feature flag is not present",
+       :aggregate_failures do
       allow(helper).to receive(:ssr_article_heading_count).and_call_original
-      { en: "In this article", fr: "Dans cet article", pt: "Neste artigo" }.each do |locale, label|
-        html = I18n.with_locale(locale) { render_article(headings + ignored, notices: notices) }
-        expect(html).to be_html_safe
-        doc = Nokogiri::HTML.fragment(html)
-        expect(doc.css("script[defer][src*='articleOutline']").size).to eq(1)
-        nav = doc.at_css("aside.article-notice + aside.article-notice + nav[data-article-outline]")
-        expect(nav["id"]).to be_nil
-        expect(nav["aria-label"]).to eq(label)
-        expect(nav.at_css("details:not([open]) > summary").text).to eq("#{label} (2)")
-        expect(nav.next_element["id"]).to eq("article-body")
+      expect(FeatureFlag.exist?(:article_outline)).to be(false)
+      expect(render_article).not_to match(/article-outline|articleOutline/)
+      expect(helper).not_to have_received(:ssr_article_heading_count)
+    end
+
+    context "when the article_outline feature flag is enabled" do
+      before { FeatureFlag.enable(:article_outline) }
+
+      after { FeatureFlag.remove(:article_outline) }
+
+      it "counts headings once and localizes the collapsed outline after notices", :aggregate_failures do
+        notices = create_list(:article_notice, 2, article: article)
+        allow(helper).to receive(:ssr_article_heading_count).and_call_original
+        { en: "In this article", fr: "Dans cet article", pt: "Neste artigo" }.each do |locale, label|
+          html = I18n.with_locale(locale) { render_article(headings + ignored, notices: notices) }
+          expect(html).to be_html_safe
+          doc = Nokogiri::HTML.fragment(html)
+          expect(doc.css("script[defer][src*='articleOutline']").size).to eq(1)
+          nav = doc.at_css("aside.article-notice + aside.article-notice + nav[data-article-outline]")
+          expect(nav["id"]).to be_nil
+          expect(nav["aria-label"]).to eq(label)
+          expect(nav.at_css("details:not([open]) > summary").text).to eq("#{label} (2)")
+          expect(nav.next_element["id"]).to eq("article-body")
+        end
+        expect(helper).to have_received(:ssr_article_heading_count).once
       end
-      expect(helper).to have_received(:ssr_article_heading_count).once
-    end
 
-    it "omits both the disclosure and pack for drafts, scheduled articles and status posts" do
-      [{ published: false }, { published: true, published_at: 1.day.from_now },
-       { type_of: :status, published_at: 1.day.ago }].each do |attributes|
-        article.assign_attributes(attributes)
-        expect(render_article).not_to match(/article-outline|articleOutline/)
+      it "omits both the disclosure and pack for drafts, scheduled articles and status posts" do
+        [{ published: false }, { published: true, published_at: 1.day.from_now },
+         { type_of: :status, published_at: 1.day.ago }].each do |attributes|
+          article.assign_attributes(attributes)
+          expect(render_article).not_to match(/article-outline|articleOutline/)
+        end
       end
-    end
 
-    it "requires two readable headings even after an edit", :aggregate_failures do
-      expect(render_article).to include("article-outline")
-      expect(render_article("<h2>Only</h2>")).not_to match(/article-outline|articleOutline/)
-      expect(render_article("<h2>Only</h2>#{ignored}")).not_to match(/article-outline|articleOutline/)
-    end
+      it "requires two readable headings even after an edit", :aggregate_failures do
+        expect(render_article).to include("article-outline")
+        expect(render_article("<h2>Only</h2>")).not_to match(/article-outline|articleOutline/)
+        expect(render_article("<h2>Only</h2>#{ignored}")).not_to match(/article-outline|articleOutline/)
+      end
 
-    it "keeps the article readable if the HTML parser hits a limit", :aggregate_failures do
-      body = "#{headings}<p>Text</p>"
-      allow(Nokogiri::HTML5).to receive(:fragment).and_call_original
-      allow(Nokogiri::HTML5).to receive(:fragment).with(body).and_raise(ArgumentError)
-      html = render_article(body)
-      expect(html).to include(body)
-      expect(html).not_to match(/article-outline|articleOutline/)
+      it "keeps the article readable if the HTML parser hits a limit", :aggregate_failures do
+        body = "#{headings}<p>Text</p>"
+        allow(Nokogiri::HTML5).to receive(:fragment).and_call_original
+        allow(Nokogiri::HTML5).to receive(:fragment).with(body).and_raise(ArgumentError)
+        html = render_article(body)
+        expect(html).to include(body)
+        expect(html).not_to match(/article-outline|articleOutline/)
+      end
     end
   end
 
   describe "keyboard navigation", :js, type: :system do
+    before { FeatureFlag.enable(:article_outline) }
+
+    after { FeatureFlag.remove(:article_outline) }
+
     it "preserves an early open, shows focus rings and jumps to the selected duplicate", :aggregate_failures do
       article.update_column(:processed_html, headings + ignored)
       # Open the server-rendered disclosure before deferred scripts execute.

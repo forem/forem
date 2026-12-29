@@ -1,20 +1,31 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/api/badges" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_api_secret) { create(:api_secret, user: regular_user) }
+  let_it_be(:badge, refind: true) { create(:badge, allow_multiple_awards: false) }
+
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:badge) { create(:badge, allow_multiple_awards: false) }
+  let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
   let(:tiny_gif_data) do
     "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xFF\xFF\xFF!\xF9\x04\x01\x00\x00\x00\x00," \
       "\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01D\x00;"
   end
 
+  def create(name, *traits, **options)
+    return super(:user, *([:without_profile] | traits), profile_image: nil, **options) if name == :user
+
+    super
+  end
+
   describe "GET /api/badges" do
     # Regular-user rejection for this endpoint is covered in "access control" below.
     context "when authorized (as an admin)" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
       it "returns newest badges first, paginated 50 per page", :aggregate_failures do
         oldest_badge = badge
         oldest_badge.update_columns(created_at: 1.day.ago)
@@ -41,10 +52,6 @@ RSpec.describe "/api/badges" do
 
   describe "GET /api/badges/:id" do
     context "when authorized (as an admin)" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
       it "returns the specified badge" do
         get api_badge_path(badge.id), headers: headers
         expect(response).to have_http_status(:ok)
@@ -68,10 +75,6 @@ RSpec.describe "/api/badges" do
     end
 
     context "when authorized (as an admin)" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
       it "creates a new badge with valid params" do
         stub_request(:get, "https://example.com/image.png").to_return(status: 200, body: tiny_gif_data)
 
@@ -96,10 +99,6 @@ RSpec.describe "/api/badges" do
     end
 
     context "when authorized (as an admin)" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
       it "updates the badge with valid params" do
         patch api_badge_path(badge.id), params: update_params, headers: headers
 
@@ -120,9 +119,7 @@ RSpec.describe "/api/badges" do
 
   describe "DELETE /api/badges/:id" do
     context "when unauthorized (not an admin)" do
-      let(:user) { create(:user) }
-      let(:api_secret) { create(:api_secret, user: user) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
+      let(:headers) { v1_headers.merge({ "api-key" => regular_api_secret.secret }) }
 
       it "rejects the request without deleting the badge", :aggregate_failures do
         delete api_badge_path(badge.id), headers: headers
@@ -132,15 +129,11 @@ RSpec.describe "/api/badges" do
     end
 
     context "when authorized (as an admin)" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
-      let(:headers) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-
       it "deletes the badge" do
-        badge_id = badge.id
+        badge_to_delete = create(:badge)
 
         expect do
-          delete api_badge_path(badge_id), headers: headers
+          delete api_badge_path(badge_to_delete.id), headers: headers
         end.to change(Badge, :count).by(-1)
 
         expect(response).to have_http_status(:no_content)
@@ -149,6 +142,11 @@ RSpec.describe "/api/badges" do
   end
 
   describe "access control" do
+    let_it_be(:scoped_admin, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:single_resource_admin, Badge) }
+    end
+    let_it_be(:scoped_admin_secret) { create(:api_secret, user: scoped_admin) }
+
     def headers_for(api_user)
       v1_headers.merge({ "api-key" => create(:api_secret, user: api_user).secret })
     end
@@ -159,13 +157,11 @@ RSpec.describe "/api/badges" do
     end
 
     it "allows single resource admins for Badge" do
-      scoped_admin = create(:user).tap { |u| u.add_role(:single_resource_admin, Badge) }
-      get api_badges_path, headers: headers_for(scoped_admin)
+      get api_badges_path, headers: v1_headers.merge({ "api-key" => scoped_admin_secret.secret })
       expect(response).to have_http_status(:ok)
     end
 
     it "lets single resource admins for Badge create badges" do
-      scoped_admin = create(:user).tap { |u| u.add_role(:single_resource_admin, Badge) }
       stub_request(:get, "https://example.com/image.png").to_return(status: 200, body: tiny_gif_data)
       params = {
         badge: {
@@ -176,7 +172,7 @@ RSpec.describe "/api/badges" do
       }
 
       expect do
-        post api_badges_path, params: params, headers: headers_for(scoped_admin)
+        post api_badges_path, params: params, headers: v1_headers.merge({ "api-key" => scoped_admin_secret.secret })
       end.to change(Badge, :count).by(1)
       expect(response).to have_http_status(:created)
     end
@@ -188,7 +184,7 @@ RSpec.describe "/api/badges" do
     end
 
     it "rejects regular users" do
-      get api_badges_path, headers: headers_for(create(:user))
+      get api_badges_path, headers: v1_headers.merge({ "api-key" => regular_api_secret.secret })
       expect(response).to have_http_status(:unauthorized)
     end
   end

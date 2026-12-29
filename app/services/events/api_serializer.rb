@@ -111,6 +111,9 @@ module Events
         )
 
         payload = event.as_json
+        payload["start_time"] = event.start_time.utc.iso8601(6)
+        payload["end_time"] = event.end_time.utc.iso8601(6)
+        payload["updated_at"] = event.updated_at.utc.iso8601(6)
         payload["banner_image_url"] = event.banner_image_url
         payload["social_image_url"] = event.social_image_url
         payload["parent_event_ids"] = parent_memberships.map(&:parent_event_id)
@@ -126,6 +129,7 @@ module Events
 
     def serialize_single(event, include_admin_details: false, include_signups_count: false)
       payload = serialize_collection([event], include_hierarchy: true).first
+      payload["speakers"] = serialize_speakers(event, include_admin_details: include_admin_details)
       if include_admin_details
         payload["body_markdown"] = event.body_markdown
         payload["pages_count"] = event.pages.count
@@ -260,6 +264,36 @@ module Events
         cover_image_url: event.cover_image.presence&.url,
         banner_image_url: event.banner_image_url,
         status: timing_status(event)
+      }
+    end
+
+    def serialize_speakers(event, include_admin_details: false)
+      event.event_speakers.ordered.includes(user: :roles).map do |speaker|
+        raw_user = speaker.user
+        visible_user = raw_user && !raw_user.spam? && !raw_user.suspended? ? raw_user : nil
+        entry = {
+          id: speaker.id,
+          display_name: speaker.display_name,
+          role: speaker.role,
+          position: speaker.position,
+          status: include_admin_details || visible_user ? speaker.status : "unclaimed",
+          user_id: include_admin_details ? speaker.user_id : visible_user&.id,
+          user: visible_user ? serialize_speaker_user(visible_user) : nil
+        }
+        if include_admin_details
+          entry[:match_confidence] = speaker.match_confidence&.to_f
+          entry[:source_speaker_key] = speaker.source_speaker_key
+        end
+        entry
+      end
+    end
+
+    def serialize_speaker_user(user)
+      {
+        id: user.id,
+        name: user.name,
+        username: user.username,
+        profile_image_90: user.profile_image_90
       }
     end
 

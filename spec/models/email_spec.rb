@@ -1,5 +1,6 @@
 # spec/models/email_spec.rb
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Email, type: :model do
   describe "Associations" do
@@ -17,9 +18,6 @@ RSpec.describe Email, type: :model do
   end
 
   describe "#deliver_to_users" do
-    let!(:user_with_notifications) { create(:user, :with_newsletters) }
-    let!(:user_without_notifications) { create(:user, :without_newsletters) }
-
     before do
       allow(Emails::EnqueueCustomBatchSendWorker).to receive(:perform_async).and_return(true)
     end
@@ -132,16 +130,18 @@ RSpec.describe Email, type: :model do
   end
 
   describe "#deliver_to_test_emails" do
-    let(:email) { create(:email, subject: "Test Subject", body: "Test Body", type_of: "newsletter") }
+    let_it_be(:email, refind: true) do
+      RequestStore.clear!
+      create(:email, subject: "Test Subject", body: "Test Body", type_of: "newsletter")
+    end
+    let_it_be(:user_1) { create(:user, :without_profile, profile_image: nil, email: "test1@example.com") }
+    let_it_be(:user_2) { create(:user, :without_profile, profile_image: nil, email: "test2@example.com") }
 
     before do
       allow(Emails::BatchCustomSendWorker).to receive(:perform_async).and_return(true)
     end
 
     context "when a list of addresses is provided" do
-      let!(:user_1) { create(:user, email: "test1@example.com") }
-      let!(:user_2) { create(:user, email: "test2@example.com") }
-
       it "enqueues a job with the matching users" do
         addresses_string = "test1@example.com, test2@example.com"
         expect(Emails::BatchCustomSendWorker).to receive(:perform_async).with(
@@ -157,10 +157,8 @@ RSpec.describe Email, type: :model do
     end
 
     context "when no addresses are passed in but test_email_addresses is set" do
-      let!(:user_1) { create(:user, email: "tester@example.com") }
-
       it "falls back to using test_email_addresses and enqueues a job" do
-        email.test_email_addresses = "tester@example.com"
+        email.test_email_addresses = user_1.email
         # NOTE: match_array isn't strictly necessary for a single-element array,
         # but using it here for consistency is fine.
         expect(Emails::BatchCustomSendWorker).to receive(:perform_async).with(
@@ -192,26 +190,23 @@ RSpec.describe Email, type: :model do
 
     context "when Customer.io cutover is active" do
       before do
-        create(:user, email: "test1@example.com")
         allow(ForemInstance).to receive(:customerio_email_cutover?).and_return(true)
       end
 
       it "does not enqueue any jobs to BatchCustomSendWorker" do
-        email.deliver_to_test_emails("test1@example.com")
+        email.deliver_to_test_emails(user_1.email)
 
         expect(Emails::BatchCustomSendWorker).not_to have_received(:perform_async)
       end
     end
 
     context "when Customer.io cutover is not active" do
-      let!(:user_1) { create(:user, email: "test1@example.com") }
-
       before do
         allow(ForemInstance).to receive(:customerio_email_cutover?).and_return(false)
       end
 
       it "enqueues a job to BatchCustomSendWorker as before" do
-        email.deliver_to_test_emails("test1@example.com")
+        email.deliver_to_test_emails(user_1.email)
 
         expect(Emails::BatchCustomSendWorker).to have_received(:perform_async).with(
           contain_exactly(user_1.id),
@@ -304,9 +299,13 @@ RSpec.describe Email, type: :model do
   end
 
   describe "Targeting validations" do
-    let(:segment) { create(:audience_segment) }
-    let(:user_query) { create(:user_query, created_by: create(:user)) }
-    let(:event) { create(:event) }
+    let_it_be(:user) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+    let_it_be(:segment) { create(:audience_segment) }
+    let_it_be(:user_query) { create(:user_query, created_by: user) }
+    let_it_be(:event) { create(:event) }
 
     it "is valid with only an audience segment" do
       email = build(:email, status: "draft", audience_segment: segment)
@@ -315,7 +314,7 @@ RSpec.describe Email, type: :model do
 
     it "requires an audience draft to be approved before saving it as an email target" do
       draft = create(:audience_segment, review_state: :draft)
-      draft.segmented_users.create!(user: create(:user))
+      draft.segmented_users.create!(user: user)
       email = build(:email, status: :draft, audience_segment_id: draft.id)
 
       expect(email).not_to be_valid
@@ -357,15 +356,14 @@ RSpec.describe Email, type: :model do
     end
 
     it "prevents activating an email when the audience segment is empty" do
-      empty_segment = create(:audience_segment)
-      email = build(:email, status: "active", audience_segment: empty_segment)
+      email = build(:email, status: "active", audience_segment: segment)
       expect(email).not_to be_valid
       expect(email.errors[:audience_segment_id]).to include("selected segment has no users")
     end
 
     it "allows activating an email when the audience segment has users" do
       populated_segment = create(:audience_segment)
-      populated_segment.segmented_users.create!(user: create(:user))
+      populated_segment.segmented_users.create!(user: user)
       email = build(:email, status: "active", audience_segment: populated_segment)
       expect(email).to be_valid
     end
@@ -373,19 +371,23 @@ RSpec.describe Email, type: :model do
 
   describe "#target_type_label" do
     it "returns the segment name when audience segment is present" do
-      segment = create(:audience_segment, name: "VIP Beta")
+      segment = build_stubbed(:audience_segment, name: "VIP Beta")
       email = build(:email, status: "draft", audience_segment: segment)
       expect(email.target_type_label).to eq("Audience Segment: VIP Beta")
     end
 
     it "returns the query name when user query is present" do
-      query = create(:user_query, name: "Top Writers", created_by: create(:user))
+      query = build_stubbed(
+        :user_query,
+        name: "Top Writers",
+        created_by: build_stubbed(:user, :without_profile, profile_image: nil),
+      )
       email = build(:email, status: "draft", user_query: query)
       expect(email.target_type_label).to eq("User Query: Top Writers")
     end
 
     it "returns the event title when event is present" do
-      event = create(:event, title: "Forem Hackathon")
+      event = build_stubbed(:event, title: "Forem Hackathon")
       email = build(:email, status: "draft", event: event)
       expect(email.target_type_label).to eq("Event: Forem Hackathon")
     end

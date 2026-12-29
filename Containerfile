@@ -1,4 +1,4 @@
-FROM ghcr.io/forem/ruby:3.3.14@sha256:e28bebcb1c3215cf5e243b2164d1c9a19e2a2431ef0fe78c4832c9965e2d0a71 AS base
+FROM ghcr.io/forem/ruby:3.3.14@sha256:c2d4a1a7f33da457ce60a6f0e13b0d282d21d2b0ccd7a6fe32e84e7bc399a2cd AS base
 
 FROM rust:1.85-bullseye as rust-toolchain
 

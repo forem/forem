@@ -1,16 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RelatedCards for organizations" do
-  let(:article) { create(:published_article) }
-  let(:organization) do
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:published_article, user: author) }
+  let_it_be(:organization, refind: true) do
     create(:organization, name: "Temporal", tag_line: "Open-source durable execution",
                           summary: "Durable execution for everyone.", github_username: "temporalio",
                           header_cta: { "text" => "Read the Docs", "url" => "https://docs.temporal.io" })
   end
+  let_it_be(:organization_reference) do
+    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
+  end
 
   before do
     FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
   end
 
   def card_html
@@ -27,6 +34,10 @@ RSpec.describe "RelatedCards for organizations" do
     expect { card_html }.not_to change(Billboard, :count)
 
     html = card_html
+    expect(html.at_css("details[data-related-organization][open] > summary").text).to include("Related organization")
+    expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+    expect(html.at_css("summary .rel-card-frame__meta").text.strip).to eq("Related")
+    expect(html.css("summary [hidden]").map(&:name)).to eq(%w[img span])
     expect(html.text).to include("Related organization", "Temporal", "Durable execution for everyone.", "View page")
     expect(html.text).not_to include("Promoted", "Open-source durable execution", "Read the Docs")
     expect(html.at_css(".follow-action-button")["data-info"]).to include("\"className\":\"Organization\"")
@@ -39,12 +50,21 @@ RSpec.describe "RelatedCards for organizations" do
 
   it "shows public post count rather than drafts or open-source label on standard cards", :aggregate_failures do
     organization.update!(directory_categories: ["open_source"])
-    create(:unpublished_article, organization: organization, user: create(:user))
+    create(:unpublished_article, organization: organization, user: author)
 
     html = card_html
 
     expect(html.text).to include("0 posts")
     expect(html.text).not_to include("1 post", "Open source project")
+  end
+
+  it "pairs the collapsed name with a decorative copy of the organization's logo", :aggregate_failures do
+    html = card_html
+    logo = html.at_css("summary img")
+
+    expect(logo["src"]).to eq(html.at_css(".rel-card__logo")["src"])
+    expect(logo["alt"]).to eq("")
+    expect([logo["width"], logo["height"]]).to eq(%w[36 36])
   end
 
   it "purges the organization's cached cards only once a hide commits", :aggregate_failures do
@@ -82,14 +102,17 @@ RSpec.describe "RelatedCards for organizations" do
   end
 
   context "with a Pro organization" do
+    let_it_be(:pro_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:pro_article, refind: true) do
+      create(:published_article, organization: organization, user: pro_author, title: "Durable MCP Gateway")
+    end
+
     before do
       make_pro(organization)
-      create(:published_article, organization: organization, user: create(:user), title: "Durable MCP Gateway")
     end
 
     it "renders the featured company card, labelled Promoted, and excludes spam-authored posts", :aggregate_failures do
-      spammer = create(:user)
-      spammer.add_role(:spam)
+      spammer = create(:user, :spam, :without_profile, profile_image: nil)
       create(:published_article, organization: organization, user: spammer, title: "Spam Promo Post")
 
       html = card_html
@@ -98,6 +121,9 @@ RSpec.describe "RelatedCards for organizations" do
                                    "Durable MCP Gateway")
       expect(html.text).not_to include("Spam Promo Post")
       expect(html.at_css("[data-promoted-related-card='true']")).to be_present
+      expect(html.at_css("summary .rel-card-frame__collapsed-label strong").text).to eq("Temporal")
+      expect(html.at_css("summary .rel-card-frame__meta").text).to include("Related", "Promoted")
+      expect(html.at_css("summary .crayons-bb__indicator").text).to eq("Promoted")
       expect(html.at_css("a[href^='https://docs.temporal.io']").text).to eq("Read the Docs")
       expect(html.at_css(".follow-action-button")).to be_present
     end

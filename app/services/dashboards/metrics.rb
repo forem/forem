@@ -9,7 +9,7 @@ module Dashboards
     def counts(posts: nil)
       {
         posts: posts || @viewer.articles.from_subforem.full_posts.where(archived: false).count,
-        series: @viewer.collections.non_empty.count,
+        series: @viewer.collections.personal.count,
         followers: @viewer.good_standing_followers_count,
         following_tags: @viewer.cached_followed_tag_names.size,
         following_users: @viewer.following_users_count,

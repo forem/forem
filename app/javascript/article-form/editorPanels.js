@@ -1,3 +1,25 @@
+const panelListenersByRoot = new WeakMap();
+let activePanelListeners;
+
+export function activateEditorPanels(root) {
+  const listeners = root ? panelListenersByRoot.get(root) : undefined;
+  if (activePanelListeners === listeners) return;
+
+  if (activePanelListeners) {
+    document.removeEventListener(
+      'toggle-editor-guide',
+      activePanelListeners.toggleGuide,
+    );
+    document.removeEventListener('keydown', activePanelListeners.closeOnEscape);
+  }
+
+  activePanelListeners = listeners;
+  if (listeners) {
+    document.addEventListener('toggle-editor-guide', listeners.toggleGuide);
+    document.addEventListener('keydown', listeners.closeOnEscape);
+  }
+}
+
 function initializePrompts(panel) {
   const input = panel.querySelector('#ai-chat-input');
   const send = panel.querySelector('#ai-chat-send');
@@ -23,6 +45,11 @@ function initializePrompts(panel) {
 
 // The panels sit outside the Preact form so chat can submit independently.
 export function initializeEditorPanels(root) {
+  if (panelListenersByRoot.has(root)) {
+    activateEditorPanels(root);
+    return;
+  }
+
   const guide = document.querySelector('#editor-guide-sidecar.editor-panel');
   if (!guide) return;
 
@@ -78,8 +105,7 @@ export function initializeEditorPanels(root) {
   }
   // The launcher is server-rendered before the authenticated form mounts.
   launcher?.removeAttribute('disabled');
-  document.addEventListener('toggle-editor-guide', toggleGuide);
-  document.addEventListener('keydown', (event) => {
+  const closeOnEscape = (event) => {
     if (
       active &&
       event.key === 'Escape' &&
@@ -89,5 +115,7 @@ export function initializeEditorPanels(root) {
       event.preventDefault();
       show(null);
     }
-  });
+  };
+  panelListenersByRoot.set(root, { toggleGuide, closeOnEscape });
+  activateEditorPanels(root);
 }

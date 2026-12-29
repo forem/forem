@@ -33,6 +33,7 @@ This document is the source of truth for how Forem's Events system (`Event`, `Ev
    - [Signups & Client-Side Hydration](#signups--client-side-hydration)
    - [Automated Reminder Notifications (`Events::SendNotificationsWorker`)](#automated-reminder-notifications-eventssendnotificationsworker)
    - [Challenges, Auto-Follow Tags & Activity Tracking](#challenges-auto-follow-tags--activity-tracking)
+   - [Challenge Schedule Push](#challenge-schedule-push)
    - [Event-Tagged Articles (`allow_articles`)](#event-tagged-articles-allow_articles)
 7. [Best Practices & Operational Playbooks](#7-best-practices--operational-playbooks)
    - [Nest Livestreams Inside a Main Parent Event](#nest-livestreams-inside-a-main-parent-event)
@@ -356,6 +357,43 @@ For `type_of: :challenge` events:
 - **Challenge entry matching (`Event.challenges_entered_by(tag_names, at:)`)**: Matches published challenges running at `at` whose every tag in `tags_array` is present on a post (`tags_array <@ ARRAY[...]::text[]`), supporting recurring series that reuse the same tags across different time windows.
 - **CDP activity events (`ActivityTrackable`)**: Challenge signups emit `challenge_signed_up` on create and `challenge_unregistered` on destroy with `challenge_id`, `challenge_slug`, and `challenge_title`.
 
+### Challenge Schedule Push
+
+Forem can send schedule snapshots for existing published challenges through the
+Customer.io CDP source. A committed start or end time edit, or publication of an
+existing draft challenge, triggers the push. Draft edits, unrelated edits,
+unpublishing, creating a challenge, and rolled-back writes do not send events.
+Equal start and end times are valid and produce a zero-duration snapshot.
+
+The Segment message is a `track` with `anonymousId: "dev:challenge:<id>"` and no
+`userId` or profile/identify call. The bare event is `challenge_schedule_updated`;
+`Trackable::EventName` prefixes it with `APP_NAME` (default:
+`forem_challenge_schedule_updated`). Its `properties` are:
+
+| Field | Value |
+| --- | --- |
+| `challenge_id` | Positive JSON integer, the Forem Event ID |
+| `start_time`, `end_time` | RFC3339 UTC strings with six fractional digits, matching the Events API |
+| `schedule_version` | Forem Event `updated_at` as an RFC3339 UTC string with six fractional digits; compare to `updated_at` in the Events API |
+
+Core should ignore duplicate or older versions. The sender uses the existing
+`customerio_cdp` entry in `TRACKABLE_ADAPTERS`, `CUSTOMERIO_CDP_WRITE_KEY`,
+optional `CUSTOMERIO_CDP_HOST`, and the admin `customerio_cdp_enabled` setting.
+Deploy and verify the Core receiver on both production fleets and deploy the
+Forem sender before enabling the `challenge_schedule_cdp_push` feature flag,
+which is off by default. Configure the outbound router to match both the
+exact production CDP source and the fully prefixed event name for the Core
+receiver only. Before enabling the flag, use the router's preview (without
+delivering test traffic) to verify that a message matching both conditions
+would route to Core, but an identically named message from a non-production
+source would not. Do not route the event to profile or campaign destinations.
+
+`Trackable::DispatchWorker` waits for CDP's HTTP response for schedule snapshots,
+retries failures, and reports exhausted retries. There is no transactional
+database-to-Sidekiq outbox. Enqueue failures are reported with the challenge ID
+for reconciliation; a process exit in the post-commit enqueue gap can still miss
+an event. CDP acceptance is not confirmation that Core applied the update.
+
 ### Event-Tagged Articles (`allow_articles`)
 
 - When `event.allow_articles?` is `true`, authors can attach `article.event_id = event.id` while `event.published? && event.live?` (or anytime if the author is an Event admin via `Article#acting_as_event_admin?`).
@@ -470,7 +508,7 @@ All Event endpoints are defined in `config/routes/api.rb` (served by `Api::V1::*
 
 | Method & Path | Access | Purpose |
 | --- | --- | --- |
-| `GET /api/events` | Public (published) / Event Admin (all) | List events. Query params: `type_of`, `status` (`published`/`draft`), `q` (title/slug search), `organization_id`, `elevated`, `priority_elevation`, `scope=top_level` (`top_level=true`), `members=true` (`include_hierarchy=true`), `parent_event_id`, `child_event_id`, `page`, `per_page`. |
+| `GET /api/events` | Public (published) / Event Admin (all) | List events. Query params: `type_of`, `status` (`published`/`draft`), `q` (title/slug search), `organization_id`, `elevated`, `priority_elevation`, `scope=top_level` (`top_level=true`), `members=true` (`include_hierarchy=true`), `parent_event_id`, `child_event_id`, `page` (default 1), `per_page` (default 50, max `API_PER_PAGE_MAX` / 1000). |
 | `GET /api/events/:id` | Public (published) / Event Admin (all) | Fetch single event with `parent_events`, `sub_events`, and `schedule`. Event admins also receive `body_markdown`, `pages_count`, `billboards_count`, `tagged_articles_count`, and (with `view_signups`) `signups_count`. |
 | `POST /api/events` | Event Admin (+ clauses if gated fields set) | Create an event (with optional atomic `parent_event_ids`, `sub_event_ids`, or `sub_event_memberships`). Returns `201 Created`. |
 | `PATCH /api/events/:id` | Event Admin (+ clauses if gated/published) | Update an event, remove images (`remove_cover_image`, `remove_banner_image`), or atomically sync hierarchy. Returns `200 OK`. |

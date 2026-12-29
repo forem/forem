@@ -13,6 +13,9 @@ jest.mock('../../subscribeButton', () => ({
   initializeSubscribeButton: jest.fn(),
 }));
 
+const realSetTimeout = setTimeout;
+const flushPage = () => new Promise((resolve) => realSetTimeout(resolve, 0));
+
 /**
  * Builds the DOM for a single comment notification with a (hidden) inline
  * reply form, mirroring app/views/notifications/shared/_comment_box.html.erb.
@@ -53,7 +56,7 @@ function notificationMarkup(commentId) {
   `;
 }
 
-describe('initializeNotifications reply form toggle', () => {
+describe('initializeNotifications', () => {
   let initializeEnhancedCommentTextArea;
 
   beforeEach(() => {
@@ -168,5 +171,107 @@ describe('initializeNotifications reply form toggle', () => {
     expect(form.classList.contains('hidden')).toBe(true);
     expect(toggle.classList.contains('hidden')).toBe(false);
     expect(toggle.classList.contains('inline-flex')).toBe(true);
+  });
+
+  describe('pagination', () => {
+    const pageMarkup =
+      '<div data-notification-id="30">Older notification</div>';
+    const pageResponse = () => ({
+      status: 200,
+      text: () => Promise.resolve(pageMarkup),
+    });
+
+    beforeEach(() => {
+      const list = document.getElementById('articles-list');
+      list.insertAdjacentHTML(
+        'beforeend',
+        '<div class="notifications-paginator" data-pagination-path="/notifications?offset=31"></div>',
+      );
+      list.insertAdjacentHTML(
+        'afterend',
+        '<button id="load-more-button">Load more</button>',
+      );
+    });
+
+    it('does not request the same page again while it is loading', async () => {
+      const requests = [];
+      global.fetch.mockImplementation(
+        () => new Promise((resolve) => requests.push(resolve)),
+      );
+
+      initializeNotifications();
+      const button = document.getElementById('load-more-button');
+      button.click();
+      button.click();
+
+      requests.forEach((resolve) => resolve(pageResponse()));
+      await flushPage();
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(
+        document.querySelectorAll('[data-notification-id="30"]'),
+      ).toHaveLength(1);
+    });
+
+    it('does not append a response to a different page after navigation', async () => {
+      let resolvePage;
+      global.fetch.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePage = resolve;
+          }),
+      );
+
+      initializeNotifications();
+      document.body.innerHTML = '<div id="articles-list">Other page</div>';
+      resolvePage(pageResponse());
+      await flushPage();
+
+      expect(document.getElementById('articles-list').textContent).toBe(
+        'Other page',
+      );
+    });
+
+    it('allows a failed page request to be retried', async () => {
+      global.fetch
+        .mockResolvedValueOnce({ status: 503 })
+        .mockResolvedValueOnce(pageResponse());
+
+      initializeNotifications();
+      await flushPage();
+      document.getElementById('load-more-button').click();
+      await flushPage();
+
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(
+        document.querySelectorAll('[data-notification-id="30"]'),
+      ).toHaveLength(1);
+    });
+
+    it('allows a rejected fetch to be retried', async () => {
+      const error = new Error('Network error');
+      const report = jest.spyOn(console, 'error').mockImplementation(() => {});
+      global.fetch
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(pageResponse());
+
+      try {
+        initializeNotifications();
+        await flushPage();
+        document.getElementById('load-more-button').click();
+        await flushPage();
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(
+          document.querySelectorAll('[data-notification-id="30"]'),
+        ).toHaveLength(1);
+        expect(report).toHaveBeenCalledWith(
+          'Failed to load notifications:',
+          error,
+        );
+      } finally {
+        report.mockRestore();
+      }
+    });
   });
 });

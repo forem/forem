@@ -545,6 +545,97 @@ $column-flex: 1;
   }
 }
 
+// Reserve chart, collapsed table toggle, and Infinity brush heights on article
+// stats pages, which do not carry .dashboard-analytics or load dashboard_page.scss.
+.analytics-container:not(.dashboard-analytics) .graphs .charts-container {
+  min-height: calc(335px + var(--su-2) + 2.5rem + 1px);
+}
+
+.analytics-container:not(.dashboard-analytics):has(#infinity-button[aria-current]) .graphs .charts-container {
+  min-height: calc(335px + 115px + var(--su-2) + 2.5rem + 1px);
+}
+
+.analytics-chart-table {
+  margin-top: var(--su-2);
+  border-top: 1px solid var(--card-border, var(--base-10));
+  padding-top: var(--su-2);
+
+  &__summary {
+    cursor: pointer;
+    font-size: var(--fs-s);
+    font-weight: var(--fw-medium);
+    line-height: 1.5rem;
+    padding-inline: var(--su-1);
+    color: var(--base-70);
+    user-select: none;
+
+    &::marker {
+      color: var(--base-60);
+    }
+
+    &:hover {
+      color: var(--link-color-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+      border-radius: var(--radius);
+    }
+  }
+
+  &__scroll {
+    margin-top: var(--su-2);
+    max-height: 22rem;
+    overflow: auto;
+    border: 1px solid var(--card-border, var(--base-10));
+    border-radius: var(--radius);
+
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: -2px;
+    }
+  }
+
+  &__table {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: normal;
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--card-bg);
+      white-space: nowrap;
+      border-bottom: 1px solid var(--card-border, var(--base-10));
+    }
+
+    tbody {
+      th {
+        font-weight: var(--fw-normal);
+        color: var(--base-90);
+        text-transform: none;
+        font-size: var(--fs-s);
+        white-space: nowrap;
+        border-bottom: 1px solid var(--body-bg);
+        transition: background var(--transition-props);
+      }
+
+      tr:last-child th {
+        border-bottom: none;
+      }
+
+      tr:hover th {
+        background: var(--card-secondary-bg);
+      }
+    }
+
+    td {
+      white-space: nowrap;
+      font-size: var(--fs-s);
+    }
+  }
+}
+
 @media screen and (max-width: $breakpoint-s) {
   .summary-stats {
     grid-template-columns: 1fr;

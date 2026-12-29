@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: :worker do
   include ActiveSupport::Testing::TimeHelpers
@@ -11,19 +12,22 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
     # Use memory store for tests to ensure cache operations work
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     Rails.cache.clear
+    MemoryFirstCache.clear
   end
 
   describe "#perform" do
     context "when organization has tracking enabled" do
-      let(:organization) do
+      let_it_be(:organization, refind: true) do
+        RequestStore.clear!
         create(:organization,
                ideal_daily_promoted_billboard_impressions: 1000,
                past_24_hours_promoted_billboard_impressions: 0,
                currently_paused_promotional_billboards: false)
       end
 
-      let(:billboard) { create(:billboard, organization: organization) }
+      let_it_be(:billboard, refind: true) { create(:billboard, organization: organization) }
 
+      # rubocop:disable RSpec/NestedGroups
       context "when impressions are within limit" do
         before do
           # Create impressions within the past 24 hours (1500 impressions, which is less than 2x 1000)
@@ -46,22 +50,15 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
                  created_at: now - 25.hours)
         end
 
-        it "updates past 24 hours impressions and does not pause" do
+        it "updates past 24 hours impressions, does not pause, and caches an empty paused list",
+           :aggregate_failures do
           travel_to(now) do
             worker.perform
 
             organization.reload
             expect(organization.past_24_hours_promoted_billboard_impressions).to eq(1500)
             expect(organization.currently_paused_promotional_billboards).to be(false)
-          end
-        end
-
-        it "caches empty list of paused organization IDs" do
-          travel_to(now) do
-            worker.perform
-
-            paused_ids = described_class.paused_organization_ids
-            expect(paused_ids).to be_empty
+            expect(described_class.paused_organization_ids).to be_empty
           end
         end
       end
@@ -81,22 +78,15 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
                  created_at: now - 6.hours)
         end
 
-        it "updates past 24 hours impressions and pauses promotional billboards" do
+        it "updates past 24 hours impressions, pauses promotional billboards, and caches the paused ID",
+           :aggregate_failures do
           travel_to(now) do
             worker.perform
 
             organization.reload
             expect(organization.past_24_hours_promoted_billboard_impressions).to eq(2500)
             expect(organization.currently_paused_promotional_billboards).to be(true)
-          end
-        end
-
-        it "caches the paused organization ID" do
-          travel_to(now) do
-            worker.perform
-
-            paused_ids = described_class.paused_organization_ids
-            expect(paused_ids).to contain_exactly(organization.id)
+            expect(described_class.paused_organization_ids).to contain_exactly(organization.id)
           end
         end
       end
@@ -135,21 +125,13 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
                  created_at: now - 12.hours)
         end
 
-        it "unpauses the organization" do
+        it "unpauses the organization and removes it from the cached paused list", :aggregate_failures do
           travel_to(now) do
             worker.perform
 
             organization.reload
             expect(organization.currently_paused_promotional_billboards).to be(false)
-          end
-        end
-
-        it "removes organization from cached paused list" do
-          travel_to(now) do
-            worker.perform
-
-            paused_ids = described_class.paused_organization_ids
-            expect(paused_ids).to be_empty
+            expect(described_class.paused_organization_ids).to be_empty
           end
         end
       end
@@ -209,6 +191,7 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
           end
         end
       end
+      # rubocop:enable RSpec/NestedGroups
     end
 
     context "when organization has no tracking enabled" do
@@ -287,7 +270,7 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
                created_at: now - 3.hours)
       end
 
-      it "processes only organizations with tracking enabled" do
+      it "processes only organizations with tracking enabled and caches only paused IDs", :aggregate_failures do
         travel_to(now) do
           worker.perform
 
@@ -303,28 +286,22 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
 
           expect(org3.past_24_hours_promoted_billboard_impressions).to eq(0)
           expect(org3.currently_paused_promotional_billboards).to be(false)
-        end
-      end
 
-      it "caches only paused organization IDs" do
-        travel_to(now) do
-          worker.perform
-
-          paused_ids = described_class.paused_organization_ids
-          expect(paused_ids).to contain_exactly(org1.id)
+          expect(described_class.paused_organization_ids).to contain_exactly(org1.id)
         end
       end
     end
 
     context "when cache expires" do
-      let(:organization) do
+      let_it_be(:organization, refind: true) do
+        RequestStore.clear!
         create(:organization,
                ideal_daily_promoted_billboard_impressions: 1000,
                past_24_hours_promoted_billboard_impressions: 0,
                currently_paused_promotional_billboards: false)
       end
 
-      let(:billboard) { create(:billboard, organization: organization) }
+      let_it_be(:billboard, refind: true) { create(:billboard, organization: organization) }
 
       before do
         create(:billboard_event,
@@ -406,4 +383,3 @@ RSpec.describe Organizations::TrackPromotionalBillboardImpressionsWorker, type: 
     end
   end
 end
-

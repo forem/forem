@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::Delete, type: :service do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def create(name, *traits, **options)
     if name == :user
@@ -141,7 +146,7 @@ RSpec.describe Users::Delete, type: :service do
 
   it "deletes user's follows, content, podcasts, activity, memberships, and reactions without busting caches inline",
      :aggregate_failures do
-    other_user = create(:user, :without_profile, :trusted)
+    other_user.add_role(:trusted)
     create(:follow, follower: user, followable: other_user)
     create(:follow, followable: user, follower: other_user)
     article = create(:article, user: user)
@@ -176,7 +181,6 @@ RSpec.describe Users::Delete, type: :service do
 
   it "preserves audit_logs, ai_audits, and favorited content while nullifying user references",
      :aggregate_failures do
-    other_user = create(:user, :without_profile)
     audit_log = create(:audit_log, user: user)
     ai_audit = create(:ai_audit, affected_user_id: user.id)
     article = create(:article, user: other_user, favorited_by_user: user, favorited_at: Time.current)
@@ -196,8 +200,6 @@ RSpec.describe Users::Delete, type: :service do
   # check that all the associated records are being destroyed,
   # except for those that are kept explicitly (kept_associations)
   describe "deleting associations" do
-    let(:user) { create(:user, :trusted, :with_identity, identities: ["github"]) }
-    let(:other_user) { create(:user, :without_profile) }
     let(:blocked_user) { create(:user, :without_profile) }
     let(:other_article) do
       create(:article, :with_user_subscription_tag_role_user, user: other_user, with_user_subscription_tag: true)
@@ -242,6 +244,7 @@ RSpec.describe Users::Delete, type: :service do
         created_podcasts
         draft_audience_segments
         draft_surveys
+        event_speakers
         favorited_articles
         favorited_comments
         feed_events
@@ -267,6 +270,9 @@ RSpec.describe Users::Delete, type: :service do
     before do
       omniauth_mock_github_payload
       allow(Settings::Authentication).to receive(:providers).and_return(Authentication::Providers.available)
+      user.add_role(:trusted)
+      auth = OmniAuth.config.mock_auth[:github]
+      create(:identity, user: user, provider: "github", uid: auth.uid, auth_data_dump: auth)
     end
 
     def create_associations(names)
@@ -340,7 +346,7 @@ RSpec.describe Users::Delete, type: :service do
 
   context "when the user was suspended" do
     it "stores a hash of the username so the user can't sign up again" do
-      user = create(:user, :suspended)
+      user.add_role(:suspended)
       expect do
         described_class.call(user)
       end.to change(Users::SuspendedUsername, :count).by(1)
@@ -349,7 +355,7 @@ RSpec.describe Users::Delete, type: :service do
 
   context "when the user was a spammer" do
     it "stores a hash of the username so the user can't sign up again" do
-      user = create(:user, :spam)
+      user.add_role(:spam)
       expect do
         described_class.call(user)
       end.to change(Users::SuspendedUsername, :count).by(1)

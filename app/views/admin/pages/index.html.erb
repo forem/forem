@@ -52,7 +52,9 @@
       </div>
       <div class="ml-auto flex gap-2">
         <%= link_to "Edit", edit_admin_page_path(page.id), class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
-        <%= link_to "Fork", new_admin_page_path(page: page.id), class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
+        <% unless page.embed_html? %>
+          <%= link_to "Fork", new_admin_page_path(page: page.id), class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
+        <% end %>
       </div>
     </div>
   <% end %>

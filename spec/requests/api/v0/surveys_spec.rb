@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
+# Shared empty-state/404 read cases for Api::SurveysController live in spec/requests/api/v1/surveys_spec.rb.
 RSpec.describe "Api::V0::Surveys" do
-  let(:api_secret) { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)) }
-  let(:user) { api_secret.user }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:voter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_voter) { create(:user, :without_profile, profile_image: nil) }
   let(:auth_headers) { { "api-key" => api_secret.secret } }
 
   describe "GET /api/surveys" do
@@ -52,30 +56,20 @@ RSpec.describe "Api::V0::Surveys" do
           "survey_type_of", "created_at", "updated_at"
         )
       end
-
-      it "returns empty array when no surveys exist" do
-        get api_surveys_path, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq([])
-      end
     end
   end
 
   describe "GET /api/surveys/:id_or_slug" do
     context "when unauthenticated" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get api_survey_path(survey.id)
+        get api_survey_path(1)
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authenticated but not admin" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get api_survey_path(survey.id), headers: auth_headers
+        get api_survey_path(1), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -112,11 +106,6 @@ RSpec.describe "Api::V0::Surveys" do
         expect(json_response["active"]).to be(false)
       end
 
-      it "returns 404 for nonexistent survey" do
-        get api_survey_path("nonexistent"), headers: auth_headers
-        expect(response).to have_http_status(:not_found)
-      end
-
       it "returns survey by id with nested polls and options and expected fields", :aggregate_failures do
         poll
         get api_survey_path(survey.id), headers: auth_headers
@@ -151,19 +140,15 @@ RSpec.describe "Api::V0::Surveys" do
 
   describe "GET /api/surveys/:id_or_slug/poll_votes" do
     context "when unauthenticated" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get poll_votes_api_survey_path(survey.id)
+        get poll_votes_api_survey_path(1)
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authenticated but not admin" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get poll_votes_api_survey_path(survey.id), headers: auth_headers
+        get poll_votes_api_survey_path(1), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -171,13 +156,11 @@ RSpec.describe "Api::V0::Surveys" do
     context "when authenticated" do
       let(:survey) { create(:survey) }
       let(:poll) { create(:poll, survey: survey, article: nil) }
-      let(:voter) { create(:user, :without_profile, profile_image: nil) }
 
       before { user.add_role(:admin) }
 
       it "returns poll votes with expected fields, paginates, and filters by after", :aggregate_failures do
         first_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voter)
-        other_voter = create(:user, :without_profile, profile_image: nil)
         second_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: other_voter)
 
         get poll_votes_api_survey_path(survey.id), headers: auth_headers
@@ -204,36 +187,20 @@ RSpec.describe "Api::V0::Surveys" do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.pluck("id")).to eq([second_vote.id])
       end
-
-      it "returns empty array for survey with no votes" do
-        poll
-        get poll_votes_api_survey_path(survey.id), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq([])
-      end
-
-      it "returns 404 for nonexistent survey" do
-        get poll_votes_api_survey_path("nonexistent"), headers: auth_headers
-        expect(response).to have_http_status(:not_found)
-      end
     end
   end
 
   describe "GET /api/surveys/:id_or_slug/poll_text_responses" do
     context "when unauthenticated" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get poll_text_responses_api_survey_path(survey.id)
+        get poll_text_responses_api_survey_path(1)
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authenticated but not admin" do
-      let!(:survey) { create(:survey) }
-
       it "returns unauthorized" do
-        get poll_text_responses_api_survey_path(survey.id), headers: auth_headers
+        get poll_text_responses_api_survey_path(1), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -241,13 +208,11 @@ RSpec.describe "Api::V0::Surveys" do
     context "when authenticated" do
       let(:survey) { create(:survey) }
       let(:text_poll) { create(:poll, :text_input, survey: survey, article: nil) }
-      let(:voter) { create(:user, :without_profile, profile_image: nil) }
 
       before { user.add_role(:admin) }
 
       it "returns text responses with expected fields, paginates, and filters by after", :aggregate_failures do
         first_response = create(:poll_text_response, poll: text_poll, user: voter, text_content: "Great survey!")
-        other_voter = create(:user, :without_profile, profile_image: nil)
         second_response = create(:poll_text_response, poll: text_poll, user: other_voter, text_content: "Another")
 
         get poll_text_responses_api_survey_path(survey.id), headers: auth_headers
@@ -272,18 +237,6 @@ RSpec.describe "Api::V0::Surveys" do
         get poll_text_responses_api_survey_path(survey.id), params: { after: first_response.id }, headers: auth_headers
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.pluck("id")).to eq([second_response.id])
-      end
-
-      it "returns empty array for survey with no text responses" do
-        text_poll
-        get poll_text_responses_api_survey_path(survey.id), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq([])
-      end
-
-      it "returns 404 for nonexistent survey" do
-        get poll_text_responses_api_survey_path("nonexistent"), headers: auth_headers
-        expect(response).to have_http_status(:not_found)
       end
     end
   end
@@ -355,14 +308,14 @@ RSpec.describe "Api::V0::Surveys" do
 
     context "when unauthenticated" do
       it "returns unauthorized" do
-        patch api_survey_path(survey.id), params: { survey: { title: "New Title" } }
+        patch api_survey_path(1), params: { survey: { title: "New Title" } }
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authenticated but not admin" do
       it "returns unauthorized" do
-        patch api_survey_path(survey.id), params: { survey: { title: "New Title" } }, headers: auth_headers
+        patch api_survey_path(1), params: { survey: { title: "New Title" } }, headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -433,14 +386,14 @@ RSpec.describe "Api::V0::Surveys" do
 
     context "when unauthenticated" do
       it "returns unauthorized" do
-        delete api_survey_path(survey.id)
+        delete api_survey_path(1)
         expect(response).to have_http_status(:unauthorized)
       end
     end
 
     context "when authenticated but not admin" do
       it "returns unauthorized" do
-        delete api_survey_path(survey.id), headers: auth_headers
+        delete api_survey_path(1), headers: auth_headers
         expect(response).to have_http_status(:unauthorized)
       end
     end

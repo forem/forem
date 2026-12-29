@@ -201,47 +201,47 @@ function initFilter() {
   }
 }
 
-function initPagination() {
+const pendingPaginators = new WeakSet();
+
+async function initPagination() {
   // paginators appear after each block of HTML notifications sent by the server
-  const paginators = document.getElementsByClassName('notifications-paginator');
-  if (paginators && paginators.length > 0) {
-    const paginator = paginators[paginators.length - 1];
+  const container = document.getElementById('articles-list');
+  const paginators = container?.getElementsByClassName(
+    'notifications-paginator',
+  );
+  const paginator = paginators?.[paginators.length - 1];
+  if (!paginator || pendingPaginators.has(paginator)) return;
 
-    if (paginator) {
-      window
-        .fetch(paginator.dataset.paginationPath, {
-          method: 'GET',
-          credentials: 'same-origin',
-        })
-        .then((response) => {
-          if (response.status === 200) {
-            response.text().then((html) => {
-              const markup = html.trim();
+  pendingPaginators.add(paginator);
+  try {
+    const response = await window.fetch(paginator.dataset.paginationPath, {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    if (response.status !== 200) return;
 
-              if (markup) {
-                const container = document.getElementById('articles-list');
+    const markup = (await response.text()).trim();
+    if (!container.isConnected || !container.contains(paginator)) return;
 
-                const newNotifications = document.createElement('div');
-                newNotifications.innerHTML = markup;
-
-                paginator.remove();
-                container.append(newNotifications);
-
-                initReactions();
-              } else {
-                // no more notifications to load, we hide the load more wrapper
-                const button = document.getElementById('load-more-button');
-                if (button) {
-                  button.style.display = 'none';
-                }
-                paginator.remove();
-              }
-
-              initializeSubscribeButton();
-            });
-          }
-        });
+    paginator.remove();
+    if (markup) {
+      const newNotifications = document.createElement('div');
+      newNotifications.innerHTML = markup;
+      container.append(newNotifications);
+      initReactions();
+    } else {
+      // no more notifications to load, we hide the load more wrapper
+      const button = document.getElementById('load-more-button');
+      if (button) {
+        button.style.display = 'none';
+      }
     }
+
+    initializeSubscribeButton();
+  } catch (error) {
+    console.error('Failed to load notifications:', error);
+  } finally {
+    pendingPaginators.delete(paginator);
   }
 }
 

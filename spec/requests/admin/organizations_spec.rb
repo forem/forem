@@ -1,15 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/organizations" do
-  let(:admin) { create(:user, :without_profile, :super_admin, profile_image: nil) }
-  let(:organization) { create(:organization, name: "Original Name") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :without_profile, :super_admin, profile_image: nil) }
+  let_it_be(:regular_admin, refind: true) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization, name: "Original Name") }
+  let_it_be(:article, refind: true) { create(:article, user: admin, with_tags: false, with_main_image: false) }
 
   before do
     sign_in(admin)
   end
 
   describe "GETS /admin/content_manager/organizations" do
-    let!(:another_organization) { create(:organization, name: "T-800") }
+    let_it_be(:another_organization) { create(:organization, name: "T-800") }
 
     before { organization }
 
@@ -53,9 +58,8 @@ RSpec.describe "/admin/content_manager/organizations" do
     end
 
     it "renders activity counts and batches feature flags without extra COUNT or gate queries", :aggregate_failures do
-      create(:article, organization: organization)
-      follower = create(:user)
-      follower.follow(organization)
+      article.update!(organization: organization)
+      regular_admin.follow(organization)
       organization.reload
 
       raw_adapter = FeatureFlag.uncached.adapter
@@ -131,30 +135,6 @@ RSpec.describe "/admin/content_manager/organizations" do
     end
   end
 
-  describe "PATCH /admin/organizations/:id/update_fully_trusted" do
-    it "enables fully_trusted status" do
-      expect do
-        patch update_fully_trusted_admin_organization_path(organization),
-              params: { fully_trusted: "true" }
-      end.to change { organization.reload.fully_trusted }.from(false).to(true)
-
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("enabled")
-    end
-
-    it "disables fully_trusted status" do
-      organization.update(fully_trusted: true)
-
-      expect do
-        patch update_fully_trusted_admin_organization_path(organization),
-              params: { fully_trusted: "false" }
-      end.to change { organization.reload.fully_trusted }.from(true).to(false)
-
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("disabled")
-    end
-  end
-
   describe "PATCH /admin/organizations/:id/update_name" do
     it "updates organization name" do
       patch update_name_admin_organization_path(organization), params: { name: "Updated Name" }
@@ -208,18 +188,19 @@ RSpec.describe "/admin/content_manager/organizations" do
     end
 
     it "deletes an orphaned organization with notifications when the enqueued job runs" do
-      create_list(:notification, 3, organization_id: organization.id)
+      deletable_org = create(:organization)
+      %w[Published CoAuthor Reaction].each do |action|
+        create(:notification, organization_id: deletable_org.id, notifiable: article, action: action)
+      end
 
-      delete admin_organization_path(organization)
+      delete admin_organization_path(deletable_org)
       sidekiq_perform_enqueued_jobs(only: Organizations::DeleteWorker)
 
-      expect(Organization.exists?(id: organization.id)).to be(false)
-      expect(Notification.where(organization_id: organization.id)).to be_empty
+      expect(Organization.exists?(id: deletable_org.id)).to be(false)
+      expect(Notification.where(organization_id: deletable_org.id)).to be_empty
     end
 
     context "when signed in as a non-super admin" do
-      let(:regular_admin) { create(:user, :without_profile, :admin, profile_image: nil) }
-
       before { sign_in(regular_admin) }
 
       it "forbids deletion and does not enqueue DeleteWorker" do

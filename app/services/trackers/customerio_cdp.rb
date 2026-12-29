@@ -10,6 +10,8 @@ module Trackers
     # Customer.io CDP does not implement analytics-ruby's default /v1/import
     # path (404); its Segment-compatible batch endpoint is /v1/batch.
     BATCH_PATH = "/v1/batch".freeze
+    CHALLENGE_SCHEDULE_EVENT = "challenge_schedule_updated".freeze
+    DeliveryError = Class.new(StandardError)
     # Events that fire after the user row is destroyed. Straggler events for
     # deleted users are otherwise dropped (they could resurrect state after a
     # GDPR erasure), so these are the only ones that deliver without a live
@@ -25,20 +27,21 @@ module Trackers
         Settings::General.customerio_cdp_enabled(subforem_id: Subforem.cached_default_id)
     end
 
-    # Identity follows the Segment spec: every call carries a stable
+    # User events follow the Segment spec: each call carries a stable
     # anonymous_id ("dev:<DEV user id>"), plus user_id set to the canonical
     # MLH (Core) user id once the account is linked — sending both stitches
     # the pre-link anonymous history onto the person downstream. Email is
     # never an identity field; it travels in properties only.
     def track(event_name:, user_ids:, properties:, timestamp: nil)
+      event = Trackable::EventName.prefixed(event_name)
+      return track_challenge_schedule(event, properties, timestamp) if event_name == CHALLENGE_SCHEDULE_EVENT
+
       destructive = DESTRUCTIVE_EVENTS.include?(event_name)
       ids = deliverable_ids(Array.wrap(user_ids), destructive)
       # Send-time lookup so the link is current; for destructive events the
       # identity row died with the user, so the payload's pre-destruction
       # capture is the fallback.
       linked_uids = Identity.where(provider: "mlh", user_id: ids).pluck(:user_id, :uid).to_h
-
-      event = Trackable::EventName.prefixed(event_name)
 
       ids.each do |id|
         attributes = {
@@ -55,6 +58,24 @@ module Trackers
 
     private
 
+    def track_challenge_schedule(event, properties, timestamp)
+      anonymous_id = "dev:challenge:#{properties.fetch('challenge_id')}"
+      batch_item = Segment::Analytics::FieldParser.parse_for_track(
+        anonymous_id: anonymous_id,
+        event: event,
+        properties: properties,
+        timestamp: timestamp,
+        message_id: Digest::SHA256.hexdigest("#{event}:#{anonymous_id}:#{properties.fetch('schedule_version')}"),
+      )
+      transport = Segment::Analytics::Transport.new(**cdp_endpoint, retries: 1)
+      response = transport.send(ApplicationConfig["CUSTOMERIO_CDP_WRITE_KEY"], [batch_item]) # rubocop:disable Style/Send
+      return if response.status == 200
+
+      raise DeliveryError, "Customer.io CDP batch delivery failed (status #{response.status})"
+    ensure
+      transport&.shutdown
+    end
+
     def deliverable_ids(ids, destructive)
       return ids if destructive
 
@@ -64,9 +85,12 @@ module Trackers
     def client
       @client ||= Segment::Analytics.new(
         write_key: ApplicationConfig["CUSTOMERIO_CDP_WRITE_KEY"],
-        host: ApplicationConfig["CUSTOMERIO_CDP_HOST"].presence || DEFAULT_HOST,
-        path: BATCH_PATH,
+        **cdp_endpoint,
       )
+    end
+
+    def cdp_endpoint
+      { host: ApplicationConfig["CUSTOMERIO_CDP_HOST"].presence || DEFAULT_HOST, path: BATCH_PATH }
     end
   end
 end

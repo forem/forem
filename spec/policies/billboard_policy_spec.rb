@@ -1,12 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe BillboardPolicy, type: :policy do
-  let(:user) { create(:user) }
-  let(:allowed) { [] }
+  let_it_be(:restricted_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: Billboard).tap do |admin|
+      SubPermissions.update_grant(user: admin, resource_type: "Billboard",
+                                  sub_permissions: SubPermissions.build(allow: []))
+    end
+  end
+  let(:user) { restricted_user }
+  let(:allowed) { nil }
 
   def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
     if name == :billboard && !options.key?(:organization) && !options.key?(:organization_id)
       options = options.merge(organization: nil)
     end
@@ -14,7 +20,8 @@ RSpec.describe BillboardPolicy, type: :policy do
   end
 
   before do
-    user.add_role(:single_resource_admin, Billboard)
+    next if allowed.nil?
+
     SubPermissions.update_grant(user: user, resource_type: "Billboard",
                                 sub_permissions: SubPermissions.build(allow: allowed))
     user.reload
@@ -43,7 +50,7 @@ RSpec.describe BillboardPolicy, type: :policy do
   end
 
   describe "changing an unapproved billboard" do
-    let(:billboard) { create(:billboard, approved: false, published: false) }
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: false, published: false, organization: nil) }
 
     it "needs nothing to edit its content" do
       billboard.assign_attributes(body_markdown: "New copy", name: "New name", placement_area: "post_comments")
@@ -72,7 +79,7 @@ RSpec.describe BillboardPolicy, type: :policy do
   end
 
   describe "changing an approved billboard" do
-    let(:billboard) { create(:billboard, approved: true, published: true) }
+    let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: true, organization: nil) }
 
     it "needs nothing when nothing changes" do
       billboard.assign_attributes(approved: true, published: true, body_markdown: billboard.body_markdown)
@@ -132,7 +139,7 @@ RSpec.describe BillboardPolicy, type: :policy do
     end
 
     context "when it is approved but unpublished" do
-      let(:billboard) { create(:billboard, approved: true, published: false) }
+      let_it_be(:billboard, refind: true) { create(:billboard, approved: true, published: false, organization: nil) }
 
       it "needs publish to publish it" do
         billboard.published = true
@@ -149,8 +156,10 @@ RSpec.describe BillboardPolicy, type: :policy do
   end
 
   describe "changing a billboard that belongs to an Event" do
-    let(:event) { create(:event) }
-    let(:billboard) { create(:billboard, event: event, approved: false, published: true) }
+    let_it_be(:event) { create(:event) }
+    let_it_be(:billboard, refind: true) do
+      create(:billboard, event: event, approved: false, published: true, organization: nil)
+    end
 
     it "needs modify_approved to edit its content even though it is unapproved" do
       billboard.body_markdown = "Swapped before the broadcast worker approves it"
@@ -204,13 +213,13 @@ RSpec.describe BillboardPolicy, type: :policy do
   end
 
   describe "moving a billboard between campaigns" do
-    let(:live_campaign) { BillboardCampaign.create!(name: "Live", max_impressions_count: 1_000) }
-    let(:quiet_campaign) { BillboardCampaign.create!(name: "Quiet", max_impressions_count: 1_000) }
-    let(:draft) { create(:billboard, approved: false, published: false) }
+    let_it_be(:live_campaign) { BillboardCampaign.create!(name: "Live", max_impressions_count: 1_000) }
+    let_it_be(:quiet_campaign) { BillboardCampaign.create!(name: "Quiet", max_impressions_count: 1_000) }
+    let_it_be(:draft, refind: true) { create(:billboard, approved: false, published: false, organization: nil) }
 
-    before do
-      create(:billboard, approved: true, published: true, billboard_campaign: live_campaign)
-      create(:billboard, approved: false, published: false, billboard_campaign: quiet_campaign)
+    before_all do
+      create(:billboard, approved: true, published: true, billboard_campaign: live_campaign, organization: nil)
+      create(:billboard, approved: false, published: false, billboard_campaign: quiet_campaign, organization: nil)
     end
 
     it "needs modify_approved to join a campaign with a live billboard" do

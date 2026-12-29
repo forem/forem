@@ -28,7 +28,7 @@ class LiquidEmbedsController < ApplicationController
     tag_class = Liquid::Template.tags[tag_name]
     raise ActionController::RoutingError, "Not Found" unless embeddable_tag_class?(tag_class)
 
-    parse_context = Liquid::ParseContext.new
+    parse_context = Liquid::ParseContext.new(liquid_embed: true)
     node = tag_class.parse(tag_name, markup, parse_context.new_tokenizer(""), parse_context)
     node.render(Liquid::Context.new)
   end
@@ -42,6 +42,7 @@ class LiquidEmbedsController < ApplicationController
   def embeddable_tag_class?(tag_class)
     tag_class.is_a?(Class) &&
       tag_class < LiquidTagBase &&
+      tag_class != PageTag &&
       !(tag_class <= Liquid::Block)
   end
 

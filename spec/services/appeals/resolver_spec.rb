@@ -1,11 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Appeals::Resolver do
-  let(:user) { insert_user("appellant") }
-  let(:admin) { insert_user("admin") }
-  let(:article) { insert_article }
-  let(:appeal) { create(:flag_appeal, user: user, appealable: article) }
-  let(:mascot) { insert_user("mascot") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { insert_user("appellant") }
+  let_it_be(:admin, refind: true) { insert_user("admin") }
+  let_it_be(:mascot, refind: true) { insert_user("mascot") }
+  let_it_be(:article, refind: true) { insert_article(owner: user) }
+  let_it_be(:appeal_record, refind: true) { create(:flag_appeal, user: user, appealable: article) }
+  let(:appeal) do
+    appeal_record.tap do |record|
+      record.association(:user).target = user
+      record.association(:appealable).target = article
+    end
+  end
+
+  before { allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id) }
 
   def insert_user(prefix = "user")
     now = Time.current
@@ -85,8 +96,7 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe ".approve" do
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    before_all do
       user.add_role(:suspended)
       user.add_role(:spam)
       insert_vomit_reaction(reactor: mascot, reactable: article)
@@ -261,10 +271,7 @@ RSpec.describe Appeals::Resolver do
       Note.create!(noteable: user, author: admin, reason: reason, content: "by a moderator", created_at: at)
     end
 
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
-      user.add_role(:suspended)
-    end
+    before_all { user.add_role(:suspended) }
 
     it "approves when only the automation restricted the user" do
       automatic_block!(at: 1.day.ago)
@@ -369,10 +376,10 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe "republishing on approval" do
+    before_all { user.add_role(:suspended) }
+
     before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
       allow(Articles::BustMultipleCachesWorker).to receive(:perform_async)
-      user.add_role(:suspended)
     end
 
     def unpublished_article(**attrs)
@@ -518,8 +525,7 @@ RSpec.describe Appeals::Resolver do
   end
 
   describe ".auto_approvable? with legacy automatic_spam notes and confirmed article flags" do
-    before do
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+    before_all do
       Note.create!(
         author_id: mascot.id,
         noteable: user,
@@ -608,6 +614,66 @@ RSpec.describe Appeals::Resolver do
       expect(user_appeal.reload.status).to eq("open")
       expect(user.reload.spam?).to be(true)
       expect(Reaction.exists?(confirmed_vomit.id)).to be(true)
+    end
+  end
+
+  describe ".auto_approvable? once-per-account cap" do
+    before_all do
+      user.add_role(:spam)
+      AuditLog.create!(
+        category: "spam.automatic_block",
+        slug: "automatic_spam",
+        data: { action: "automatic_spam", target_user_id: user.id, reason: "profile_moderation" },
+        created_at: 2.minutes.ago,
+      )
+    end
+
+    it "returns false when the user already has a prior automatically approved appeal" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
+      expect(described_class.approve(appeal: second_appeal)).to be(false)
+      expect(second_appeal.reload.status).to eq("open")
+    end
+
+    it "still allows manual admin approval after a prior automatic approval" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.approve(appeal: second_appeal, admin: admin)).to be(true)
+      expect(second_appeal.reload.status).to eq("approved")
+      expect(user.reload.spam?).to be(false)
+    end
+
+    it "still allows automated approval when the only prior approved appeal was resolved by an admin" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: admin,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(true)
+    end
+
+    it "skips the system repeat cap when check_repeat_cap is false (delegated actors)" do
+      create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: nil,
+                           created_at: 2.days.ago, updated_at: 2.days.ago)
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
+      expect(described_class.auto_approvable?(second_appeal, check_repeat_cap: false)).to be(true)
+    end
+
+    it "fails closed to human review if a prior approving admin was deleted and resolved_by_id was nullified" do
+      deleted_admin = insert_user("deleted_admin")
+      prior = create(:flag_appeal, user: user, appealable: user, status: :approved, resolved_by: deleted_admin,
+                                   created_at: 2.days.ago, updated_at: 2.days.ago)
+      User.where(id: deleted_admin.id).delete_all
+      expect(prior.reload.resolved_by_id).to be_nil
+
+      second_appeal = create(:flag_appeal, user: user, appealable: user)
+      expect(described_class.auto_approvable?(second_appeal)).to be(false)
     end
   end
 end

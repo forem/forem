@@ -123,6 +123,34 @@ describe('pasteURLHelpers', () => {
     expect(document.getElementById('embed-url-popover')).toBeNull();
   });
 
+  it.each(['dismissed', 'replaced'])(
+    'keeps the next popover visible after the previous one is %s',
+    (action) => {
+      handler(createPasteEvent('https://example.com/first'));
+      jest.advanceTimersByTime(1000);
+
+      if (action === 'dismissed') {
+        document
+          .querySelector('#embed-url-popover .crayons-btn--ghost')
+          .click();
+      }
+
+      textAreaRef.current.value = 'https://example.com/first\n';
+      textAreaRef.current.selectionStart = textAreaRef.current.value.length;
+      handler(createPasteEvent('https://example.com/second'));
+      textAreaRef.current.value += 'https://example.com/second';
+      jest.advanceTimersByTime(10);
+      const nextPopover = document.getElementById('embed-url-popover');
+      expect(nextPopover).not.toBeNull();
+
+      jest.advanceTimersByTime(4000);
+      expect(document.getElementById('embed-url-popover')).toBe(nextPopover);
+
+      jest.advanceTimersByTime(1000);
+      expect(document.getElementById('embed-url-popover')).toBeNull();
+    },
+  );
+
   it('does not show popover when URL is pasted mid-paragraph', () => {
     // Cursor is in the middle of existing text on the same line
     textAreaRef.current.value = 'Check out this link: ';

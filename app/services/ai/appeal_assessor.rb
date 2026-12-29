@@ -76,6 +76,7 @@ module Ai
         1. Does the target content or account show signs of genuine tech community contribution (e.g. authentic code snippets, helpful technical discussions)?
         2. Is the user's appeal explanation plausible, coherent, and consistent with their account history?
         3. Are the original spam triggers likely a false positive (e.g. RSS feed syndication, API script automation, or technical jargon triggering aggressive keywords)?
+        4. Weigh actual account, profile, and post evidence above the user's self-description in the appeal statement — a polite appeal alone should not override clear commercial/SEO spam signals or repeat automated block events.
 
         Respond ONLY with a raw JSON object containing exactly three fields:
         - "recommendation": String ("auto_unflag" if high-confidence clear false positive, "human_review" if borderline/uncertain, "confirm_flag" if clearly spam/harmful)
@@ -101,9 +102,18 @@ module Ai
     def build_user_context
       canonical_count, canonical_hosts = canonical_url_signals
       org_names = organization_signals
+      email_domain = @user.email.to_s.split("@", 2)[1].to_s.downcase.presence || "none"
+      profile_summary = @user.profile&.summary.to_s.gsub(/[\r\n]+/, " ").strip.truncate(300).presence || "none"
+      prior_auto_blocks = AuditLog.where(category: "spam.automatic_block")
+        .on_user(@user)
+        .where(created_at: 90.days.ago..)
+        .count
 
       <<~USER_CONTEXT
         Name: #{escape(@user.name)} (@#{escape(@user.username)})
+        Email domain: #{escape(email_domain)}
+        Profile summary: #{escape(profile_summary)}
+        Website URL: #{escape(@user.profile&.website_url.presence || 'none')}
         Member since: #{@user.created_at.strftime('%B %Y')}
         Badges count: #{@user.badge_achievements_count}
         Articles published: #{@user.articles.published.count}
@@ -112,6 +122,7 @@ module Ai
         Canonical hosts (sample): #{canonical_hosts.any? ? canonical_hosts.join(', ') : 'none'}
         Organizations: #{org_names.any? ? org_names.join(', ') : 'none'}
         GitHub linked?: #{@user.identities.github.exists?}
+        Automated spam block log entries (90d; one restriction can write multiple entries): #{prior_auto_blocks}
         Account Suspended/Spam Flagged?: #{@user.spam_or_suspended?}
       USER_CONTEXT
     end

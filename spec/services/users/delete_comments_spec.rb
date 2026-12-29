@@ -1,14 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::DeleteComments, type: :service do
-  let(:user) { create(:user) }
-  let(:trusted_user) { create(:user, :trusted) }
-  let(:article) { create(:article) }
-  let(:comment) { create(:comment, user: user, commentable: article) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_commenter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:other_article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:seed_comments) { create_list(:comment, 2, commentable: article, user: user) }
+  let(:comment) { seed_comments.first }
 
   before do
-    create_list(:comment, 2, commentable: article, user: user)
-
     allow(EdgeCache::BustComment).to receive(:call)
     allow(EdgeCache::BustUser).to receive(:call)
     allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -21,7 +27,7 @@ RSpec.describe Users::DeleteComments, type: :service do
   end
 
   it "deletes the comments' reactions" do
-    create(:reaction, reactable: comment, category: "like")
+    create(:reaction, user: other_commenter, reactable: comment, category: "like")
 
     expect do
       described_class.call(user)
@@ -63,7 +69,6 @@ RSpec.describe Users::DeleteComments, type: :service do
   end
 
   it "enqueues one commentable cache bust per commented-on record" do
-    other_article = create(:article)
     create(:comment, user: user, commentable: other_article)
 
     sidekiq_assert_enqueued_jobs(2, only: Comments::BustCommentableCacheWorker) do
@@ -85,7 +90,9 @@ RSpec.describe Users::DeleteComments, type: :service do
   it "busts the caches when the enqueued jobs run" do
     comments = user.comments.order(:id).to_a
 
-    sidekiq_perform_enqueued_jobs { described_class.call(user) }
+    described_class.call(user)
+    sidekiq_perform_enqueued_jobs(only: EdgeCache::PurgeByKeyWorker)
+    sidekiq_perform_enqueued_jobs(only: Comments::BustCommentableCacheWorker)
 
     expect(EdgeCache::PurgeByKey).to have_received(:call)
       .with(comments.map(&:record_key), fallback_paths: comments.map(&:path))
@@ -142,7 +149,7 @@ RSpec.describe Users::DeleteComments, type: :service do
   end
 
   it "only destroys notifications about the deleted comments" do
-    other_comment = create(:comment, commentable: article)
+    other_comment = create(:comment, user: other_commenter, commentable: article)
     create(:notification, notifiable: comment, user: trusted_user)
     kept_notification = create(:notification, notifiable: other_comment, user: trusted_user)
 

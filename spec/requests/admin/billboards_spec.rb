@@ -1,9 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/customization/billboards" do
+  let_it_be(:restricted_admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: Billboard).tap do |admin|
+      SubPermissions.update_grant(user: admin, resource_type: "Billboard",
+                                  sub_permissions: SubPermissions.build(allow: []))
+    end
+  end
+  let_it_be(:org) { create(:organization) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:existing_billboard, refind: true) { create(:billboard, approved: false, organization: nil) }
+
   let(:get_resource) { get admin_billboards_path }
-  let(:org) { create(:organization) }
   let(:geolocations) { "US-NY, US-ME, CA-ON" }
   let(:params) do
     { organization_id: org.id, body_markdown: "[Click here!](https://example.com)",
@@ -12,14 +24,19 @@ RSpec.describe "/admin/customization/billboards" do
   end
   let(:post_resource) { post admin_billboards_path, params: params }
 
+  def create(name, *traits, **options)
+    if name == :billboard && !options.key?(:organization) && !options.key?(:organization_id)
+      options = options.merge(organization: nil)
+    end
+    super
+  end
+
   it_behaves_like "an InternalPolicy dependant request", Billboard do
     let(:request) { get_resource }
   end
 
   context "when the user is not an admin" do
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
-
-    before { sign_in user }
+    before { sign_in regular_user }
 
     it "blocks billboard previews" do
       expect { post preview_admin_billboards_path }.to raise_error(Pundit::NotAuthorizedError)
@@ -48,13 +65,11 @@ RSpec.describe "/admin/customization/billboards" do
   end
 
   context "when the user is a super admin" do
-    let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-
     before { sign_in super_admin }
 
     describe "audience selection" do
-      let(:member) { create(:user, :without_profile, profile_image: nil) }
-      let(:approved) do
+      let_it_be(:member) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:approved) do
         create(:audience_segment, name: "Workshop", review_state: :draft).tap do |segment|
           segment.segmented_users.create!(user: member)
           segment.approve!(review_token: segment.reload.review_token)
@@ -166,12 +181,8 @@ RSpec.describe "/admin/customization/billboards" do
 
       it "lets a restricted Billboard admin pick approved audiences for drafts while blocking approved edits",
          :aggregate_failures do
-        approved
-        restricted = create(:user, :single_resource_admin, resource: Billboard)
-        SubPermissions.update_grant(user: restricted, resource_type: "Billboard",
-                                    sub_permissions: SubPermissions.build(allow: []))
         live_billboard = create(:billboard, approved: true, published: true)
-        sign_in restricted
+        sign_in restricted_admin
 
         get audience_options_admin_billboards_path, params: { filter: "Work" }
         expect(response).to have_http_status(:ok)
@@ -295,7 +306,7 @@ RSpec.describe "/admin/customization/billboards" do
     end
 
     describe "GET /admin/customization/billboards/:id" do
-      let!(:billboard) { create(:billboard, organization: nil) }
+      let(:billboard) { existing_billboard }
       let(:events_path) { admin_billboard_path(billboard, mode: "events") }
 
       def queries_for_get(path)
@@ -337,9 +348,9 @@ RSpec.describe "/admin/customization/billboards" do
       end
 
       it "bounds billboard events to the recent 30-day window and preloads event users", :aggregate_failures do
-        recent_user_one = create(:user, :without_profile, profile_image: nil)
-        recent_user_two = create(:user, :without_profile, profile_image: nil)
-        stale_user = create(:user, :without_profile, profile_image: nil)
+        recent_user_one = regular_user
+        recent_user_two = restricted_admin
+        stale_user = super_admin
         create(:billboard_event, billboard: billboard, user: recent_user_one, category: "click", created_at: 2.days.ago)
         create(:billboard_event, billboard: billboard, user: recent_user_two, category: "click", created_at: 3.days.ago)
         create(:billboard_event, billboard: billboard, user: stale_user, category: "click", created_at: 45.days.ago)
@@ -389,7 +400,7 @@ RSpec.describe "/admin/customization/billboards" do
     end
 
     describe "PUT /admin/customization/billboards" do
-      let!(:billboard) { create(:billboard, approved: false, organization: nil) }
+      let(:billboard) { existing_billboard }
 
       it "keeps the previous audience when a draft is submitted" do
         segment = create(:audience_segment)
@@ -459,16 +470,9 @@ RSpec.describe "/admin/customization/billboards" do
   end
 
   context "when the user is a Billboard admin with restricted sub-permissions" do
-    let(:restricted_admin) do
-      create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: Billboard)
-    end
     let(:draft_params) { params.merge(approved: false, published: false) }
 
-    before do
-      SubPermissions.update_grant(user: restricted_admin, resource_type: "Billboard",
-                                  sub_permissions: SubPermissions.build(allow: []))
-      sign_in restricted_admin
-    end
+    before { sign_in restricted_admin }
 
     it "renders the stored survey and its script on a draft member preview", :aggregate_failures do
       survey = create(:survey)
@@ -499,8 +503,7 @@ RSpec.describe "/admin/customization/billboards" do
     end
 
     it "rejects invalid Liquid and unknown render modes", :aggregate_failures do
-      post preview_admin_billboards_path, params: { body_markdown: "{% link invalid_link_that_does_not_exist %}" }
-      expect(response).to have_http_status(:unprocessable_entity)
+      # Full invalid-Liquid and invalid-enum matrix lives in spec/services/billboards/build_preview_spec.rb.
       post preview_admin_billboards_path, params: { body_markdown: "{% unknown_preview_tag %}" }
       expect(response).to have_http_status(:unprocessable_entity)
       post preview_admin_billboards_path, params: { render_mode: "unknown" }

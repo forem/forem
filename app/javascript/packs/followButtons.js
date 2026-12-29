@@ -313,19 +313,21 @@ function updateInitialButtonUI(followStatus, button) {
   const { style } = buttonInfo;
   button.classList.add('showing');
 
+  if (followStatus === 'mutual' || followStatus === 'follow-back') {
+    button.dataset.wasFollowBack = 'true';
+  } else {
+    delete button.dataset.wasFollowBack;
+  }
+
   switch (followStatus) {
     case 'true':
     case 'mutual': // Already following
       updateFollowingButton(button, style);
-      if (followStatus === 'mutual') {
-        button.dataset.wasFollowBack = 'true';
-      }
       break;
     case 'follow-back': // They follow you, you don't follow them yet
       addButtonFollowText(button, followStatus);
-      // Ensure the next click performs FOLLOW and remember follow-back context
+      // Ensure the next click performs FOLLOW.
       button.dataset.verb = 'follow';
-      button.dataset.wasFollowBack = 'true';
       break;
     case 'false': // Neither side follows. show Follow
       updateFollowButton(button, 'follow', buttonInfo);

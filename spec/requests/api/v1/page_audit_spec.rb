@@ -1,13 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Page API audit logs" do
-  let(:admin) { create(:user, :admin) }
-  let(:api_secret) { create(:api_secret, user: admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: admin) }
+  let_it_be(:existing_page, refind: true) { create(:page) }
+
   let(:headers) do
     { "Accept" => "application/vnd.forem.api-v1+json", "content-type" => "application/json",
       "api-key" => api_secret.secret }
   end
-  let(:existing_page) { create(:page) }
   let(:page_params) { attributes_for(:page, title: "Community guide", slug: "community-guide") }
 
   before { Audit::Subscribe.listen :admin_api }
@@ -58,8 +62,9 @@ RSpec.describe "Page API audit logs" do
   end
 
   context "when an organization admin manages pages" do
-    let(:admin) { create(:user, :org_admin) }
-    let(:organization) { admin.organizations.first }
+    let_it_be(:admin, refind: true) { create(:user, :org_admin, :without_profile, profile_image: nil) }
+    let_it_be(:organization, refind: true) { admin.organizations.first }
+    let_it_be(:api_secret, refind: true) { create(:api_secret, user: admin) }
     let(:existing_page) { create(:page, organization: organization) }
 
     before do

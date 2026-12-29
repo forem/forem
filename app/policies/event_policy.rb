@@ -262,6 +262,7 @@ class EventPolicy < ApplicationPolicy
       required_for_save(
         hierarchy_changed: context.fetch(:hierarchy_changed, false),
         mutates_published_parents: context.fetch(:mutates_published_parents, false),
+        speakers_changed: context.fetch(:speakers_changed, false),
       )
     else
       raise ArgumentError, "unknown EventPolicy action: #{action}"
@@ -281,17 +282,17 @@ class EventPolicy < ApplicationPolicy
     clauses
   end
 
-  def required_for_save(hierarchy_changed:, mutates_published_parents:)
+  def required_for_save(hierarchy_changed:, mutates_published_parents:, speakers_changed: false)
     clauses = []
     if turns_on?(:published) ||
-        modifies_published_event?(hierarchy_changed: hierarchy_changed) ||
+        modifies_published_event?(hierarchy_changed: hierarchy_changed, speakers_changed: speakers_changed) ||
         mutates_published_parents
       clauses << "publish"
     end
     clauses << "elevate" if turns_on?(:elevated) || turns_on?(:priority_elevation)
     if enables_or_changes_broadcast_config? ||
         turns_on?(:manual_broadcast_end) ||
-        modifies_active_broadcast_event?(hierarchy_changed: hierarchy_changed)
+        modifies_active_broadcast_event?(hierarchy_changed: hierarchy_changed, speakers_changed: speakers_changed)
       clauses << "broadcast"
     end
     clauses << "manage_embed_pages" if turns_on?(:delegate_to_page) || sets_or_changes_page_id?
@@ -307,10 +308,14 @@ class EventPolicy < ApplicationPolicy
     record.persisted? && record.attribute_in_database(:published) == true
   end
 
-  def modifies_published_event?(hierarchy_changed:)
+  def modifies_published_event?(hierarchy_changed:, speakers_changed: false)
     return false unless published_in_database?
 
-    any_non_takedown_change?(excluding: TAKE_DOWN_ATTRIBUTES, hierarchy_changed: hierarchy_changed)
+    any_non_takedown_change?(
+      excluding: TAKE_DOWN_ATTRIBUTES,
+      hierarchy_changed: hierarchy_changed,
+      speakers_changed: speakers_changed,
+    )
   end
 
   def enables_or_changes_broadcast_config?
@@ -321,14 +326,18 @@ class EventPolicy < ApplicationPolicy
     normalized_broadcast_config(record.attribute_in_database(:broadcast_config)) != current
   end
 
-  def modifies_active_broadcast_event?(hierarchy_changed:)
+  def modifies_active_broadcast_event?(hierarchy_changed:, speakers_changed: false)
     return false unless record.persisted?
 
     db_config = normalized_broadcast_config(record.attribute_in_database(:broadcast_config))
     current_config = normalized_broadcast_config(record.broadcast_config)
     return false if db_config == "no_broadcast" || current_config == "no_broadcast"
 
-    any_non_takedown_change?(excluding: BROADCAST_TAKEDOWN_ATTRIBUTES, hierarchy_changed: hierarchy_changed)
+    any_non_takedown_change?(
+      excluding: BROADCAST_TAKEDOWN_ATTRIBUTES,
+      hierarchy_changed: hierarchy_changed,
+      speakers_changed: speakers_changed,
+    )
   end
 
   def sets_or_changes_page_id?
@@ -338,8 +347,8 @@ class EventPolicy < ApplicationPolicy
     record.attribute_in_database(:page_id) != record.page_id
   end
 
-  def any_non_takedown_change?(excluding:, hierarchy_changed:)
-    return true if hierarchy_changed
+  def any_non_takedown_change?(excluding:, hierarchy_changed:, speakers_changed: false)
+    return true if hierarchy_changed || speakers_changed
     return true if image_removal_requested?
     return true if tag_list_modified?
 

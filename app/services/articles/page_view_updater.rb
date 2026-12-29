@@ -8,22 +8,27 @@ module Articles
     # @param article_id [Integer]
     # @param user_id [Integer]
     #
-    # @return [TrueClass] if we updated or created a PageView
+    # @return [TrueClass] if we updated an existing PageView
     # @return [FalseClass] if we did not update a PageView
     #
-    # @note Regardless of return status, consider the business logic successful unless we raise an
-    #       exception.  The return value is present for easing testing.  The `find_or_create_by`
-    #       adds a complication in the testing logic
-    #       (e.g., `expect { Articles::PageViewUpdater.call }.not_to change(PageView, :count) `
+    # @note Only updates an existing PageView created by Articles::UpdatePageViewsWorker.
+    #       Creating a PageView here would omit referrer/domain/user_agent metadata, inflating
+    #       "Direct / Unknown" referrer stats and double-counting views once the worker runs.
+    #       If a heartbeat arrives while the worker is still queued (e.g. under >15s Sidekiq lag
+    #       or during a rolling deploy), this intentionally returns false and drops that 15-second
+    #       increment rather than fabricating a referrer-less PageView or enqueuing retry jobs on
+    #       PATCH; subsequent heartbeats resume updating once the row exists.
     def self.call(article_id:, user_id:)
+      return false if user_id.blank?
+
       # Don't record views to non-existent or unpublished articles, or author's own views.
       article_row = Article.published.where(id: article_id).pick(:id, :user_id)
       return false if article_row.nil?
-      return false if user_id.present? && article_row[1] == user_id.to_i
+      return false if article_row[1] == user_id.to_i
 
       page_view = PageView.order(created_at: :desc)
-        .find_or_create_by(article_id: article_id, user_id: user_id)
-      return true if page_view.new_record?
+        .find_by(article_id: article_id, user_id: user_id)
+      return false if page_view.nil?
 
       new_time_mark = page_view.time_tracked_in_seconds + 15
       page_view.update_column(:time_tracked_in_seconds, new_time_mark)

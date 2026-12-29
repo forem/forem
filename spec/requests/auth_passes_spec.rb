@@ -1,15 +1,16 @@
 # spec/requests/auth_pass_spec.rb
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "AuthPassController" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
-  let(:allowed_domain) { "the-other-domain.com" }
+  let_it_be(:allowed_domain) { "the-other-domain.com" }
+  let_it_be(:allowed_subforem) { create(:subforem, domain: allowed_domain) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:custom_org) { create(:organization, custom_domain: "blog.myorg.com") }
+
   let(:allowed_origin) { "https://#{allowed_domain}" }
-
-  before do
-    create(:subforem, domain: allowed_domain)
-  end
 
   # Helper method to generate a valid token bound to an origin
   def generate_auth_token(user, target_origin: allowed_origin)
@@ -502,7 +503,7 @@ RSpec.describe "AuthPassController" do
     end
 
     context "with passed_domain from an enabled custom organization domain" do
-      let!(:organization) { create(:organization, custom_domain: "blog.myorg.com") }
+      let(:organization) { custom_org }
 
       before do
         FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
@@ -549,7 +550,7 @@ RSpec.describe "AuthPassController" do
     end
 
     context "with passed_domain from a disabled custom organization domain" do
-      let!(:organization) { create(:organization, custom_domain: "blog.myorg.com") }
+      let(:organization) { custom_org }
 
       before do
         FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(organization))

@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Appeals::AiReviewWorker, type: :worker do
-  let(:user) { create(:user) }
-  let(:appeal) { create(:flag_appeal, user: user, status: :open) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:appeal, refind: true) { create(:flag_appeal, user: user, appealable: user, status: :open) }
   let(:assessor_double) { instance_double(Ai::AppealAssessor) }
 
   before do
@@ -98,7 +101,7 @@ RSpec.describe Appeals::AiReviewWorker, type: :worker do
     end
 
     context "when the appealed content was deleted while the appeal was pending" do
-      let(:article) { create(:article, user: user) }
+      let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
       let(:appeal) { create(:flag_appeal, user: user, appealable: article, status: :open) }
 
       before do

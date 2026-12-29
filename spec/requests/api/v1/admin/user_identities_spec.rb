@@ -1,6 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Admin::UserIdentities" do
+  let_it_be(:shared_super_admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:shared_admin_api_secret) { create(:api_secret, user: shared_super_admin) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   before do
     Audit::Subscribe.listen :admin_api
     # Identity linking checks Authentication::Providers.enabled?, which reads
@@ -15,8 +23,13 @@ RSpec.describe "Api::V1::Admin::UserIdentities" do
 
   after { Audit::Subscribe.forget :admin_api }
 
-  let(:user) { create(:user) }
   let(:headers) { admin_api_headers }
+
+  def admin_api_headers(user: nil)
+    return super if user
+
+    { "api-key" => shared_admin_api_secret.secret, "Accept" => "application/vnd.forem.api-v1+json" }
+  end
 
   def insert_users(count)
     now = Time.current

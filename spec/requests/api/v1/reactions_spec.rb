@@ -1,20 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Reactions" do
-  let!(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, :admin, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false)
+  end
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
   let(:params) do
     {
       reactable_type: "Article",
       reactable_id: "123",
       category: "like"
     }
-  end
-
-  shared_context "when user is authorized" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
-    let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-    before { user.add_role(:admin) }
   end
 
   context "when unauthenticated and post to toggle" do
@@ -33,8 +36,6 @@ RSpec.describe "Api::V1::Reactions" do
   end
 
   context "when authorized and post to toggle" do
-    include_context "when user is authorized"
-
     before do
       allow(Rails.cache).to receive(:delete)
       allow(ReactionHandler).to receive(:toggle).and_return(result)
@@ -43,13 +44,9 @@ RSpec.describe "Api::V1::Reactions" do
     context "when toggled successfully" do
       let(:result) { ReactionHandler::Result.new reaction: Reaction.new }
 
-      it "responds with success" do
+      it "responds with success and expected JSON", :aggregate_failures do
         post api_reactions_toggle_path, params: params.to_json, headers: auth_header
         expect(response).to have_http_status(:success)
-      end
-
-      it "responds with expected JSON" do
-        post api_reactions_toggle_path, params: params.to_json, headers: auth_header
         expect(response.parsed_body.keys).to contain_exactly("id", "result", "category", "reactable_type",
                                                              "reactable_id")
       end
@@ -85,8 +82,6 @@ RSpec.describe "Api::V1::Reactions" do
   end
 
   context "when authorized and post to create" do
-    include_context "when user is authorized"
-
     before do
       allow(Rails.cache).to receive(:delete)
       allow(ReactionHandler).to receive(:create).and_return(result)
@@ -95,13 +90,9 @@ RSpec.describe "Api::V1::Reactions" do
     context "when created successfully" do
       let(:result) { ReactionHandler::Result.new reaction: Reaction.new }
 
-      it "responds with success" do
+      it "responds with success and expected JSON", :aggregate_failures do
         post api_reactions_path, params: params.to_json, headers: auth_header
         expect(response).to have_http_status(:success)
-      end
-
-      it "responds with expected JSON" do
-        post api_reactions_path, params: params.to_json, headers: auth_header
         expect(response.parsed_body.keys).to contain_exactly("id", "result", "category", "reactable_type",
                                                              "reactable_id")
       end
@@ -122,9 +113,6 @@ RSpec.describe "Api::V1::Reactions" do
   end
 
   describe "unknown category" do
-    include_context "when user is authorized"
-
-    let(:article) { create(:article) }
     let(:bad_params) { { reactable_type: "Article", reactable_id: article.id.to_s, category: "not_a_category" } }
 
     it "responds with unprocessable entity when creating" do
@@ -139,9 +127,6 @@ RSpec.describe "Api::V1::Reactions" do
   end
 
   describe "cache invalidation" do
-    include_context "when user is authorized"
-    
-    let(:article) { create(:article) }
     let(:params) do
       {
         reactable_type: "Article",
@@ -150,57 +135,39 @@ RSpec.describe "Api::V1::Reactions" do
       }
     end
 
+    before do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    end
+
     it "invalidates reaction_counts_for_reactable cache when creating a reaction" do
       cache_key = "reaction_counts_for_reactable-Article-#{article.id}"
-      
-      # Create initial reactions to populate cache
       create(:reaction, reactable: article, category: "like", user: user)
-      
-      # Populate cache
       article.public_reaction_categories
-      cache_existed = Rails.cache.exist?(cache_key)
-      
-      # Create reaction via API
-      if cache_existed
-        expect do
-          post api_reactions_path, params: params.to_json, headers: auth_header
-        end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
-      else
-        # If cache doesn't exist, just verify the request succeeds
+
+      expect do
         post api_reactions_path, params: params.to_json, headers: auth_header
-        expect(response).to be_successful
-      end
+      end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
+      expect(response).to be_successful
     end
 
     it "invalidates reaction_counts_for_reactable cache when toggling a reaction" do
       cache_key = "reaction_counts_for_reactable-Article-#{article.id}"
-      
-      # Create initial reaction
       create(:reaction, reactable: article, category: "like", user: user)
-      
-      # Populate cache
       article.public_reaction_categories
-      cache_existed = Rails.cache.exist?(cache_key)
-      
-      # Toggle reaction (destroy) via API
-      if cache_existed
-        expect do
-          post api_reactions_toggle_path, params: params.to_json, headers: auth_header
-        end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
-      else
-        # If cache doesn't exist, just verify the request succeeds
+
+      expect do
         post api_reactions_toggle_path, params: params.to_json, headers: auth_header
-        expect(response).to be_successful
-      end
+      end.to change { Rails.cache.exist?(cache_key) }.from(true).to(false)
+      expect(response).to be_successful
     end
 
     it "calls remove_reaction_counts_cache_key method" do
       controller = Api::V1::ReactionsController.new
       allow(controller).to receive(:remove_reaction_counts_cache_key).and_call_original
       allow(Api::V1::ReactionsController).to receive(:new).and_return(controller)
-      
+
       post api_reactions_path, params: params.to_json, headers: auth_header
-      
+
       expect(controller).to have_received(:remove_reaction_counts_cache_key)
     end
   end

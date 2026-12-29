@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Moderations" do
-  let(:trusted_user) { create(:user, :trusted, :without_profile, profile_image: nil) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author) }
-  let(:comment) { create(:comment, commentable: article, user: author) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:trusted_user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: author) }
   let(:staff_account) { build_stubbed(:user) }
 
   def create(name, *traits, **options)
@@ -24,7 +28,7 @@ RSpec.describe "Moderations" do
         expect(response).to have_http_status(:not_found)
       end
 
-      sign_in create(:user, :without_profile, profile_image: nil)
+      sign_in regular_user
       restricted_paths.each do |path|
         get path
         expect(response).to have_http_status(:not_found)
@@ -34,7 +38,7 @@ RSpec.describe "Moderations" do
     it "raises Pundit::NotAuthorizedError internally for logged-out and non-trusted users", :aggregate_failures do
       restricted_paths.each { |path| expect { get path }.to raise_error(Pundit::NotAuthorizedError) }
 
-      sign_in create(:user, :without_profile, profile_image: nil)
+      sign_in regular_user
       restricted_paths.each { |path| expect { get path }.to raise_error(Pundit::NotAuthorizedError) }
     end
   end
@@ -193,7 +197,6 @@ RSpec.describe "Moderations" do
     # rubocop:enable Layout/LineLength
     let(:become_mod_copy) { "If you'd like to assist us as a trusted user or tag mod" }
     let(:logged_out_copy) { "P.S. You are not currently signed in." }
-    let(:user) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       allow(Settings::Community).to receive(:community_name).and_return("DEV")
@@ -203,7 +206,7 @@ RSpec.describe "Moderations" do
       get "/mod"
       expect(response.body).to include logged_out_copy
 
-      sign_in user
+      sign_in regular_user
       get "/mod"
       expect(response.body).to include dev_name_copy
       expect(response.body).to include coc_guides_copy
@@ -212,7 +215,7 @@ RSpec.describe "Moderations" do
     end
 
     context "when user is trusted" do
-      let!(:first_article) { create(:article, user: author, with_tags: false) }
+      let(:first_article) { article }
       let!(:second_article) { create(:article, user: author, score: 0, with_tags: false) }
       let(:spamer) { create(:user, :spam, :without_profile, profile_image: nil) }
       let(:suspended_user) { create(:user, :suspended, :without_profile, profile_image: nil) }
@@ -248,8 +251,9 @@ RSpec.describe "Moderations" do
   end
 
   describe "Super moderator Note & AuditLog" do
-    let(:super_mod) { create(:user, :super_moderator, :without_profile, profile_image: nil) }
-    let(:target_user) { create(:user, profile_image: nil) }
+    let_it_be(:super_mod, refind: true) { create(:user, :super_moderator, :without_profile, profile_image: nil) }
+    let_it_be(:target_user, refind: true) { create(:user, profile_image: nil) }
+    let_it_be(:default_note_target, refind: true) { create(:user, profile_image: nil) }
 
     before do
       sign_in super_mod
@@ -286,15 +290,16 @@ RSpec.describe "Moderations" do
 
     it "records custom and default notes with audit logs when suspending or marking a user as spam",
        :aggregate_failures do
-      %w[Suspend Spam].each do |user_status|
-        target = create(:user, profile_image: nil)
-        default_note_target = create(:user, profile_image: nil)
+      { "Suspended" => "suspended", "Spam" => "spam" }.each do |user_status, role_name|
+        target_user.roles.clear
+        default_note_target.roles.clear
         note_content = "#{user_status} due to policy violation"
         expect do
-          patch "/admin/member_manager/users/#{target.id}/user_status",
+          patch "/admin/member_manager/users/#{target_user.id}/user_status",
                 params: { user: { user_status: user_status, note_for_current_role: note_content } }
         end.to change(Note, :count).by(1).and change(AuditLog, :count).by(1)
         expect(Note.last.content).to eq(note_content)
+        expect(target_user.reload.roles.pluck(:name)).to include(role_name)
 
         expected_note = "#{super_mod.username} updated #{default_note_target.username}"
         expect do

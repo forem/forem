@@ -1,14 +1,17 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Analytics" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
 
   describe "GET /analytics/totals" do
     path "/api/analytics/totals" do

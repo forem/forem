@@ -1,23 +1,39 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::Import, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:default_user, refind: true) do
+    create(:user, :without_profile, profile_image: nil, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+  end
+  let_it_be(:second_user, refind: true) do
+    create(:user, :without_profile, profile_image: nil, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+  end
+  let_it_be(:third_user, refind: true) do
+    create(:user, :without_profile, profile_image: nil, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+
   let(:link) { "https://medium.com/feed/@sample_author" }
   let(:nonmedium_link) { "https://blog.example.com/feed.xml" }
   let(:nonpermanent_link) { "https://medium.com/feed/@redirected_author/" }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return super(:article, *traits, with_tags: false, with_main_image: false, **options) if name == :article
 
     super
   end
 
-  def create_feed_source(feed_url = link)
-    user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
-    create(:feed_source, user: user, feed_url: feed_url)
+  def create_feed_source(feed_url = link, owner: default_user)
+    create(:feed_source, user: owner, feed_url: feed_url)
   end
 
   def seed_default_feed_sources
-    [link, nonmedium_link, nonpermanent_link].each { |feed_url| create_feed_source(feed_url) }
+    [default_user, second_user, third_user].zip([link, nonmedium_link, nonpermanent_link]).each do |owner, feed_url|
+      create_feed_source(feed_url, owner: owner)
+    end
   end
 
   def build_rss_xml(items, title: "Test Feed")
@@ -87,13 +103,32 @@ RSpec.describe Feeds::Import, type: :service do
     end
   end
 
+  describe "feeds declaring a DTD" do
+    it "records a failure without parsing or importing the feed", :aggregate_failures do
+      source = create_feed_source(nonmedium_link)
+      xxe_xml = build_rss_xml([{ title: "XXE", url: "https://blog.example.com/xxe/", content: "&xxeprobe;" }])
+        .sub("<rss", "<!DOCTYPE rss [<!ENTITY xxeprobe SYSTEM 'file:///etc/hostname'>]><rss")
+      stub_request(:get, nonmedium_link).to_return(status: 200, body: xxe_xml,
+                                                   headers: { "Content-Type" => "application/rss+xml" })
+      allow(Feedjira).to receive(:parse).and_call_original
+
+      described_class.call(users_scope: User.where(id: source.user_id))
+
+      expect(Feedjira).not_to have_received(:parse)
+      expect(Article.where(user_id: source.user_id)).not_to exist
+      expect(Feeds::ImportLog.where(feed_source: source, status: :failed)).to exist
+    end
+  end
+
   describe ".call" do
     it "filters to users with recent article or presence activity" do
-      recent_article_user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      recent_article_user = default_user
       create(:feed_source, user: recent_article_user, feed_url: link)
-      recent_present_user = create(:user, last_presence_at: 2.weeks.ago)
+      recent_present_user = second_user
+      recent_present_user.update_columns(last_article_at: nil, last_presence_at: 2.weeks.ago)
       create(:feed_source, user: recent_present_user, feed_url: link)
-      stale_user = create(:user, last_article_at: 6.months.ago, last_presence_at: 6.months.ago)
+      stale_user = third_user
+      stale_user.update_columns(last_article_at: 6.months.ago, last_presence_at: 6.months.ago)
       create(:feed_source, user: stale_user, feed_url: link)
       no_source_user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
 
@@ -120,6 +155,7 @@ RSpec.describe Feeds::Import, type: :service do
           .and change(Slack::WorkflowWebhookWorker.jobs, :count).by(3) # 3 users
 
         expect(num_articles).to eq(4)
+        expect(nonpermanent_user.articles.last).to be_created_via_feed
         expect(ArticlePolicy).to have_received(:scope_users_authorized_to_action)
           .with(users_scope: User, action: :create)
         expect(nonpermanent_user.reload.feed_fetched_at.to_i).to eq(Time.current.to_i)
@@ -231,9 +267,7 @@ RSpec.describe Feeds::Import, type: :service do
       end
 
       it "imports no articles if given users are without feed" do
-        user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
-
-        expect(described_class.call(users_scope: User.where(id: user.id))).to eq(0)
+        expect(described_class.call(users_scope: User.where(id: default_user.id))).to eq(0)
       end
     end
   end
@@ -294,7 +328,7 @@ RSpec.describe Feeds::Import, type: :service do
         }],
       )
 
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       existing_article = create(:article, user: user, feed_source_url: linked_url)
       create(:feed_source, user: user, feed_url: nonpermanent_link, referential_link: false)
 
@@ -310,7 +344,7 @@ RSpec.describe Feeds::Import, type: :service do
     # Detailed HTML-to-Markdown edge cases live in spec/services/feeds/assemble_article_markdown_spec.rb.
     it "imports Medium single-paragraph tweet blockquotes and replaces <picture> tags with <img>",
        :aggregate_failures do
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       medium_url = "https://medium.com/feed/@example_writer"
       picture_feed_url = "https://blog.example.org/feed.xml"
       img_url = "https://blog.example.org/media/sample-diagram.png"
@@ -340,8 +374,8 @@ RSpec.describe Feeds::Import, type: :service do
   end
 
   context "when multiple users fetch from the same feed_url" do
-    let(:rss_feed_user1) { create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago) }
-    let(:rss_feed_user2) { create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago) }
+    let(:rss_feed_user1) { default_user }
+    let(:rss_feed_user2) { second_user }
 
     before do
       stub_default_feeds
@@ -377,7 +411,7 @@ RSpec.describe Feeds::Import, type: :service do
 
   describe "memory and performance safeguards" do
     it "rejects oversized XML feeds exceeding MAX_XML_SIZE while streaming and records a fetch failure" do
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       source = create(:feed_source, user: user, feed_url: "https://example.com/huge-feed.xml")
       chunk = "x" * ((described_class::MAX_XML_SIZE / 2) + 10)
       chunks_read = 0
@@ -402,7 +436,7 @@ RSpec.describe Feeds::Import, type: :service do
     it "reparses oldest-first feeds beyond the XML cap, including binary UTF-8 streams" do
       stub_const("#{described_class}::MAX_XML_ENTRIES", 4)
       stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 3)
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       source = create(:feed_source, user: user, feed_url: "https://example.com/many-items.xml")
       base_time = Time.utc(2026, 1, 1, 12, 0, 0)
       items_xml = (1..6).map do |idx|
@@ -438,7 +472,7 @@ RSpec.describe Feeds::Import, type: :service do
 
     it "selects the newest MAX_ENTRIES_PER_FEED items when a feed is ordered oldest-first (ascending)" do
       stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 3)
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       create(:feed_source, user: user, feed_url: "https://example.com/ascending.xml")
       base_time = Time.utc(2026, 1, 1, 12, 0, 0)
       items_xml = (1..6).map do |idx|
@@ -463,7 +497,7 @@ RSpec.describe Feeds::Import, type: :service do
     it "keeps the newest entries from oldest-first feeds larger than MAX_XML_ENTRIES" do
       stub_const("#{described_class}::MAX_XML_ENTRIES", 4)
       stub_const("#{described_class}::MAX_ENTRIES_PER_FEED", 3)
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       create(:feed_source, user: user, feed_url: "https://example.com/large-ascending.xml")
       base_time = Time.utc(2026, 1, 1, 12, 0, 0)
       items_xml = (1..8).map do |idx|
@@ -484,7 +518,7 @@ RSpec.describe Feeds::Import, type: :service do
     end
 
     it "does not spawn Parallel worker threads when importing a single feed source" do
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
+      user = default_user
       create(:feed_source, user: user, feed_url: "https://example.com/single.xml")
       xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Single</title></channel></rss>"
       response_double = Class.new do
@@ -503,8 +537,8 @@ RSpec.describe Feeds::Import, type: :service do
     end
 
     it "skips importing org-attributed articles when the source owner is no longer an active org member" do
-      user = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
-      org = create(:organization)
+      user = default_user
+      org = organization
       membership = create(:organization_membership, user: user, organization: org, type_of_user: "admin")
       source = create(:feed_source, user: user, organization: org, feed_url: "https://example.com/revoked-org.xml")
       membership.destroy!
@@ -529,9 +563,11 @@ RSpec.describe Feeds::Import, type: :service do
     end
 
     it "skips creating articles for a suspended resolved org author" do
-      org_admin = create(:user, last_article_at: 1.month.ago, last_presence_at: 1.month.ago)
-      suspended_member = create(:user, :suspended, email: "suspended-author@example.com")
-      org = create(:organization)
+      org_admin = default_user
+      suspended_member = second_user
+      suspended_member.update_column(:email, "suspended-author@example.com")
+      suspended_member.add_role(:suspended)
+      org = organization
       create(:organization_membership, user: org_admin, organization: org, type_of_user: "admin")
       create(:organization_membership, user: suspended_member, organization: org, type_of_user: "member")
       source = create(:feed_source, user: org_admin, organization: org, feed_url: "https://example.com/org-suspended.xml")

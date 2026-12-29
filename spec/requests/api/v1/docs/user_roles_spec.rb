@@ -1,28 +1,24 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Users" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
-
-  let(:banned_user) { create(:user) }
-  let(:article) { create(:article, user: banned_user, published: true) }
-  let(:comment) { create(:comment, user: banned_user, article: article) }
-
-  before do
-    user.add_role(:admin)
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :admin, :without_profile, profile_image: nil)
   end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:low_security_api_secret) { create(:api_secret, user: regular_user) }
+  let_it_be(:banned_user, refind: true) { create(:user, profile_image: nil) }
+
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   describe "PUT /users/:id/suspend" do
-    before do
-      user.add_role(:admin)
-    end
-
     path "/api/users/{id}/suspend" do
       put "Suspend a User" do
         tags "users"
@@ -53,8 +49,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
           let(:"api-key") { low_security_api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -74,10 +68,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "PUT /users/:id/limited" do
-    before do
-      user.add_role(:admin)
-    end
-
     path "/api/users/{id}/limited" do
       put "Add limited role for a User" do
         tags "users"
@@ -107,8 +97,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
           let(:"api-key") { low_security_api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -128,10 +116,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "DELETE /users/:id/limited" do
-    before do
-      user.add_role(:admin)
-    end
-
     path "/api/users/{id}/limited" do
       delete "Remove limited for a User" do
         tags "users"
@@ -156,8 +140,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
           let(:"api-key") { low_security_api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -176,10 +158,6 @@ RSpec.describe "Api::V1::Docs::Users" do
     end
 
     describe "PUT /users/:id/spam" do
-      before do
-        user.add_role(:admin)
-      end
-
       path "/api/users/{id}/spam" do
         put "Add spam role for a User" do
           tags "users"
@@ -226,8 +204,6 @@ RSpec.describe "Api::V1::Docs::Users" do
           end
 
           response "401", "Unauthorized" do
-            let(:regular_user) { create(:user) }
-            let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { banned_user.id }
             let(:body) { {} }
@@ -247,7 +223,7 @@ RSpec.describe "Api::V1::Docs::Users" do
 
           response "422", "Target user is protected for restricted UserModeration grants" do
             let(:restricted_bot) do
-              bot = create(:user)
+              bot = create(:user, :without_profile, profile_image: nil)
               bot.add_role(:single_resource_admin, UserModeration)
               SubPermissions.update_grant(
                 user: bot,
@@ -258,7 +234,7 @@ RSpec.describe "Api::V1::Docs::Users" do
             end
             let(:restricted_api_secret) { create(:api_secret, user: restricted_bot) }
             let(:"api-key") { restricted_api_secret.secret }
-            let(:id) { create(:user, :admin).id }
+            let(:id) { user.id }
             let(:body) { {} }
             add_examples
 
@@ -283,10 +259,6 @@ RSpec.describe "Api::V1::Docs::Users" do
     end
 
     describe "DELETE /users/:id/spam" do
-      before do
-        user.add_role(:admin)
-      end
-
       path "/api/users/{id}/spam" do
         delete "Remove spam role from a User" do
           tags "users"
@@ -311,8 +283,6 @@ RSpec.describe "Api::V1::Docs::Users" do
           end
 
           response "401", "Unauthorized" do
-            let(:regular_user) { create(:user) }
-            let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { banned_user.id }
             add_examples
@@ -332,10 +302,6 @@ RSpec.describe "Api::V1::Docs::Users" do
     end
 
     describe "PUT /users/:id/trusted" do
-      before do
-        user.add_role(:admin)
-      end
-
       path "/api/users/{id}/trusted" do
         put "Add trusted role for a User" do
           tags "users"
@@ -365,8 +331,6 @@ RSpec.describe "Api::V1::Docs::Users" do
           end
 
           response "401", "Unauthorized" do
-            let(:regular_user) { create(:user) }
-            let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { user.id }
             add_examples
@@ -386,10 +350,6 @@ RSpec.describe "Api::V1::Docs::Users" do
     end
 
     describe "DELETE /users/:id/trusted" do
-      before do
-        user.add_role(:admin)
-      end
-
       path "/api/users/{id}/trusted" do
         delete "Remove trusted role from a User" do
           tags "users"
@@ -414,8 +374,6 @@ RSpec.describe "Api::V1::Docs::Users" do
           end
 
           response "401", "Unauthorized" do
-            let(:regular_user) { create(:user) }
-            let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
             let(:"api-key") { low_security_api_secret.secret }
             let(:id) { user.id }
             add_examples
@@ -465,8 +423,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
           let(:"api-key") { low_security_api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -486,10 +442,6 @@ RSpec.describe "Api::V1::Docs::Users" do
   end
 
   describe "DELETE /users/:id/base_subscriber" do
-    before do
-      banned_user.add_role(:base_subscriber)
-    end
-
     path "/api/users/{id}/base_subscriber" do
       delete "Remove base_subscriber role from a User" do
         tags "users"
@@ -506,6 +458,8 @@ RSpec.describe "Api::V1::Docs::Users" do
                   example: 1
 
         response "204", "Successfully removed the base_subscriber role from a user" do
+          before { banned_user.add_role(:base_subscriber) }
+
           let(:"api-key") { api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -514,8 +468,6 @@ RSpec.describe "Api::V1::Docs::Users" do
         end
 
         response "401", "Unauthorized" do
-          let(:regular_user) { create(:user) }
-          let(:low_security_api_secret) { create(:api_secret, user: regular_user) }
           let(:"api-key") { low_security_api_secret.secret }
           let(:id) { banned_user.id }
           add_examples
@@ -536,3 +488,4 @@ RSpec.describe "Api::V1::Docs::Users" do
 end
 # rubocop:enable RSpec/VariableName
 # rubocop:enable RSpec/EmptyExampleGroup
+# rubocop:enable Layout/LineLength

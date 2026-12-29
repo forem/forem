@@ -1,11 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Follows #show" do
-  let(:current_user) { create(:user) }
-  let(:user) { create(:user) }
-  let(:tag) { create(:tag) }
-  let(:organization) { create(:organization) }
-  let(:podcast) { create(:podcast) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:current_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag) { create(:tag) }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:podcast) { create(:podcast) }
 
   before { sign_in current_user }
 
@@ -23,12 +26,12 @@ RSpec.describe "Follows #show" do
   end
 
   it "returns false when not following" do
-    expect(get_following_status.uniq[0]).to eq("false")
+    expect(get_following_status).to eq(%w[false false false false])
   end
 
   it "returns true when is following" do
     %w[user organization tag].each { |followable| current_user.follow(__send__(followable)) }
-    expect(get_following_status.uniq[0]).to eq("true")
+    expect(get_following_status).to eq(%w[true true true false])
   end
 
   it "return self if current_user try to follow themself" do

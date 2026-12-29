@@ -1,32 +1,35 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
-  let!(:admin) { create(:user, :super_admin) }
-  let!(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
+  before_all { RequestStore.clear! }
 
-  let!(:user) { create(:user) }
-  let!(:user_api_secret) { create(:api_secret, user: user) }
-  let!(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: user) }
 
-  let!(:conference) do
+  let(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
+  let(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
+
+  let_it_be(:conference, refind: true) do
     create(:event, type_of: :conference, title: "ForemConf 2026", published: true,
                    start_time: 1.day.ago, end_time: 2.days.from_now)
   end
-  let!(:live_stream) do
+  let_it_be(:live_stream, refind: true) do
     create(:event, type_of: :live_stream, title: "Live Keynote", published: true,
                    start_time: 30.minutes.ago, end_time: 1.hour.from_now)
   end
-  let!(:upcoming_stream) do
+  let_it_be(:upcoming_stream, refind: true) do
     create(:event, type_of: :live_stream, title: "Upcoming Workshop", published: true,
                    start_time: 3.hours.from_now, end_time: 4.hours.from_now)
   end
-  let!(:draft_stream) do
+  let_it_be(:draft_stream, refind: true) do
     create(:event, type_of: :live_stream, title: "Draft Backstage Stream", published: false,
                    start_time: 10.minutes.ago, end_time: 1.hour.from_now)
   end
 
-  before do
+  before_all do
     create(:event_membership, parent_event: conference, child_event: live_stream,
                               position: 0, role: "Keynote", featured: true)
     create(:event_membership, parent_event: conference, child_event: upcoming_stream, position: 1, role: "Workshop")
@@ -62,7 +65,9 @@ RSpec.describe "Api::V0::EventMemberships and Event Hierarchy API" do
   end
 
   describe "POST /api/events/:event_id/memberships" do
-    let!(:new_session) { create(:event, type_of: :live_stream, title: "Lightning Talks", published: true) }
+    let_it_be(:new_session, refind: true) do
+      create(:event, type_of: :live_stream, title: "Lightning Talks", published: true)
+    end
 
     before { Audit::Subscribe.listen :admin_api }
     after { Audit::Subscribe.forget :admin_api }

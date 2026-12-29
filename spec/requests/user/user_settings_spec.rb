@@ -1,7 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserSettings" do
-  let(:user) { create(:user, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+
+  def attach_identities(target_user, *providers)
+    providers.each do |provider|
+      auth = OmniAuth.config.mock_auth.fetch(provider.to_sym)
+      create(:identity, user: target_user, provider: provider, uid: auth.uid, auth_data_dump: auth)
+    end
+  end
 
   describe "GET /settings/:tab" do
     context "when not signed-in" do
@@ -53,6 +64,10 @@ RSpec.describe "UserSettings" do
             expect(response.body).to include("Email notifications", "Mobile notifications", "General notifications")
           when "account"
             expect(response.body).to include("Set new password", "Account emails", "Danger Zone")
+            checkbox = Nokogiri::HTML(response.body).at_css('input#user_export_include_images[type="checkbox"]')
+            expect(checkbox).to be_present
+            expect(checkbox["name"]).to eq("user[export_include_images]")
+            expect(checkbox["checked"]).to be_nil
           when "billing"
             expect(response.body).to include("Billing")
           when "organization"
@@ -95,8 +110,8 @@ RSpec.describe "UserSettings" do
       end
 
       it "does not render admin email templates for a non-admin moderator", :aggregate_failures do
-        moderator = create(:user, :tag_moderator)
-        own_template = create(:response_template, user: moderator, title: "Mod personal", content: "Personal body")
+        user.add_role(:tag_moderator, create(:tag))
+        own_template = create(:response_template, user: user, title: "Mod personal", content: "Personal body")
         admin_template = create(
           :response_template,
           user: nil,
@@ -105,7 +120,6 @@ RSpec.describe "UserSettings" do
           title: "Admin email title",
           content: "Admin email body",
         )
-        sign_in moderator
 
         get user_settings_path(tab: "response-templates", id: admin_template.id)
         expect(response.body).not_to include(admin_template.title, admin_template.content)
@@ -120,13 +134,10 @@ RSpec.describe "UserSettings" do
       let(:remove_oauth_section) { "Remove OAuth Associations" }
       let(:remove_oauth_description) { "You can remove one of your authentication methods" }
       let(:remove_oauth_instructions) { "Please add another authentication method" }
-      let(:user) do
-        create(:user, :without_profile, :with_identity, profile_image: nil,
-                                                        identities: Authentication::Providers.available.first(2))
-      end
 
       before do
         omniauth_mock_providers_payload
+        attach_identities(user, *Authentication::Providers.available.first(2))
         sign_in user
       end
 
@@ -164,14 +175,14 @@ RSpec.describe "UserSettings" do
     describe "connect providers accounts" do
       before do
         omniauth_mock_providers_payload
+        sign_in user
       end
 
       it "does not render the text for the enabled or disabled provider the user has an identity for",
          :aggregate_failures do
         allow(Authentication::Providers).to receive(:enabled).and_return(Authentication::Providers.available)
-        user = create(:user, :with_identity, profile_image: nil, identities: [:github])
+        attach_identities(user, :github)
 
-        sign_in user
         get user_settings_path
 
         expect(response.body).not_to include("Connect GitHub Account")
@@ -187,9 +198,8 @@ RSpec.describe "UserSettings" do
 
       it "renders connect text for enabled missing providers and excludes Apple", :aggregate_failures do
         allow(Authentication::Providers).to receive(:enabled).and_return(Authentication::Providers.available)
-        user = create(:user, :with_identity, profile_image: nil, identities: [:twitter])
+        attach_identities(user, :twitter)
 
-        sign_in user
         get user_settings_path
 
         expect(response.body).to include("Connect GitHub Account")
@@ -200,10 +210,8 @@ RSpec.describe "UserSettings" do
       # they have no auth payload to read an email from.
       it "points a uid-only mlh identity at MLH, labels it MLH email, and offers relinking", :aggregate_failures do
         allow(Authentication::Providers).to receive(:enabled).and_return(Authentication::Providers.available)
-        user = create(:user, :without_profile, profile_image: nil)
         Identity.create!(user: user, provider: "mlh", uid: "core-user-id")
 
-        sign_in user
         get user_settings_path(tab: "account")
 
         expect(response.body).to include("https://www.mlh.com/account/profile", "Sign in to MLH", "MLH email",
@@ -214,9 +222,8 @@ RSpec.describe "UserSettings" do
       it "links MLH profile settings and does not offer relink for an mlh identity with a payload",
          :aggregate_failures do
         allow(Authentication::Providers).to receive(:enabled).and_return(Authentication::Providers.available)
-        user = create(:user, :without_profile, :with_identity, profile_image: nil, identities: %i[github mlh])
+        attach_identities(user, :github, :mlh)
 
-        sign_in user
         get user_settings_path(tab: "account")
 
         expect(response.body).to include('href="https://www.mlh.com/account/profile">MLH profile settings</a>')
@@ -229,7 +236,7 @@ RSpec.describe "UserSettings" do
       it "renders the repositories container if the user has authenticated through GitHub" do
         omniauth_mock_providers_payload
         allow(Authentication::Providers).to receive(:enabled).and_return(Authentication::Providers.available)
-        user = create(:user, :without_profile, :with_identity, profile_image: nil, identities: [:github])
+        attach_identities(user, :github)
 
         sign_in user
         get user_settings_path(:extensions)
@@ -325,17 +332,6 @@ RSpec.describe "UserSettings" do
         put user_path(user.id), params: { user: user_params }
       end
 
-      it "renders an unchecked optional checkbox to include post images on the account settings page",
-         :aggregate_failures do
-        get user_settings_path(:account)
-
-        expect(response).to have_http_status(:ok)
-        checkbox = Nokogiri::HTML(response.body).at_css('input#user_export_include_images[type="checkbox"]')
-        expect(checkbox).to be_present
-        expect(checkbox["name"]).to eq("user[export_include_images]")
-        expect(checkbox["checked"]).to be_nil
-      end
-
       it "updates export_requested, sets flash, updates the account page, and sends an email", :aggregate_failures do
         allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
 
@@ -374,11 +370,8 @@ RSpec.describe "UserSettings" do
 
     context "when requesting a fetch of the feed", vcr: { cassette_name: "feeds_import_medium_vaidehi" } do
       let(:feed_url) { "https://medium.com/feed/@vaidehijoshi" }
-      let(:user) do
-        u = create(:user, :without_profile, profile_image: nil)
-        u.setting.update(feed_url: feed_url)
-        u
-      end
+
+      before { user.setting.update!(feed_url: feed_url) }
 
       it "invokes Feeds::ImportArticlesWorker" do
         allow(Feeds::ImportArticlesWorker).to receive(:perform_async).with(user.id)
@@ -394,9 +387,12 @@ RSpec.describe "UserSettings" do
     let(:provider) { Authentication::Providers.available.first }
 
     context "when user has multiple identities" do
-      let(:user) do
+      let_it_be(:user, refind: true) do
+        omniauth_mock_providers_payload
         identities = Authentication::Providers.available.first(2) | %i[github twitter]
         create(:user, :without_profile, :with_identity, profile_image: nil, identities: identities)
+      ensure
+        omniauth_reset_mock
       end
 
       before do
@@ -457,10 +453,9 @@ RSpec.describe "UserSettings" do
 
     # Users won't be able to do this via the view, but in case they hit the route somehow...
     context "when user has only one identity" do
-      let(:user) { create(:user, :without_profile, :with_identity, profile_image: nil, identities: [provider]) }
-
       before do
         omniauth_mock_providers_payload
+        attach_identities(user, provider)
         sign_in user
       end
 

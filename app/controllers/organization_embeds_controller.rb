@@ -115,9 +115,7 @@ class OrganizationEmbedsController < ActionController::Metal
 
   def owner_embed_allowed?(owner)
     case owner
-    when Organization
-      FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[owner])
-    when User
+    when Organization, User
       owner.can_serve_embed_pages?
     else
       false

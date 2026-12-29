@@ -17,16 +17,24 @@ class OrganizationPagesController < ApplicationController
   def new
     template = params[:kind] == "embed" ? Page::EMBED_HTML_TEMPLATE : "full_within_layout"
     @page = @organization.pages.build(template: template)
-    render_embed_editor if @page.embed_html?
+    return unless @page.embed_html?
+
+    not_authorized if current_user.limited?
+    render_embed_editor
   end
 
   def edit
-    render_embed_editor if @page.embed_html?
+    return unless @page.embed_html?
+
+    not_authorized if current_user.limited?
+    render_embed_editor
   end
 
   def create
     if creating_embed_page?
+      not_authorized if current_user.limited?
       build_embed_page
+      current_user.rate_limiter.consume!(:embed_page_creation)
     else
       build_markdown_page
     end
@@ -40,11 +48,16 @@ class OrganizationPagesController < ApplicationController
     else
       render_page_errors
     end
+  rescue RateLimitChecker::LimitReached => e
+    @page.errors.add(:base, e.message)
+    render_page_errors
   end
 
   def update
     if @page.embed_html?
+      not_authorized if current_user.limited?
       assign_embed_page_updates
+      current_user.rate_limiter.consume!(:embed_page_update)
     else
       assign_markdown_page_updates
     end
@@ -59,6 +72,9 @@ class OrganizationPagesController < ApplicationController
     else
       render_page_errors
     end
+  rescue RateLimitChecker::LimitReached => e
+    @page.errors.add(:base, e.message)
+    render_page_errors
   end
 
   def destroy
@@ -77,6 +93,7 @@ class OrganizationPagesController < ApplicationController
   end
 
   def preview
+    not_authorized if params.key?(:body_html) && current_user.limited?
     render_page_preview(source: @organization)
   end
 

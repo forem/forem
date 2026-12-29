@@ -76,6 +76,9 @@ module Admin
       # Reprocess all org pages when dofollow flag changes globally
       if feature == :org_dofollow_links
         Page.where.not(organization_id: nil).find_each(&:save!)
+      elsif feature == :org_readme
+        Rails.cache.delete(OrganizationDirectoryController::SHOWCASE_METADATA_CACHE_KEY)
+        EdgeCache::PurgeByKey.call("embed-html-wrapper-#{Pages::EmbedHtmlWrapper.wrapper_digest}")
       end
 
       status = params[:enabled] == "true" ? "enabled" : "disabled"

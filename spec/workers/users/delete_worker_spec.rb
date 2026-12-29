@@ -1,20 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::DeleteWorker, type: :worker do
   let(:worker) { subject }
 
-  def create(name, *traits, **options)
-    if name == :user
-      options[:profile_image] = nil unless options.key?(:profile_image)
-    elsif name == :article
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
-    end
-    super
-  end
-
   describe "#perform" do
-    let(:user) { create(:user) }
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, profile_image: nil)
+    end
     let(:delete) { Users::Delete }
 
     context "when user is found" do
@@ -146,7 +140,7 @@ RSpec.describe Users::DeleteWorker, type: :worker do
     end
 
     it "finishes the deletion when a failed attempt is retried", :aggregate_failures do
-      article = create(:article, user: user)
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
       allow(Users::DeletePodcasts).to receive(:call).and_raise(ActiveRecord::QueryCanceled)
 
       expect { worker.perform(user.id, true) }.to raise_error(ActiveRecord::QueryCanceled)

@@ -136,6 +136,12 @@ export function scrub(normalizedData) {
     scrubMessage(msg, redactionCounts);
   }
 
+  // Metadata can carry secrets too (e.g. working_directory from a session
+  // file's cwd), so scrub it with the same patterns as message text.
+  if (data.metadata) {
+    data.metadata = scrubMetadata(data.metadata, redactionCounts);
+  }
+
   const redactions = Object.entries(redactionCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ pattern_name: name, match_count: count }));
@@ -176,6 +182,23 @@ function scrubMessage(message, redactionCounts) {
   if (messageRedactions.length > 0) {
     message.metadata = { ...(message.metadata || {}), redactions: messageRedactions };
   }
+}
+
+function scrubMetadata(value, redactionCounts) {
+  if (typeof value === 'string') {
+    return scrubTextField(value, false, redactionCounts);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => scrubMetadata(item, redactionCounts));
+  }
+  if (value && typeof value === 'object') {
+    const scrubbed = {};
+    for (const [key, item] of Object.entries(value)) {
+      scrubbed[key] = scrubMetadata(item, redactionCounts);
+    }
+    return scrubbed;
+  }
+  return value;
 }
 
 function scrubTextField(text, isToolOutput, redactionCounts, messageRedactionCounts = {}) {

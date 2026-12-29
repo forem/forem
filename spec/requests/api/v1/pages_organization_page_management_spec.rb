@@ -1,14 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Pages with Resource Admin: OrganizationPageManagement" do
-  let(:manager) { create(:user, :single_resource_admin, resource: OrganizationPageManagement) }
-  let(:api_secret) { create(:api_secret, user: manager) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:manager, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: OrganizationPageManagement, profile_image: nil)
+  end
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: manager) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_organization, refind: true) { create(:organization) }
+
   let(:headers) do
     { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json",
       "api-key" => api_secret.secret }
   end
-  let(:organization) { create(:organization) }
-  let(:other_organization) { create(:organization) }
   let(:org_page) { create(:page, organization: organization, slug: "#{organization.slug}/docs", position: 1) }
 
   before do
@@ -87,6 +93,9 @@ RSpec.describe "Api::V1::Pages with Resource Admin: OrganizationPageManagement" 
   end
 
   describe "PUT /api/pages/:id" do
+    let_it_be(:org_page, refind: true) do
+      create(:page, organization: organization, slug: "#{organization.slug}/docs", position: 1)
+    end
     it "updates an organization page" do
       create(:page, organization: organization, slug: "#{organization.slug}/readme", position: 0)
       put api_page_path(org_page.id),
@@ -133,6 +142,9 @@ RSpec.describe "Api::V1::Pages with Resource Admin: OrganizationPageManagement" 
   end
 
   describe "losing access with the same API key" do
+    let_it_be(:org_page, refind: true) do
+      create(:page, organization: organization, slug: "#{organization.slug}/docs", position: 1)
+    end
     it "is refused once the role is removed", :aggregate_failures do
       request_headers = headers
       put api_page_path(org_page.id), params: { body_markdown: "Before removal" }.to_json, headers: request_headers
@@ -193,6 +205,9 @@ RSpec.describe "Api::V1::Pages with Resource Admin: OrganizationPageManagement" 
   end
 
   describe "audit log" do
+    let_it_be(:org_page, refind: true) do
+      create(:page, organization: organization, slug: "#{organization.slug}/docs", position: 1)
+    end
     before { Audit::Subscribe.listen :admin_api }
     after { Audit::Subscribe.forget :admin_api }
 

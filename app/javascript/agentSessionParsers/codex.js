@@ -16,7 +16,6 @@ export function parse(rawContent) {
     switch (record.type) {
       case 'event_msg':
         handleEventMsg(record, messages, currentAssistantBlocks, sessionModel);
-        currentAssistantBlocks = [];
         break;
       case 'response_item':
         currentAssistantBlocks = handleResponseItem(record, messages, currentAssistantBlocks, sessionModel);
@@ -72,7 +71,9 @@ function handleResponseItem(record, messages, currentBlocks, sessionModel) {
       const name = payload.name || payload.call_id || 'tool_call';
       const input = payload.arguments || payload.input;
       const inputStr = typeof input === 'string' ? input : JSON.stringify(input);
-      currentBlocks.push(toolCallBlock({ name, input: inputStr, truncateInputAfterScrub: true }));
+      currentBlocks.push(toolCallBlock({
+        name, input: inputStr, toolCallId: payload.call_id, truncateInputAfterScrub: true,
+      }));
       flushAssistantBlocks(messages, currentBlocks, sessionModel);
       currentBlocks = [];
       break;
@@ -81,7 +82,7 @@ function handleResponseItem(record, messages, currentBlocks, sessionModel) {
     case 'custom_tool_call_output': {
       const output = extractOutputContent(payload);
       const formatted = truncateOutput(output);
-      attachOutputToToolCall(messages, formatted);
+      attachOutputToToolCall(messages, formatted, payload.call_id ? (b) => b.tool_call_id === payload.call_id : undefined);
       break;
     }
     case 'reasoning': {

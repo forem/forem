@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/organizations related cards" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:organization) { create(:organization) }
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
 
   before { sign_in(admin) }
 
@@ -59,7 +63,7 @@ RSpec.describe "/admin/content_manager/organizations related cards" do
   end
 
   it "is not available to non-admins" do
-    sign_in(create(:user))
+    sign_in(create(:user, :without_profile, profile_image: nil))
 
     expect do
       patch update_related_cards_admin_organization_path(organization), params: { related_cards_hidden: "true" }

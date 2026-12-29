@@ -1,13 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Search::PodcastEpisode, type: :service do
-  let(:podcast_episode) { create(:podcast_episode) }
+  let_it_be(:published_podcast) { create(:podcast, published: true) }
+
+  def create(name, *traits, **options)
+    if name == :podcast_episode && !options.key?(:podcast) && !options.key?(:podcast_id)
+      options[:podcast] = published_podcast
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :podcast_episode
+
+    super
+  end
 
   describe "::search_documents" do
     context "when filtering PodcastEpisodes" do
       it "does not include PodcastEpisodes from Podcasts that are unpublished", :aggregate_failures do
         body_text = "DHH talks about how Ruby on Rails rocks!"
-        published_podcast = create(:podcast, published: true)
         unpublished_podcast = create(:podcast, published: false)
 
         published_podcast_episode = create(
@@ -35,13 +48,12 @@ RSpec.describe Search::PodcastEpisode, type: :service do
 
       it "does not include PodcastEpisodes that are not reachable", :aggregate_failures do
         body_text = "DHH talks about how Ruby on Rails rocks!"
-        podcast = create(:podcast, published: true)
 
         reachable_podcast_episode = create(
           :podcast_episode,
           body: body_text,
           processed_html: body_text,
-          podcast_id: podcast.id,
+          podcast_id: published_podcast.id,
           reachable: true,
         )
 
@@ -49,7 +61,7 @@ RSpec.describe Search::PodcastEpisode, type: :service do
           :podcast_episode,
           body: body_text,
           processed_html: body_text,
-          podcast_id: podcast.id,
+          podcast_id: published_podcast.id,
           reachable: false,
         )
 
@@ -64,6 +76,14 @@ RSpec.describe Search::PodcastEpisode, type: :service do
     end
 
     context "when describing the result format" do
+      let_it_be(:podcast_episode) do
+        create(
+          :podcast_episode,
+          podcast: published_podcast,
+          body: "Unique format episode body",
+          processed_html: "Unique format episode body",
+        )
+      end
       let(:result) { described_class.search_documents(term: podcast_episode.body) }
 
       it "returns the correct attributes for the result" do
@@ -120,6 +140,7 @@ RSpec.describe Search::PodcastEpisode, type: :service do
     end
 
     context "when searching for a term" do
+      let_it_be(:podcast_episode, refind: true) { create(:podcast_episode, podcast: published_podcast) }
       it "matches against the podcast episode's body (body_text)", :aggregate_failures do
         body_text = "DHH talks about how Ruby on Rails rocks!"
         podcast_episode.update_columns(body: body_text, processed_html: body_text)
@@ -153,7 +174,7 @@ RSpec.describe Search::PodcastEpisode, type: :service do
     end
 
     context "when paginating" do
-      before { create_list(:podcast_episode, 2) }
+      before_all { create_list(:podcast_episode, 2, podcast: published_podcast) }
 
       it "returns no results when out of pagination bounds" do
         result = described_class.search_documents(page: 99)

@@ -1,12 +1,17 @@
 /* eslint-disable no-alert */
+import { getCSRFToken } from '../utilities/http/csrfToken';
+
 export function initHiddenComments() {
   function unhide(commentId) {
-    fetch(`/comments/${commentId}/unhide`, {
-      method: 'PATCH',
-      headers: {
-        'X-CSRF-Token': window.csrfToken,
-      },
-    })
+    getCSRFToken()
+      .then((csrfToken) =>
+        fetch(`/comments/${commentId}/unhide`, {
+          method: 'PATCH',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+        }),
+      )
       .then((response) => response.json())
       .then((response) => {
         if (response.hidden === 'false') {
@@ -76,12 +81,15 @@ export function initHiddenComments() {
       hide_children_check.checked ? '?hide_children=1' : ''
     }`;
 
-    fetch(url, {
-      method: 'PATCH',
-      headers: {
-        'X-CSRF-Token': window.csrfToken,
-      },
-    })
+    getCSRFToken()
+      .then((csrfToken) =>
+        fetch(url, {
+          method: 'PATCH',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+        }),
+      )
       .then((response) => response.json())
       .then((response) => {
         if (response.hidden === 'true') {

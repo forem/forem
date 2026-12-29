@@ -1,6 +1,11 @@
 // Used in the reading list
 import { fetchSearch } from '../utilities/search';
 
+export function getReadingListPath(pathname, selectedTag) {
+  const query = selectedTag ? `?${new URLSearchParams({ selectedTag })}` : '';
+  return `${pathname}${query}`;
+}
+
 // Starts the search when the user types in the search box
 export function onSearchBoxType(event) {
   const component = this;
@@ -33,8 +38,11 @@ export function selectTag(event) {
 
   // persist the selected tag in query params
   if (!skipPushState) {
-    const newQueryParams = selectedTag ? `?selectedTag=${selectedTag}` : '';
-    window.history.pushState(null, null, `/readinglist${newQueryParams}`);
+    window.history.pushState(
+      null,
+      null,
+      getReadingListPath(window.location.pathname, selectedTag),
+    );
   }
 }
 

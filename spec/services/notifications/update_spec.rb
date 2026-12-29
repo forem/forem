@@ -1,11 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::Update, type: :service do
-  let(:article) { create(:article) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile)
+  end
+  let_it_be(:actor, refind: true) { create(:user, :without_profile) }
+  let_it_be(:recipients, refind: true) do
+    create_list(:user, 2, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: author, with_main_image: false) }
+
+  def create_notifications(notifiable:, action: nil)
+    recipients.map { |recipient| create(:notification, user: recipient, notifiable: notifiable, action: action) }
+  end
 
   context "when updating notifications of an article" do
     it "updates all notifications with the same action", :aggregate_failures do
-      notifications = create_list(:notification, 2, notifiable: article, action: "Published")
+      notifications = create_notifications(notifiable: article, action: "Published")
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil
@@ -22,7 +35,7 @@ RSpec.describe Notifications::Update, type: :service do
     end
 
     it "does not update notifications with a different action" do
-      notifications = create_list(:notification, 2, notifiable: article, action: nil)
+      notifications = create_notifications(notifiable: article, action: nil)
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil
@@ -37,11 +50,13 @@ RSpec.describe Notifications::Update, type: :service do
   end
 
   context "when updating notifications of an organization article" do
-    let(:organization) { create(:organization) }
-    let(:article) { create(:article, organization: organization) }
+    let_it_be(:organization, refind: true) { create(:organization) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: author, organization: organization, with_main_image: false)
+    end
 
     it "updates all notifications with the same action", :aggregate_failures do
-      notifications = create_list(:notification, 2, notifiable: article, action: "Published")
+      notifications = create_notifications(notifiable: article, action: "Published")
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil
@@ -58,7 +73,7 @@ RSpec.describe Notifications::Update, type: :service do
     end
 
     it "does not update notifications with a different action" do
-      notifications = create_list(:notification, 2, notifiable: article, action: nil)
+      notifications = create_notifications(notifiable: article, action: nil)
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil
@@ -73,10 +88,10 @@ RSpec.describe Notifications::Update, type: :service do
   end
 
   context "when updating notifications on a comment" do
-    let(:comment) { create(:comment, commentable: article) }
+    let(:comment) { create(:comment, user: actor, commentable: article) }
 
     it "updates all notifications", :aggregate_failures do
-      notifications = create_list(:notification, 2, notifiable: comment)
+      notifications = create_notifications(notifiable: comment)
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil
@@ -94,10 +109,10 @@ RSpec.describe Notifications::Update, type: :service do
   end
 
   context "when updating notifications on a reaction" do
-    let(:reaction) { create(:reaction, reactable: article) }
+    let(:reaction) { create(:reaction, user: actor, reactable: article) }
 
     it "does not update notifications", :aggregate_failures do
-      notifications = create_list(:notification, 2, notifiable: reaction)
+      notifications = create_notifications(notifiable: reaction)
 
       expect(notifications.first.json_data).to be_nil
       expect(notifications.last.json_data).to be_nil

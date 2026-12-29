@@ -19,6 +19,7 @@ class RateLimitChecker
     comment_antispam_creation: { retry_after_setting: :comment_antispam_creation_window_seconds },
     comment_creation: { retry_after_setting: :comment_creation_window_seconds },
     embed_page_creation: { retry_after: 60 },
+    embed_page_preview: { retry_after: 60 },
     embed_page_update: { retry_after: 30 },
     feedback_message_creation: { retry_after: 300 },
     flag_appeal_creation: { retry_after: 300 },

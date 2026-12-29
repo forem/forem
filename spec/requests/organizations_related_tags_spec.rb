@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization related tags in settings" do
-  let(:user) { create(:user, :org_admin) }
-  let(:organization) { user.organizations.first }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :org_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { user.organizations.first }
 
   before { sign_in user }
 
@@ -130,7 +134,7 @@ RSpec.describe "Organization related tags in settings" do
     expect(organization.reload.related_tag_names).to eq(%w[javascript tracing])
 
     FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-    article = create(:published_article, tag_list: "javascript")
+    article = create(:published_article, user: user, tag_list: "javascript")
     expect(Billboards::RelatedCardSelector.call(article: article.decorate))
       .to have_attributes(organization: organization)
   end
@@ -145,7 +149,7 @@ RSpec.describe "Organization related tags in settings" do
     expect(organization.reload.related_tag_names).to eq(["ruby"])
 
     FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-    article = create(:article, tags: "ror").reload
+    article = create(:article, user: user, tags: "ror", with_main_image: false).reload
     expect(Billboards::RelatedCardSelector.call(article: article.decorate))
       .to have_attributes(organization: organization)
   end

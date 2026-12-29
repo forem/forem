@@ -1,7 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/customization/pages" do
+  before_all { RequestStore.clear! }
+
+  def create(name, *traits, **options)
+    return super(:user, *([:without_profile] | traits), profile_image: nil, **options) if name == :user
+
+    super
+  end
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+
   it_behaves_like "an InternalPolicy dependant request", Page do
     let(:request) { get admin_pages_path }
   end
@@ -15,63 +27,64 @@ RSpec.describe "/admin/customization/pages" do
     end
 
     it "does not allow non tech admins to manage the feature flag for a page" do
-      sign_in create(:user, :admin)
+      sign_in admin
       get new_admin_page_path
       expect(response.body).not_to include("Feature Flag")
     end
 
     it "prefills the page when page param is passed to new" do
       page = create(:page)
-      sign_in create(:user, :admin)
+      sign_in admin
       get new_admin_page_path, params: { page: page.id }
       expect(response.body).to include(" (Forking <code style='margin-left: 8px;'>#{page.slug}</code>)")
+    end
+
+    it "prevents forking embed_html pages and hides their Fork button", :aggregate_failures do
+      owner = create(:user, username: "embedforkuser")
+      embed_page = create(:page, user: owner, title: "Sandboxed Widget", body_html: "<script>alert(1)</script>")
+      sign_in admin
+
+      get admin_pages_path
+      expect(response.body).not_to include(new_admin_page_path(page: embed_page.id))
+
+      get new_admin_page_path, params: { page: embed_page.id }
+      expect(response).to redirect_to(admin_pages_path)
+      expect(flash[:error]).to eq(I18n.t("admin.pages_controller.cannot_fork_embed_html"))
     end
   end
 
   describe "removing the social image" do
-    let(:admin) { create(:user, :super_admin) }
     let(:page_record) do
       create(:page, social_image: fixture_file_upload("800x600.png", "image/png"))
     end
 
-    before { sign_in admin }
+    before { sign_in super_admin }
 
-    it "offers the remove checkbox only when an image is stored" do
+    it "shows the remove checkbox only when stored, keeps or replaces on update, and clears when flagged",
+       :aggregate_failures do
       get edit_admin_page_path(page_record)
       expect(response.body).to include("page[remove_social_image]")
 
       get edit_admin_page_path(create(:page))
       expect(response.body).not_to include("page[remove_social_image]")
-    end
 
-    it "clears the stored image" do
-      expect(page_record.social_image).to be_present
-
-      patch admin_page_path(page_record), params: { page: { remove_social_image: "1" } }
-
-      expect(page_record.reload.social_image).not_to be_present
-    end
-
-    it "keeps the image when the flag is not set" do
       patch admin_page_path(page_record), params: { page: { title: "New title", remove_social_image: "0" } }
-
       expect(page_record.reload.social_image).to be_present
-    end
 
-    it "stores a replacement upload even when the remove flag is sent too" do
       patch admin_page_path(page_record), params: {
         page: { social_image: fixture_file_upload("800x600.jpg", "image/jpeg"), remove_social_image: "1" }
       }
+      expect(page_record.reload.social_image.filename).to end_with(".jpg")
 
-      expect(page_record.reload.social_image).to be_present
+      patch admin_page_path(page_record), params: { page: { remove_social_image: "1" } }
+      expect(page_record.reload.social_image).not_to be_present
     end
   end
 
   describe "mass assignment security" do
-    let(:admin) { create(:user, :super_admin) }
-    let(:organization) { create(:organization) }
+    let_it_be(:organization) { create(:organization) }
 
-    before { sign_in admin }
+    before { sign_in super_admin }
 
     it "filters out organization_id on create" do
       expect do
@@ -100,23 +113,30 @@ RSpec.describe "/admin/customization/pages" do
   end
 
   describe "GET /admin/customization/pages" do
-    let(:admin) { create(:user, :super_admin) }
-    let(:page_template) { create(:page_template, name: "Launch Layout") }
-    let(:organization) { create(:organization, name: "Acme Org") }
-    let(:owner) { create(:user, username: "embedowner") }
-    let(:event) { create(:event, title: "Forem Conf", event_name_slug: "forem-conf", event_variation_slug: "2026") }
+    before_all { RequestStore.clear! }
 
-    before do
-      sign_in admin
+    let_it_be(:page_template) { create(:page_template, name: "Launch Layout") }
+    let_it_be(:organization) { create(:organization, name: "Acme Org") }
+    let_it_be(:owner) { create(:user, :without_profile, profile_image: nil, username: "embedowner") }
+    let_it_be(:event) do
+      create(:event, title: "Forem Conf", event_name_slug: "forem-conf", event_variation_slug: "2026")
+    end
+
+    before_all do
       create(:page, title: "Org Page", slug: "org-page", organization: organization, page_template: page_template,
                     template_data: { "title" => "Org Page" }, body_html: "<p>Heavy body</p>")
       create(:page, title: "User Embed", user: owner, body_html: "<p>Widget</p>")
       create(:page, title: "Event Page", slug: "events/forem-conf/2026/schedule", event: event,
                     body_markdown: "Event markdown")
+    end
+
+    before do
+      sign_in super_admin
       stub_const("Admin::PagesController::PER_PAGE", 2)
     end
 
-    it "avoids COUNT(*) on pages, trims heavy columns, and coalesces metadata queries" do
+    it "avoids COUNT(*), trims heavy columns, coalesces metadata queries, and paginates with association metadata",
+       :aggregate_failures do
       queries = []
       callback = lambda do |_name, _start, _finish, _id, payload|
         next if payload[:name] == "SCHEMA" || payload[:cached]
@@ -134,10 +154,6 @@ RSpec.describe "/admin/customization/pages" do
       expect(queries.grep(/FROM "pages" WHERE "pages"\."slug" IN/i).size).to eq(1)
       expect(queries.grep(/SELECT 1 AS one FROM "page_templates"/i)).to be_empty
       expect(queries.grep(/SELECT COUNT\(\*\) FROM "page_templates"/i).size).to eq(1)
-    end
-
-    it "paginates results with previous/next links and renders association metadata" do
-      get admin_pages_path
 
       doc = Nokogiri::HTML(response.body)
       expect(doc.css('[data-testid="page"]').size).to eq(2)

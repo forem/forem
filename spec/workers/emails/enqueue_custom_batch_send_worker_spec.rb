@@ -1,21 +1,26 @@
 # spec/workers/emails/enqueue_custom_batch_send_worker_spec.rb
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    super
+  let_it_be(:shared_users, refind: true) do
+    RequestStore.clear!
+    Array.new(3) do
+      create(:user, :without_profile, :without_newsletters, profile_image: nil).tap(&:sync_base_email_eligible!)
+    end.sort_by(&:id)
   end
 
-  def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if name == :user
-
-    super
+  def enable_newsletter(record, role: nil)
+    record.notification_setting.update_columns(email_newsletter: true, email_digest_periodic: true)
+    record.add_role(role) if role
+    record.sync_base_email_eligible!
+    record
   end
 
   describe "#perform" do
-    let(:email) { create(:email, subject: "Subject", body: "Body", type_of: "newsletter", status: "active") }
+    let_it_be(:email, refind: true) do
+      create(:email, subject: "Subject", body: "Body", type_of: "newsletter", status: "active")
+    end
 
     before do
       allow(Emails::BatchCustomSendWorker).to receive(:perform_async).and_return(true)
@@ -35,14 +40,13 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "when email has an audience segment" do
-      let!(:user_in_segment) { create(:user, :with_newsletters) }
-      let!(:user_outside_segment) { create(:user, :with_newsletters) }
-      let!(:audience_segment) do
-        create(:audience_segment).tap do |segment|
-          segment.segmented_users.create!(user: user_in_segment)
-        end
+      let_it_be(:audience_segment, refind: true) do
+        create(:audience_segment).tap { |segment| segment.segmented_users.create!(user: shared_users[0]) }
       end
-      let!(:email) { create(:email, subject: "Segmented", audience_segment: audience_segment) }
+      let_it_be(:email, refind: true) { create(:email, subject: "Segmented", audience_segment: audience_segment) }
+
+      let!(:user_in_segment) { enable_newsletter(shared_users[0]) }
+      let!(:user_outside_segment) { enable_newsletter(shared_users[1]) }
 
       it "enqueues nothing for a draft and only its members after approval" do
         draft = create(:audience_segment, review_state: :draft)
@@ -81,8 +85,8 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "when email has an automatic audience segment" do
-      let!(:trusted_user) { create(:user, :with_newsletters).tap { |u| u.add_role(:trusted) } }
-      let!(:untrusted_user) { create(:user, :with_newsletters) }
+      let!(:trusted_user) { enable_newsletter(shared_users[0], role: :trusted) }
+      let!(:untrusted_user) { enable_newsletter(shared_users[1]) }
       let!(:audience_segment) { create(:audience_segment, type_of: :trusted) }
       let!(:email) { create(:email, subject: "Trusted Segment", audience_segment: audience_segment) }
 
@@ -108,9 +112,8 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "when email does not have an audience segment" do
-      let(:email) { create(:email, audience_segment: nil) }
-      let!(:user_with_notifications) { create(:user, :with_newsletters) }
-      let!(:user_without_notifications) { create(:user, :without_newsletters) }
+      let!(:user_with_notifications) { enable_newsletter(shared_users[0]) }
+      let!(:user_without_notifications) { shared_users[1] }
 
       it "uses the default scope and enqueues BatchCustomSendWorker only for users with newsletters enabled" do
         described_class.new.perform(email.id)
@@ -134,8 +137,8 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "when email has user_query" do
-      let!(:recent_user) { create(:user, :with_newsletters) }
-      let!(:old_user) { create(:user, :with_newsletters) }
+      let!(:recent_user) { enable_newsletter(shared_users[0]) }
+      let!(:old_user) { enable_newsletter(shared_users[1]) }
       let!(:user_query) do
         create(
           :user_query,
@@ -170,8 +173,8 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
 
     context "when email has an event target" do
       let!(:event) { create(:event) }
-      let!(:signed_up_user) { create(:user, :with_newsletters) }
-      let!(:non_signed_up_user) { create(:user, :with_newsletters) }
+      let!(:signed_up_user) { enable_newsletter(shared_users[0]) }
+      let!(:non_signed_up_user) { enable_newsletter(shared_users[1]) }
       let!(:email) { create(:email, subject: "Event Email", event: event) }
 
       before do
@@ -202,7 +205,7 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     context "when there are more users than BATCH_SIZE" do
       before do
         stub_const("#{described_class}::BATCH_SIZE", 2)
-        create_list(:user, 3, :with_newsletters)
+        shared_users.each { |u| enable_newsletter(u) }
       end
 
       it "sends multiple batches to BatchCustomSendWorker" do
@@ -227,13 +230,9 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "when users are suspended or spam" do
-      let!(:user_suspended) do
-        create(:user, :with_newsletters).tap { |u| u.add_role(:suspended) }
-      end
-      let!(:user_spam) do
-        create(:user, :with_newsletters).tap { |u| u.add_role(:spam) }
-      end
-      let!(:user_regular) { create(:user, :with_newsletters) }
+      let!(:user_suspended) { enable_newsletter(shared_users[0], role: :suspended) }
+      let!(:user_spam) { enable_newsletter(shared_users[1], role: :spam) }
+      let!(:user_regular) { enable_newsletter(shared_users[2]) }
 
       it "excludes those users from the scope" do
         described_class.new.perform(email.id)
@@ -259,7 +258,7 @@ RSpec.describe Emails::EnqueueCustomBatchSendWorker, type: :worker do
     end
 
     context "with ID range filtering" do
-      let!(:users) { create_list(:user, 3, :with_newsletters).sort_by(&:id) }
+      let!(:users) { shared_users.each { |u| enable_newsletter(u) } }
       let(:user_ids) { users.map(&:id) }
 
       it "filters standard scope and custom query results by min_id and max_id", :aggregate_failures do

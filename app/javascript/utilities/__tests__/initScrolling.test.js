@@ -142,6 +142,55 @@ describe('shared infinite scrolling', () => {
     ).toBeInTheDocument();
   });
 
+  it('sorts top timeframe feeds by score with a cutoff', async () => {
+    const articlesSince = '2026-12-13T00:00:00Z';
+    Object.assign(document.getElementById('index-container').dataset, {
+      feed: 'week',
+      tag: 'api',
+      articlesSince,
+      params: JSON.stringify({
+        sort_by: 'hotness_score',
+        sort_direction: 'desc',
+      }),
+    });
+    window.fetch.mockResolvedValueOnce(response({ result: [{ id: 77 }] }));
+    loadScrolling().fetchNextPageIfNearBottom();
+    await flushRequests();
+
+    const { pathname, searchParams } = new URL(
+      window.fetch.mock.calls[0][0],
+      window.location.href,
+    );
+    expect(pathname).toBe('/search/feed_content');
+    expect(searchParams.get('sort_by')).toBe('score');
+    expect(searchParams.get('sort_direction')).toBe('desc');
+    expect(searchParams.get('published_at[gte]')).toBe(articlesSince);
+    expect(searchParams.getAll('tag_names[]')).toEqual(['api']);
+  });
+
+  it('sorts infinity top feeds by score without a cutoff', async () => {
+    Object.assign(document.getElementById('index-container').dataset, {
+      feed: 'infinity',
+      tag: 'api',
+      articlesSince: '2021-12-20T00:00:00Z',
+      params: JSON.stringify({
+        sort_by: 'hotness_score',
+        sort_direction: 'desc',
+      }),
+    });
+    window.fetch.mockResolvedValueOnce(response({ result: [{ id: 88 }] }));
+    loadScrolling().fetchNextPageIfNearBottom();
+    await flushRequests();
+
+    const { pathname, searchParams } = new URL(
+      window.fetch.mock.calls[0][0],
+      window.location.href,
+    );
+    expect(pathname).toBe('/search/feed_content');
+    expect(searchParams.get('sort_by')).toBe('score');
+    expect(searchParams.get('published_at[gte]')).toBeNull();
+  });
+
   it('appends tagged videos once and skips videos already on the page', async () => {
     Object.assign(document.getElementById('index-container').dataset, {
       which: 'videos',

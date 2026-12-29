@@ -49,6 +49,7 @@ module PracticalDeveloper
     # Specify the default Rails settings version we're targetting
     # See: https://guides.rubyonrails.org/configuring.html#results-of-config-load-defaults
     config.load_defaults 8.0
+    config.x.robots_content_signals = config_for(:robots_content_signals).deep_stringify_keys
 
     # Set AhoyEmail secret token early to prevent it from accessing deprecated Rails.application.secrets
     config.before_initialize do

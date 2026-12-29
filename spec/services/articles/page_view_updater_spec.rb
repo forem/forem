@@ -1,24 +1,59 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::PageViewUpdater do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:published_article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:unpublished_article, refind: true) do
+    create(:article, user: author, published: false, published_at: nil, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:own_article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:tagged_article, refind: true) do
+    create(:article, user: author, tags: "ruby, rails", with_main_image: false)
+  end
+
   describe "#call" do
     subject(:method_call) { described_class.call(article_id: article.id, user_id: user.id) }
 
-    let(:user) { create(:user) }
-
     context "when article published and written by another user" do
-      let!(:article) { create(:article, user: create(:user)) }
+      let(:article) { published_article }
 
-      it "updates a user's page view without calling exists? twice on Article" do
-        user
+      it "updates the existing page view without calling exists? twice on Article or creating duplicates" do
+        page_view = create(:page_view, article: article, user: user, referrer: "https://example.com/")
         allow(Article).to receive(:published).and_call_original
-        expect { method_call }.to change(PageView, :count)
+
+        expect { method_call }.not_to change(PageView, :count)
+        expect(page_view.reload.time_tracked_in_seconds).to eq(30)
+        expect(page_view.domain).to eq("example.com")
         expect(Article).to have_received(:published).once
+      end
+
+      it "returns false and does not create a referrer-less page view when none exists yet" do
+        result = nil
+        expect { result = method_call }.not_to change(PageView, :count)
+        expect(result).to be(false)
+      end
+
+      it "returns false without updating anonymous page views when user_id is nil" do
+        anonymous_page_view = create(:page_view, article: article, user: nil)
+
+        result = described_class.call(article_id: article.id, user_id: nil)
+
+        expect(result).to be(false)
+        expect(anonymous_page_view.reload.time_tracked_in_seconds).to eq(15)
       end
     end
 
     context "when article is unpublished" do
-      let(:article) { create(:article, published: false, published_at: nil) }
+      let(:article) { unpublished_article }
 
       it "skips updating" do
         expect { method_call }.not_to change(PageView, :count)
@@ -26,7 +61,7 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when article written by given user" do
-      let(:article) { create(:article, user: user) }
+      let(:article) { own_article }
 
       it "skips updating" do
         expect { method_call }.not_to change(PageView, :count)
@@ -34,9 +69,10 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when time count equals EXTENDED_PAGEVIEW_NUMBER" do
-      let(:article) { create(:article, user: create(:user)) }
+      let(:article) { published_article }
 
       before do
+        create(:page_view, article: article, user: user, referrer: "https://example.com/")
         create(:feed_event, user: user, article: article, category: :click)
       end
 
@@ -65,10 +101,11 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when emitting the article_read CDP event" do
-      let(:article) { create(:article, user: create(:user), tags: "ruby, rails") }
+      let(:article) { tagged_article }
       let(:events) { [] }
 
       before do
+        create(:page_view, article: article, user: user, referrer: "https://example.com/")
         allow(Trackable::Registry).to receive(:active_names).and_return([:any])
         allow(Trackable::DispatchWorker).to receive(:perform_async) do |_adapter, name, ids, props, _ts|
           events << { name: name, user_ids: ids, properties: props }

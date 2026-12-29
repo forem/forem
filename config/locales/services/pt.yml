@@ -66,6 +66,7 @@ pt:
         enter_fullscreen_mode: Entrar no modo tela cheia
         exit_fullscreen_mode: Sair do modo tela cheia
         reload_embed: Recarregar widget
+        report_embed: Denunciar widget
     markdown_processor:
       parser:
         invalid_markdown_detected: Markdown inválido detectado!

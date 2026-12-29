@@ -1,0 +1,66 @@
+<% if roster %>
+  <section id="event-speaker-roster" class="crayons-card p-5" aria-labelledby="event-speaker-roster-heading">
+    <h3 id="event-speaker-roster-heading" class="event-sidebar-heading m-0 mb-3">
+      <%= t("views.events.speakers.roster", community: Settings::Community.community_name) %>
+    </h3>
+    <ul class="list-none grid gap-3 m-0 p-0">
+      <% speakers.each do |speaker| %>
+        <% next unless (user = speaker.public_user) %>
+        <li class="flex items-center justify-between gap-2">
+          <div class="profile-preview-card relative min-w-0">
+            <a href="<%= user.path %>" class="profile-preview-card__trigger crayons-link flex items-center gap-2 min-w-0">
+              <span class="crayons-avatar crayons-avatar--l shrink-0">
+                <img class="crayons-avatar__image" src="<%= user.profile_image_url_for(length: 64) %>" alt="" loading="lazy">
+              </span>
+              <span class="min-w-0">
+                <span class="block fw-medium truncate"><%= user.name %></span>
+                <span class="block fs-xs color-base-60 truncate">@<%= user.username %></span>
+              </span>
+            </a>
+            <% if user.profile.present? && user.setting.present? %>
+              <%= render "shared/profile_preview_card", actor: user, id: "event-speaker-roster-preview-#{user.id}" %>
+            <% end %>
+          </div>
+          <span class="events-count fs-xs color-base-60 shrink-0"><%= t("views.events.speakers.talks", count: speaker.talk_count) %></span>
+        </li>
+      <% end %>
+    </ul>
+  </section>
+<% else %>
+  <div id="event-speakers" class="pb-4 mb-4 border-0 border-b-1 border-solid border-base-10" aria-label="<%= t("views.events.speakers.heading") %>">
+    <ul class="list-none flex flex-wrap items-center gap-4 m-0 p-0">
+      <% speakers.each do |speaker| %>
+        <li>
+          <% if (user = speaker.public_user) %>
+            <div class="profile-preview-card relative">
+              <a href="<%= user.path %>" class="profile-preview-card__trigger crayons-link flex items-center gap-2">
+                <span class="crayons-avatar crayons-avatar--l shrink-0">
+                  <img class="crayons-avatar__image" src="<%= user.profile_image_url_for(length: 64) %>" alt="" loading="lazy">
+                </span>
+                <span>
+                  <span class="block fw-bold fs-base color-base-90"><%= speaker.display_name %></span>
+                  <span class="block fs-xs color-base-60">@<%= user.username %><% if speaker.role.present? %> · <%= speaker.role %><% end %></span>
+                </span>
+              </a>
+              <% if user.profile.present? && user.setting.present? %>
+                <%= render "shared/profile_preview_card", actor: user, id: "event-speakers-preview-#{user.id}" %>
+              <% end %>
+            </div>
+          <% else %>
+            <div class="flex items-center gap-2">
+              <span class="crayons-avatar crayons-avatar--l bg-base-10 flex items-center justify-center shrink-0" aria-hidden="true">
+                <%= crayons_icon_tag("user-line", width: 16, height: 16, class: "color-base-60", aria_hidden: true) %>
+              </span>
+              <span>
+                <span class="block fw-medium fs-base color-base-90"><%= speaker.display_name %></span>
+                <% if speaker.role.present? %>
+                  <span class="block fs-xs color-base-60"><%= speaker.role %></span>
+                <% end %>
+              </span>
+            </div>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>

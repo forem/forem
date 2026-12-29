@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe PodcastEpisode do
-  let(:podcast_episode) { create(:podcast_episode) }
+  let_it_be(:podcast) do
+    RequestStore.clear!
+    create(:podcast)
+  end
+  let_it_be(:podcast_episode, refind: true) { create(:podcast_episode, podcast: podcast) }
 
   describe "validations" do
+    let_it_be(:other_podcast) { create(:podcast) }
+
     describe "builtin validations" do
       subject { podcast_episode }
 
@@ -20,26 +27,26 @@ RSpec.describe PodcastEpisode do
       it { is_expected.to validate_presence_of(:title) }
     end
 
-    it "validates guid uniqueness" do
-      ep2 = build(:podcast_episode, guid: podcast_episode.guid)
+    it "validates guid uniqueness across podcasts" do
+      ep2 = build(:podcast_episode, podcast: other_podcast, guid: podcast_episode.guid)
 
       expect(ep2).not_to be_valid
       expect(ep2.errors[:guid]).to be_present
     end
 
-    it "validates media_url uniqueness" do
-      ep2 = build(:podcast_episode, media_url: podcast_episode.media_url)
+    it "validates media_url uniqueness across podcasts" do
+      ep2 = build(:podcast_episode, podcast: other_podcast, media_url: podcast_episode.media_url)
 
       expect(ep2).not_to be_valid
       expect(ep2.errors[:media_url]).to be_present
     end
 
     it "rejects javascript: URLs in media_url and website_url" do
-      ep_bad_media = build(:podcast_episode, media_url: "javascript:alert(1)")
+      ep_bad_media = build(:podcast_episode, podcast: podcast, media_url: "javascript:alert(1)")
       expect(ep_bad_media).not_to be_valid
       expect(ep_bad_media.errors[:media_url]).to be_present
 
-      ep_bad_website = build(:podcast_episode, website_url: "javascript:alert(1)")
+      ep_bad_website = build(:podcast_episode, podcast: podcast, website_url: "javascript:alert(1)")
       expect(ep_bad_website).not_to be_valid
       expect(ep_bad_website.errors[:website_url]).to be_present
     end
@@ -53,14 +60,14 @@ RSpec.describe PodcastEpisode do
 
   describe "#description" do
     it "strips tags from the body" do
-      ep2 = build(:podcast_episode, guid: podcast_episode.guid)
+      ep2 = build(:podcast_episode, podcast: podcast, guid: podcast_episode.guid)
 
       ep2.body = "<h1>Body with HTML tags</h1>"
       expect(ep2.description).to eq("Body with HTML tags")
     end
 
     it "preserves HTML5 foster-parented text order on malformed table markup" do
-      ep2 = build(:podcast_episode, guid: podcast_episode.guid)
+      ep2 = build(:podcast_episode, podcast: podcast, guid: podcast_episode.guid)
 
       ep2.body = "<table><tr><td>A</tr> stray</td></table>"
       expect(ep2.description).to eq(" strayA")
@@ -69,14 +76,14 @@ RSpec.describe PodcastEpisode do
 
   describe "#body_text" do
     it "strips tags from processed_html" do
-      ep2 = build(:podcast_episode, guid: podcast_episode.guid)
+      ep2 = build(:podcast_episode, podcast: podcast, guid: podcast_episode.guid)
 
       ep2.processed_html = "<p>Processed <strong>HTML</strong> &amp; text</p>"
       expect(ep2.body_text).to eq("Processed HTML &amp; text")
     end
 
     it "preserves HTML5 foster-parented text order on malformed table markup" do
-      ep2 = build(:podcast_episode, guid: podcast_episode.guid)
+      ep2 = build(:podcast_episode, podcast: podcast, guid: podcast_episode.guid)
 
       ep2.processed_html = "<table><tr><td>A</tr> stray</td></table>"
       expect(ep2.body_text).to eq(" strayA")
@@ -84,8 +91,6 @@ RSpec.describe PodcastEpisode do
   end
 
   describe ".available" do
-    let(:podcast) { create(:podcast) }
-
     it "is available when reachable and published" do
       expect do
         create(:podcast_episode, podcast: podcast)
@@ -100,14 +105,14 @@ RSpec.describe PodcastEpisode do
 
     it "is not available when podcast is unpublished" do
       expect do
-        podcast = create(:podcast, published: false)
-        create(:podcast_episode, podcast: podcast)
+        unpublished_podcast = create(:podcast, published: false)
+        create(:podcast_episode, podcast: unpublished_podcast)
       end.not_to change(described_class.available, :count)
     end
   end
 
   context "when callbacks are triggered before validation" do
-    let(:podcast_episode) { build(:podcast_episode) }
+    let(:podcast_episode) { build(:podcast_episode, podcast: podcast) }
 
     describe "paragraphs cleanup" do
       it "removes empty paragraphs" do
@@ -168,7 +173,7 @@ RSpec.describe PodcastEpisode do
   context "when indexing with Algolia", :algolia do
     it "triggers indexing on save" do
       allow(AlgoliaSearch::SearchIndexWorker).to receive(:perform_async)
-      create(:podcast_episode)
+      create(:podcast_episode, podcast: podcast)
       expect(AlgoliaSearch::SearchIndexWorker).to have_received(:perform_async).with("PodcastEpisode",
                                                                                      kind_of(Integer), false).once
     end

@@ -140,6 +140,20 @@ RSpec.describe SubPermissions do
 
       expect(grant_row(user, "Billboard").sub_permissions).to be_nil
     end
+
+    it "clears the Rack::Attack single_resource_admin cache on success but not on failure", :aggregate_failures do
+      allow(Rails.cache).to receive(:delete)
+
+      failed = described_class.update_grant(user: user, resource_type: "Billboard",
+                                            sub_permissions: { "version" => 1, "allow" => %w[nope] })
+      expect(failed).not_to be_success
+      expect(Rails.cache).not_to have_received(:delete).with(Rack::Attack::SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)
+
+      succeeded = described_class.update_grant(user: user, resource_type: "Billboard",
+                                               sub_permissions: described_class.build(allow: %w[approve]))
+      expect(succeeded).to be_success
+      expect(Rails.cache).to have_received(:delete).with(Rack::Attack::SINGLE_RESOURCE_ADMIN_API_CACHE_KEY)
+    end
   end
 
   describe ".unrestricted_grant?" do

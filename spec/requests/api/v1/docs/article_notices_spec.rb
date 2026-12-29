@@ -1,21 +1,27 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::ArticleNotices" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let(:article) { create(:article) }
-  let!(:notice) do
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin_api_secret, refind: true) { create(:api_secret, user: admin) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: admin, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:notice, refind: true) do
     article.article_notices.create!(
       body_markdown: "Please review our [community guidelines](https://example.com/guidelines).",
       placement: "body",
     )
   end
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   path "/api/articles/{article_id}/notices" do
     get "List notices for a published article" do

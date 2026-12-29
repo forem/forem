@@ -150,9 +150,11 @@ module Api
     def create
       authorize(Article)
 
-      @article = Articles::Creator.call(@user, article_params).decorate
+      created_via = @delegated_access ? :delegated_access : :api
+      @article = Articles::Creator.call(@user, article_params.merge(created_via: created_via)).decorate
 
       if @article.persisted?
+        assign_ai_disclosure_warning
         render "show", status: :created, location: @article.url
       else
         message = @article.errors_as_sentence
@@ -810,17 +812,24 @@ module Api
       (ApplicationConfig["API_PER_PAGE_MAX"] || 1000).to_i
     end
 
-    # Updates stay permissive: every article predating this feature is
-    # `not_disclosed`, so requiring a value here would break existing clients
-    # editing old posts. Warn instead.
+    # Requiring a value would break existing clients, so creates and updates only
+    # warn. The response is the one channel that reaches a client which never
+    # reads /llms.txt, so it spells out the request that fixes the article.
+    # Sending `not_disclosed` is a deliberate answer and needs no warning. Any
+    # other level that was sent but not saved was overridden by front matter.
     def assign_ai_disclosure_warning
       return unless Settings::General.enable_ai_disclosure
       return unless @article.not_disclosed?
+      return if Article.normalize_ai_disclosure_level(params.dig(:article, :ai_disclosure_level)) == :not_disclosed
 
-      @warnings = [
-        "This article has ai_disclosure_level=not_disclosed. Set it to one of: " \
-        "#{Article.ai_disclosure_levels.keys.join(', ')}. See #{URL.url('llms.txt')}"
-      ]
+      levels = Article.ai_disclosure_levels.keys - ["not_disclosed"]
+      @warnings = [<<~WARNING.squish]
+        This article does not say how AI was used. To fix that, send PUT #{URL.url("api/articles/#{@article.id}")} with
+        {"article": {"ai_disclosure_level": "LEVEL"}}, where LEVEL is the one that is true of the article:
+        #{levels.to_sentence(last_word_connector: ' or ', locale: :en)}.
+        If the front matter in body_markdown sets a level, change it there instead, because it overrides this field.
+        To leave it undisclosed on purpose, send not_disclosed. See #{URL.url('llms.txt')}
+      WARNING
     end
 
     def article_params

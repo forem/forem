@@ -9,7 +9,7 @@ module Articles
         articles = articles.where("published_at > ?", ::Timeframe.datetime(timeframe)) if timeframe != "infinity"
         articles
           .where("score > ?", minimum_score)
-          .order(score: :desc)
+          .order(score: :desc, id: :desc)
           .page(page)
           .per(number_of_articles)
       end

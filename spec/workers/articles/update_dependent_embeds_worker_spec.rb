@@ -1,7 +1,9 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
-  let(:default_user) { create(:user) }
+  # Authors every article and comment that doesn't pass its own user, so examples share one account.
+  let_it_be(:default_user, refind: true) { create(:user) }
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 

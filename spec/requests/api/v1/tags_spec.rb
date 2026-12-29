@@ -1,14 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Tags" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_api_secret) { create(:api_secret, user: shared_user) }
+  let_it_be(:shared_moderator, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   describe "GET /api/tags" do
     let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
     it "returns tags ordered by descending taggings_count with json representation and surrogate keys",
        :aggregate_failures do
       badge = create(:badge)
-      tag = create(:tag, taggings_count: 10)
       tag_with_badge = create(:tag, taggings_count: 5, badge: badge)
+      tag = create(:tag, taggings_count: 10)
 
       get api_tags_path, headers: headers
 
@@ -39,9 +46,8 @@ RSpec.describe "Api::V1::Tags" do
     end
 
     context "when looking up a tag by name" do
-      let!(:tag) { create(:tag, name: "javascript", taggings_count: 1) }
-
-      before { create(:tag, name: "ruby", taggings_count: 10) }
+      let_it_be(:tag, refind: true) { create(:tag, name: "javascript", taggings_count: 1) }
+      let_it_be(:ruby_tag) { create(:tag, name: "ruby", taggings_count: 10) }
 
       it "matches the name case-insensitively, sets the surrogate key, and returns empty when missing",
          :aggregate_failures do
@@ -80,7 +86,6 @@ RSpec.describe "Api::V1::Tags" do
 
     it "returns only supported tags unpaginated, ordered by taggings_count, with edge-cache headers",
        :aggregate_failures do
-      top_tag = create(:tag, supported: true, taggings_count: 50)
       now = Time.current
       extra_ids = Tag.insert_all(
         Array.new(10) do |i|
@@ -88,14 +93,14 @@ RSpec.describe "Api::V1::Tags" do
         end,
         returning: %i[id],
       ).rows.flatten
-      supported_ids = [top_tag.id, *extra_ids]
+      top_tag = create(:tag, supported: true, taggings_count: 50)
+      supported_ids = [top_tag.id, *extra_ids.reverse]
       create(:tag, supported: false, taggings_count: 100)
 
       get supported_api_tags_path, headers: headers
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.pluck("id")).to match_array(supported_ids)
-      expect(response.parsed_body.first["id"]).to eq(top_tag.id)
+      expect(response.parsed_body.pluck("id")).to eq(supported_ids)
       expect_valid_json_body(response.parsed_body.first, top_tag.reload)
       expect(response.headers["surrogate-key"].split.to_set)
         .to eq([Tag::SUPPORTED_TAGS_SURROGATE_KEY, *supported_ids.map { |id| "tags/#{id}" }].to_set)
@@ -126,8 +131,8 @@ RSpec.describe "Api::V1::Tags" do
   end
 
   describe "POST /api/tags" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:api_secret) { shared_api_secret }
+    let(:user) { shared_user }
     let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
     let(:auth_headers) { v1_headers.merge("api-key" => api_secret.secret) }
     let(:tag_params) do
@@ -266,11 +271,13 @@ RSpec.describe "Api::V1::Tags" do
   end
 
   describe "PUT /api/tags/:id" do
+    let_it_be(:tag, refind: true) do
+      create(:tag, supported: false, pretty_name: "Old", short_summary: "Old summary")
+    end
     let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:api_secret) { shared_api_secret }
+    let(:user) { shared_user }
     let(:auth_headers) { v1_headers.merge("api-key" => api_secret.secret) }
-    let(:tag) { create(:tag, supported: false, pretty_name: "Old", short_summary: "Old summary") }
     let(:tag_params) do
       {
         pretty_name: "JavaScript",
@@ -403,10 +410,10 @@ RSpec.describe "Api::V1::Tags" do
   end
 
   describe "POST and DELETE /api/tags/:id/moderators" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
-    let(:tag) { create(:tag, name: "javascript", supported: false) }
-    let(:moderator) { create(:user) }
+    let_it_be(:tag, refind: true) { create(:tag, name: "javascript", supported: false) }
+    let(:api_secret) { shared_api_secret }
+    let(:user) { shared_user }
+    let(:moderator) { shared_moderator }
     let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
     let(:auth_headers) { v1_headers.merge("api-key" => api_secret.secret) }
 
@@ -519,13 +526,6 @@ RSpec.describe "Api::V1::Tags" do
   end
 
   private
-
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    options[:user] = create(:user) if name == :api_secret && !options.key?(:user) && !options.key?(:user_id)
-    super
-  end
 
   def expect_valid_json_body(body, tag)
     expect(body.keys).to match_array(%w[id name bg_color_hex text_color_hex short_summary])

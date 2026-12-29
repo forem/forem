@@ -1,11 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe NotificationSubscriptions::Subscribe, type: :service do
-  let(:current_user) { create(:user) }
-  let(:another_user) { create(:user) }
-  let(:article) { create(:article, user: current_user) }
-  let!(:comment) { create(:comment, user_id: current_user.id, commentable: article) }
-  let!(:comment_two) { create(:comment, user_id: another_user.id, commentable: article, parent_id: comment.id) }
+  let_it_be(:current_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:another_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: current_user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: current_user, commentable: article) }
+  let_it_be(:comment_two, refind: true) { create(:comment, user: another_user, commentable: article, parent: comment) }
 
   context "when subscribing to a comment" do
     it "creates a notification subscription for the comment" do
@@ -49,7 +53,7 @@ RSpec.describe NotificationSubscriptions::Subscribe, type: :service do
   end
 
   context "when subscribing to a top-level comment" do
-    let(:top_level_comment) { create(:comment, parent_id: comment.id) }
+    let(:top_level_comment) { comment }
 
     it "creates a notification subscription for the top-level comment" do
       expect do
@@ -91,70 +95,29 @@ RSpec.describe NotificationSubscriptions::Subscribe, type: :service do
     end
   end
 
+  # Full target visibility matrix is covered in spec/models/notification_subscription_spec.rb.
   context "when the target record is not visible to the user" do
     it "raises RecordNotFound for another user's unpublished article" do
-      draft = create(:article, user: another_user, published: false)
+      article.update_columns(published: false, user_id: another_user.id)
 
       expect do
-        described_class.call(current_user, article_id: draft.id)
+        described_class.call(current_user, article_id: article.id)
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
 
     it "allows the author to subscribe to their own unpublished article" do
-      draft = create(:article, user: current_user, published: false)
+      article.update_columns(published: false)
 
       expect do
-        described_class.call(current_user, article_id: draft.id)
+        described_class.call(current_user, article_id: article.id)
       end.to change(NotificationSubscription, :count).by(1)
     end
 
     it "raises RecordNotFound for a deleted comment belonging to another user" do
-      deleted_comment = create(:comment, user: another_user, commentable: article, deleted: true)
+      comment_two.update_columns(deleted: true)
 
       expect do
-        described_class.call(current_user, comment_id: deleted_comment.id)
-      end.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "raises RecordNotFound for a hidden comment belonging to another user" do
-      hidden_comment = create(:comment, user: another_user, commentable: article, hidden_by_commentable_user: true)
-
-      expect do
-        described_class.call(current_user, comment_id: hidden_comment.id)
-      end.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "raises RecordNotFound for a low-score leaf comment belonging to another user" do
-      low_score = create(:comment, user: another_user, commentable: article, score: Comment::HIDE_THRESHOLD - 1)
-
-      expect do
-        described_class.call(current_user, comment_id: low_score.id)
-      end.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "raises RecordNotFound for another user's scheduled article" do
-      scheduled = create(:article, user: another_user, published: true, published_at: 1.hour.from_now)
-
-      expect do
-        described_class.call(current_user, article_id: scheduled.id)
-      end.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "raises RecordNotFound for an article by a spam author" do
-      another_user.add_role(:spam)
-      spam_article = create(:article, user: another_user, published: true)
-
-      expect do
-        described_class.call(current_user, article_id: spam_article.id)
-      end.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "raises RecordNotFound for a comment on an unreachable podcast episode" do
-      episode = create(:podcast_episode, reachable: false)
-      episode_comment = create(:comment, user: another_user, commentable: episode)
-
-      expect do
-        described_class.call(current_user, comment_id: episode_comment.id)
+        described_class.call(current_user, comment_id: comment_two.id)
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
   end

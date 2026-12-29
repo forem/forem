@@ -1,13 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/advanced/tools/feed_playground" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+
   describe "GET /admin/advanced/tools/feed_playground" do
     context "when the user is not an admin" do
-      let(:user) { create(:user) }
-
-      before do
-        sign_in user
-      end
+      before { sign_in user }
 
       it "blocks the request" do
         expect do
@@ -17,8 +19,6 @@ RSpec.describe "/admin/advanced/tools/feed_playground" do
     end
 
     context "when the user is a super admin" do
-      let(:super_admin) { create(:user, :super_admin) }
-
       before do
         sign_in super_admin
         get feed_playground_admin_tools_path
@@ -30,10 +30,9 @@ RSpec.describe "/admin/advanced/tools/feed_playground" do
     end
 
     context "when the user is a single resource admin" do
-      let(:single_resource_admin) { create(:user, :single_resource_admin, resource: Tool) }
-
       before do
-        sign_in single_resource_admin
+        user.add_role(:single_resource_admin, Tool)
+        sign_in user
         get feed_playground_admin_tools_path
       end
 
@@ -43,10 +42,9 @@ RSpec.describe "/admin/advanced/tools/feed_playground" do
     end
 
     context "when the user is the wrong single resource admin" do
-      let(:single_resource_admin) { create(:user, :single_resource_admin, resource: Article) }
-
       before do
-        sign_in single_resource_admin
+        user.add_role(:single_resource_admin, Article)
+        sign_in user
       end
 
       it "blocks the request" do
@@ -59,18 +57,13 @@ RSpec.describe "/admin/advanced/tools/feed_playground" do
 
   describe "POST /admin/advanced/tools/feed_playground" do
     context "when the user is a super admin" do
-      let(:super_admin) { create(:user, :super_admin) }
-
       before do
         sign_in super_admin
         post feed_playground_admin_tools_path, params: { config: "sddsdsdsdsds" }
       end
 
-      it "allows the request" do
+      it "allows the request and shows a JSON parse error", :aggregate_failures do
         expect(response).to have_http_status(:ok)
-      end
-
-      it "shows proper error" do
         expect(response.body).to include("unexpected token at")
       end
     end

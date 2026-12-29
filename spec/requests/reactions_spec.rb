@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Reactions" do
-  let(:user)    { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
-  let(:comment) { create(:comment, commentable: article, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil, registered_at: 20.days.ago)
+  end
+  let_it_be(:trusted_user, refind: true) { create(:user, :without_profile, :trusted, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:empty_article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
 
   let(:max_age) { 2.weeks.to_i }
   let(:stale_if_error) { 1.day.to_i }
@@ -270,8 +277,7 @@ RSpec.describe "Reactions" do
       it "scopes comment reactions to the commentable's comment ids, supports multiple public categories, " \
          "and skips account-wide cache and users lookups", :aggregate_failures do
         second_comment = create(:comment, commentable: article, user: user)
-        other_article = create(:article, user: user, with_tags: false, with_main_image: false)
-        other_comment = create(:comment, commentable: other_article, user: user)
+        other_comment = create(:comment, commentable: empty_article, user: user)
 
         # Multi-category public reactions on the same comment + non-public category + another article's comment
         create(:reaction, reactable: comment, user: user, category: "unicorn")
@@ -310,7 +316,6 @@ RSpec.describe "Reactions" do
       end
 
       it "skips querying reactions when the commentable has no comments", :aggregate_failures do
-        empty_article = create(:article, user: user, with_tags: false, with_main_image: false)
         sign_in user
 
         reaction_queries = []
@@ -335,12 +340,13 @@ RSpec.describe "Reactions" do
     context "when signed out" do
       it "returns the correct json response and sets edge cache headers without querying the commentable",
          :aggregate_failures do
+        article_id = article.id
         article_queries = []
         callback = lambda do |*, payload|
           article_queries << payload[:sql] if payload[:sql].include?('FROM "articles"')
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get reactions_path(commentable_id: article.id, commentable_type: "Article")
+          get reactions_path(commentable_id: article_id, commentable_type: "Article")
         end
 
         # Comments are already present, so the surrogate key skips the commentable table.
@@ -363,7 +369,6 @@ RSpec.describe "Reactions" do
   end
 
   describe "POST /reactions" do
-    let(:trusted_user) { create(:user, :without_profile, :trusted, profile_image: nil) }
     let(:article_params) do
       {
         reactable_id: article.id,
@@ -563,8 +568,6 @@ RSpec.describe "Reactions" do
     end
 
     context "when signed in as admin" do
-      let(:admin) { create(:user, :without_profile, :admin, profile_image: nil) }
-
       before do
         sign_in admin
       end

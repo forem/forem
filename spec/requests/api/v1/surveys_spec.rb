@@ -1,16 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Surveys" do
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:voters) { create_list(:user, 3, :without_profile, profile_image: nil) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
-
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    super
-  end
 
   it "creates a private draft and only clears draft status when explicitly launched" do
     FeatureFlag.enable(:survey_drafts)
@@ -202,7 +198,7 @@ RSpec.describe "Api::V1::Surveys" do
     context "when authenticated" do
       let(:survey) { create(:survey) }
       let(:poll) { create(:poll, survey: survey, article: nil) }
-      let(:voter) { create(:user) }
+      let(:voter) { voters.first }
 
       before { user.add_role(:admin) }
 
@@ -230,8 +226,8 @@ RSpec.describe "Api::V1::Surveys" do
         get poll_votes_api_survey_path(survey.id), params: { per_page: -1 }, headers: auth_headers
         expect(response).to have_http_status(:ok)
 
-        second_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: create(:user))
-        third_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: create(:user))
+        second_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voters.second)
+        third_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voters.third)
 
         get poll_votes_api_survey_path(survey.id), params: { per_page: 2 }, headers: auth_headers
         expect(response).to have_http_status(:ok)
@@ -272,7 +268,7 @@ RSpec.describe "Api::V1::Surveys" do
     context "when authenticated" do
       let(:survey) { create(:survey) }
       let(:text_poll) { create(:poll, :text_input, survey: survey, article: nil) }
-      let(:voter) { create(:user) }
+      let(:voter) { voters.first }
 
       before { user.add_role(:admin) }
 
@@ -296,8 +292,8 @@ RSpec.describe "Api::V1::Surveys" do
         )
         expect(text_json["text_content"]).to eq("Great survey!")
 
-        second_response = create(:poll_text_response, poll: text_poll, user: create(:user), text_content: "Another")
-        third_response = create(:poll_text_response, poll: text_poll, user: create(:user), text_content: "Third")
+        second_response = create(:poll_text_response, poll: text_poll, user: voters.second, text_content: "Another")
+        third_response = create(:poll_text_response, poll: text_poll, user: voters.third, text_content: "Third")
 
         get poll_text_responses_api_survey_path(survey.id), params: { per_page: 2 }, headers: auth_headers
         expect(response).to have_http_status(:ok)

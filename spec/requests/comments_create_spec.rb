@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "CommentsCreate" do
-  let(:user) { create(:user) }
-  let(:blocker) { create(:user) }
-  let(:article) { create(:article, user_id: user.id) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, _skip_creating_profile: false, profile_image: nil) }
+  let_it_be(:blocker, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
   let(:new_body) { -> { "NEW BODY #{rand(100)}" } }
   let(:rate_limit_checker) { RateLimitChecker.new(user) }
 
@@ -39,6 +43,45 @@ RSpec.describe "CommentsCreate" do
     comment = Comment.last
     expect(comment.ai_disclosure_level).to eq("some_ai")
     expect(NotificationSubscription.last.notifiable).to eq(comment)
+  end
+
+  it "renders newly posted comments immediately on an article previously cached with zero displayed comments",
+     :aggregate_failures do
+    # Initial visit before any comments caches displayed_comments_count = 0
+    get article.path
+    expect(response).to have_http_status(:ok)
+    expect(article.reload.displayed_comments_count).to eq(0)
+
+    # Posting a comment updates displayed_comments_count synchronously even before async score calculation runs
+    post comments_path, params: comment_params(body_markdown: "First visible comment on fresh article")
+    expect(response).to be_successful
+    created_comment = Comment.last
+    expect(article.reload.displayed_comments_count).to eq(1)
+
+    get article.path
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include('data-comments-count="1"')
+    expect(response.body).to include(%(id="comment-node-#{created_comment.id}"))
+    expect(response.body).to include("First visible comment on fresh article")
+  end
+
+  it "renders moderator_create comments immediately on an article previously cached with zero displayed comments",
+     :aggregate_failures do
+    create(:profile, user: blocker)
+    allow(Settings::General).to receive(:mascot_user_id).and_return(blocker.id)
+    template = create(:response_template, type_of: "mod_comment", content: "Moderator welcome note", user_id: nil)
+    user.add_role(:admin)
+
+    get article.path
+    expect(article.reload.displayed_comments_count).to eq(0)
+
+    post moderator_create_comments_path, params: comment_params.merge(response_template: { id: template.id })
+    expect(response).to be_successful
+    expect(article.reload.displayed_comments_count).to eq(1)
+
+    get article.path
+    expect(response.body).to include('data-comments-count="1"')
+    expect(response.body).to include("Moderator welcome note")
   end
 
   it "rejects a reply to a deleted comment", :aggregate_failures do
@@ -117,8 +160,7 @@ RSpec.describe "CommentsCreate" do
     end
 
     it "rejects moderator_create from non-admin trusted users and allows admins", :aggregate_failures do
-      mascot = create(:user)
-      allow(Settings::General).to receive(:mascot_user_id).and_return(mascot.id)
+      allow(Settings::General).to receive(:mascot_user_id).and_return(blocker.id)
       template = create(:response_template, type_of: "mod_comment", content: "Moderator notice", user_id: nil)
       user.add_role(:trusted)
 
@@ -136,8 +178,8 @@ RSpec.describe "CommentsCreate" do
   end
 
   context "when user is commenting on a comment by an author who has blocked the user" do
-    let(:third_party_user) { create(:user) }
-    let(:third_party_article) { create(:article, user_id: third_party_user.id) }
+    let(:third_party_user) { other_user }
+    let(:third_party_article) { create(:article, user: third_party_user) }
 
     before do
       create(:user_block, blocker: blocker, blocked: user, config: "default")
@@ -197,8 +239,8 @@ RSpec.describe "CommentsCreate" do
   end
 
   context "when there's already a notification for comment" do
-    let(:comment_author) { create(:user) }
-    let(:user_replier) { create(:user) }
+    let(:comment_author) { blocker }
+    let(:user_replier) { other_user }
     let(:moderator_replier) { create(:user, :admin) }
     let(:response_template) do
       create(:response_template, type_of: "mod_comment",

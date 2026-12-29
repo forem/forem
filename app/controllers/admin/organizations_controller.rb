@@ -215,6 +215,12 @@ module Admin
       # Reprocess org pages when dofollow flag changes so link attributes are updated
       if feature == "org_dofollow_links"
         org.pages.find_each(&:save!)
+      elsif feature == "org_readme"
+        Rails.cache.delete(OrganizationDirectoryController::SHOWCASE_METADATA_CACHE_KEY)
+        Organizations::BustCacheWorker.perform_async(org.id, org.slug)
+        org.pages.embed_html.pluck(:slug).each do |page_slug|
+          Pages::BustCacheWorker.perform_async(page_slug, org.id)
+        end
       end
 
       flash[:notice] = I18n.t("admin.organizations_controller.org_feature_#{status}", feature: feature.humanize)

@@ -190,6 +190,7 @@ en:
       updated: Page has been successfully updated.
       created: Page has been successfully created.
       deleted: Page has been successfully deleted.
+      cannot_fork_embed_html: Embedded HTML pages cannot be forked into standalone pages.
       code_of_conduct:
         title: Code of Conduct
         description: A page that describes how to behave on this platform

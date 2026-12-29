@@ -1,14 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Stories::Feeds" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, name: "Josh", profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:third_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_organization, refind: true) { create(:organization, name: "JoshCo") }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, title: "My post", featured: true, user: shared_user, with_tags: false, with_main_image: false)
+  end
+
   let(:title) { "My post" }
-  let(:user) { create(:user, name: "Josh") }
+  let(:user) { shared_user }
   let(:organization) { nil }
   let(:tags) { nil }
-  let(:article) do
-    create(:article, title: title, featured: true, user: user, organization: organization,
-                     tags: tags, with_tags: tags.present?)
-  end
+  let(:article) { shared_article }
 
   def create(name, *traits_and_overrides, &block)
     overrides = traits_and_overrides.extract_options!
@@ -24,18 +32,18 @@ RSpec.describe "Stories::Feeds" do
   end
 
   before do
-    article
+    article.update!(organization: organization, tag_list: tags.to_s) if organization || tags.present?
   end
 
   describe "GET feeds show" do
+    let(:response_json) { response.parsed_body }
+    let(:response_article) { response_json.first }
+
     it "treats a non-scalar page param as the first page" do
       get stories_feed_path, params: { page: [2] }
 
       expect(response).to have_http_status(:ok)
     end
-
-    let(:response_json) { response.parsed_body }
-    let(:response_article) { response_json.first }
 
     it "sets feed and article Surrogate-Key headers on signed-out edge-cached feeds", :aggregate_failures do
       article.update!(tag_list: "alpha", score: 25)
@@ -55,7 +63,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "with sticky configured home feeds" do
-      let!(:feed_config) { create(:feed_config) }
+      let_it_be(:feed_config, refind: true) { create(:feed_config) }
 
       before do
         sign_in user
@@ -161,7 +169,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when there are no params passed (base feed) and user is NOT signed in" do
-      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:organization) { shared_organization }
       let(:tags) { "alpha" }
 
       it "renders unpinned article json with edge cache headers for every feed strategy", :aggregate_failures do
@@ -224,8 +232,9 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when rendering an article with an image" do
-      let(:article) { create(:article, title: title, featured: true, user: user, with_main_image: true) }
       let(:cloud_cover) { CloudCoverUrl.new(article.main_image) }
+
+      before { article.update_column(:main_image, URL.url(ActionController::Base.helpers.asset_path("1.png"))) }
 
       it "renders main_image as a cloud link" do
         allow(CloudCoverUrl).to receive(:new).with(article.main_image, nil).and_return(cloud_cover)
@@ -239,8 +248,6 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when main_image is null" do
-      let(:article) { create(:article, main_image: nil) }
-
       it "renders main_image as null" do
         # Calling the standard feed endpoint only retrieves articles without images if you're logged in.
         # We'll call use the 'latest' param to get around this
@@ -271,8 +278,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when sign in is passed via token" do
-      let(:user) { create(:user) }
-      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:organization) { shared_organization }
       let(:tags) { "alpha" }
 
       it "returns signed in feed without edge cache headers", :aggregate_failures do
@@ -303,7 +309,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when there are no params passed (base feed) and user is signed in" do
-      let(:organization) { create(:organization, name: "JoshCo") }
+      let(:organization) { shared_organization }
       let(:tags) { "alpha" }
 
       before do
@@ -335,7 +341,8 @@ RSpec.describe "Stories::Feeds" do
 
       it "excludes articles by blocked authors when feed_strategy is basic", :aggregate_failures do
         allow(Settings::UserExperience).to receive(:feed_strategy).and_return("basic")
-        hot_story = create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago)
+        hot_story = create(:article, :past, user: other_user, hotness_score: 1000, score: 1000,
+                                            past_published_at: 3.hours.ago)
 
         get stories_feed_path
         expect(response.parsed_body.pluck("id")).to include(hot_story.id, article.id)
@@ -348,8 +355,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when there are highly rated comments" do
-      let(:comment) { create(:comment, score: 20, user: user) }
-      let(:article) { comment.commentable }
+      before { create(:comment, score: 20, user: user, commentable: article) }
 
       it "renders top comments for the article" do
         get timeframe_stories_feed_path(:infinity)
@@ -376,7 +382,7 @@ RSpec.describe "Stories::Feeds" do
         get timeframe_stories_feed_path(:latest)
         expect(response.parsed_body.pluck("title")).to include(high_score_article.title, low_score_article.title)
 
-        sign_in create(:user)
+        sign_in other_user
         get timeframe_stories_feed_path(:latest)
         expect(response.parsed_body.pluck("title")).to include(high_score_article.title)
           .and exclude(low_score_article.title)
@@ -404,7 +410,7 @@ RSpec.describe "Stories::Feeds" do
       it "serializes quickie formatting and story card fields in a single response", :aggregate_failures do
         get stories_feed_path
 
-        quickie_response = response.parsed_body.find { |item| item["id"] == quickie_article.id }
+        quickie_response = response.parsed_body.detect { |item| item["id"] == quickie_article.id }
         expect(quickie_response["title_finalized_for_feed"]).to include("<br>")
         expect(quickie_response["title_finalized_for_feed"]).to include("quickie-paragraph")
         expect(quickie_response["title_for_metadata"]).not_to include("\n")
@@ -434,7 +440,7 @@ RSpec.describe "Stories::Feeds" do
       it "truncates title_finalized_for_feed but not title_for_metadata", :aggregate_failures do
         get stories_feed_path
 
-        long_quickie_response = response.parsed_body.find { |item| item["id"] == long_quickie_article.id }
+        long_quickie_response = response.parsed_body.detect { |item| item["id"] == long_quickie_article.id }
         expect(long_quickie_response["title_finalized_for_feed"]).to include("quickie-read-more")
         expect(long_quickie_response["title_finalized_for_feed"]).to include("read more")
         expect(long_quickie_response["title_for_metadata"]).not_to include("read more")
@@ -443,8 +449,8 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when user is signed in and requests 'latest following' feed" do
-      let(:followed_user) { create(:user) }
-      let(:unfollowed_user) { create(:user) }
+      let(:followed_user) { other_user }
+      let(:unfollowed_user) { third_user }
       let!(:followed_article) { create(:article, user: followed_user) }
       let!(:unfollowed_article) { create(:article, user: unfollowed_user) }
 
@@ -474,7 +480,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when user is not signed in and requests 'latest following' feed" do
-      let(:followed_user) { create(:user) }
+      let(:followed_user) { other_user }
       let!(:followed_article) { create(:article, user: followed_user) }
 
       it "returns default latest feed" do
@@ -487,8 +493,8 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when user is signed in and requests 'following' feed" do
-      let(:followed_user) { create(:user) }
-      let(:unfollowed_user) { create(:user) }
+      let(:followed_user) { other_user }
+      let(:unfollowed_user) { third_user }
       let!(:followed_article) { create(:article, user: followed_user) }
       let!(:unfollowed_article) { create(:article, user: unfollowed_user) }
 
@@ -518,7 +524,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when user is signed in and requests 'following' feed with 'discover' type_of" do
-      let(:another_user) { create(:user) }
+      let(:another_user) { other_user }
       let!(:another_article) { create(:article, user: another_user) }
 
       before do
@@ -535,7 +541,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when requesting 'curated' feed" do
-      let(:leader) { create(:user) }
+      let(:leader) { other_user }
       let!(:favorited_article) { create(:article, user: user, favorited_by_user: leader, favorited_at: Time.current) }
       let!(:unfavorited_article) { create(:article, user: user) }
 
@@ -549,7 +555,7 @@ RSpec.describe "Stories::Feeds" do
     end
 
     context "when user is not signed in and requests 'following' feed" do
-      let(:followed_user) { create(:user) }
+      let(:followed_user) { other_user }
       let!(:followed_article) { create(:article, user: followed_user) }
 
       it "returns default signed-out feed with current_user_signed_in false", :aggregate_failures do
@@ -562,9 +568,6 @@ RSpec.describe "Stories::Feeds" do
   end
 
   describe "fragment caching behavior" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article, user: user) }
-
     before do
       Rails.cache.clear
     end
@@ -614,9 +617,10 @@ RSpec.describe "Stories::Feeds" do
 
     it "invalidates cache across edits, comments, reactions, cached_user, cached_organization, and locales",
        :aggregate_failures do
-      organization = create(:organization)
-      article_with_org = create(:article, user: user, organization: organization)
-      another_user = create(:user)
+      organization = shared_organization
+      article.update!(organization: organization)
+      article_with_org = article
+      another_user = other_user
 
       get stories_feed_path(page: 1)
       initial = response.parsed_body.detect { |item| item["id"] == article_with_org.id }
@@ -654,16 +658,16 @@ RSpec.describe "Stories::Feeds" do
     it "includes feed_config outside of cache" do
       feed_config = create(:feed_config)
       sign_in user # Need to be signed in for configured feed strategy
-      
+
       # Without feed config
       get stories_feed_path(page: 1)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
       expect(response_article["feed_config"]).to be_nil
-      
+
       # With feed config - should use same cached article but different feed_config value
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("configured")
       get stories_feed_path(page: 1, item: feed_config.id)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
       expect(response_article["feed_config"]).to eq(feed_config.id)
     end
 
@@ -710,7 +714,7 @@ RSpec.describe "Stories::Feeds" do
       get stories_feed_path(page: 1, item: feed_config.id)
 
       expect(response).to have_http_status(:ok)
-      response_article = response.parsed_body.find { |item| item["id"] == article.id }
+      response_article = response.parsed_body.detect { |item| item["id"] == article.id }
       expect(response_article).to include(
         "id" => article.id,
         "title" => article.title,
@@ -727,10 +731,8 @@ RSpec.describe "Stories::Feeds" do
   end
 
   describe "public_reaction_categories cache invalidation" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article, user: user) }
-    let(:user2) { create(:user) }
-    let(:user3) { create(:user) }
+    let(:user2) { other_user }
+    let(:user3) { third_user }
 
     before do
       # Create initial reactions
@@ -771,9 +773,7 @@ RSpec.describe "Stories::Feeds" do
   end
 
   describe "favorited_by_user_id cache invalidation" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article, user: user) }
-    let(:leader) { create(:user) }
+    let(:leader) { other_user }
 
     def make_favorite(favoritable, by:)
       favoritable.update_columns(favorited_by_user_id: by.id, favorited_at: Time.current)
@@ -881,43 +881,28 @@ RSpec.describe "Stories::Feeds" do
   describe "type_of validation" do
     before do
       allow(Settings::UserExperience).to receive(:feed_strategy).and_return("weighted")
+      allow(Articles::Feeds).to receive(:feed_for).and_call_original
+      sign_in user
     end
 
-    context "when type_of param is invalid/random" do
-      it "defaults to discover feed" do
-        sign_in user
-        expect(Articles::Feeds).to receive(:feed_for).with(
-          hash_including(type_of: "discover")
-        ).and_call_original
+    it "defaults invalid type_of to discover, routes following directly, and preserves discover",
+       :aggregate_failures do
+      get stories_feed_path(type_of: "following")
+      expect(response).to have_http_status(:ok)
+      expect(Articles::Feeds).not_to have_received(:feed_for)
 
-        get stories_feed_path(type_of: "invalid_random_feed")
-        expect(response).to have_http_status(:ok)
-      end
-    end
+      get stories_feed_path(type_of: "invalid_random_feed")
+      expect(response).to have_http_status(:ok)
+      expect(Articles::Feeds).to have_received(:feed_for).with(hash_including(type_of: "discover")).once
 
-    context "when type_of param is valid" do
-      it "routes to following feed query when user is signed in" do
-        sign_in user
-        expect(Articles::Feeds).not_to receive(:feed_for)
-
-        get stories_feed_path(type_of: "following")
-        expect(response).to have_http_status(:ok)
-      end
-
-      it "uses discover type_of when user is signed in" do
-        sign_in user
-        expect(Articles::Feeds).to receive(:feed_for).with(
-          hash_including(type_of: "discover")
-        ).and_call_original
-
-        get stories_feed_path(type_of: "discover")
-        expect(response).to have_http_status(:ok)
-      end
+      get stories_feed_path(type_of: "discover")
+      expect(response).to have_http_status(:ok)
+      expect(Articles::Feeds).to have_received(:feed_for).with(hash_including(type_of: "discover")).twice
     end
   end
 
   describe "N+1 query prevention" do
-    let(:organization) { create(:organization, name: "JoshCo") }
+    let(:organization) { shared_organization }
 
     it "batch-preloads context_notes, comments, reaction counts, and caches org custom domains across stories" do
       org_two = create(:organization, name: "OrgTwo")
@@ -937,7 +922,7 @@ RSpec.describe "Stories::Feeds" do
       end
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.map { |a| a["id"] }).to include(article.id, second_article.id)
+      expect(response.parsed_body.pluck("id")).to include(article.id, second_article.id)
       expect(queries.grep(/FROM "organizations"/).size).to eq(0)
       expect(queries.grep(/FROM "context_notes"/).size).to eq(1)
       expect(queries.grep(/FROM "comments"/).size).to eq(1)

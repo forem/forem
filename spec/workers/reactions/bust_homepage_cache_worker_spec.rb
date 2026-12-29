@@ -1,9 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Reactions::BustHomepageCacheWorker, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, featured: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:unfeatured, refind: true) do
+    create(:article, user: user, featured: false, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
+
   describe "#perform" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article, featured: true) }
     let(:worker) { subject }
 
     before do
@@ -21,7 +31,6 @@ RSpec.describe Reactions::BustHomepageCacheWorker, type: :worker do
     end
 
     it "doesn't load the article or bust the homepage when the article is not featured" do
-      unfeatured = create(:article, featured: false)
       reaction = create(:reaction, reactable: unfeatured, user: user)
       RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
       allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -38,9 +47,10 @@ RSpec.describe Reactions::BustHomepageCacheWorker, type: :worker do
     end
 
     it "ignores unpublished featured articles when ranking the top 3 featured articles" do
-      create_list(:article, 3, featured: true, published: false, hotness_score: 100_000)
-      published_featured = create(:article, featured: true, published: true, hotness_score: 10)
-      reaction = create(:reaction, reactable: published_featured, user: user)
+      create_list(:article, 3, user: user, featured: true, published: false, hotness_score: 100_000,
+                               with_tags: false, with_main_image: false)
+      article.update_columns(hotness_score: 10)
+      reaction = create(:reaction, reactable: article, user: user)
       RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
       allow(EdgeCache::PurgeByKey).to receive(:call)
 
@@ -56,7 +66,6 @@ RSpec.describe Reactions::BustHomepageCacheWorker, type: :worker do
     end
 
     it "doesn't bust the homepage cache when reactable is a Comment" do
-      comment = create(:comment, commentable: article)
       comment_reaction = create(:reaction, reactable: comment, user: user)
       RSpec::Mocks.space.proxy_for(EdgeCache::PurgeByKey).reset
       allow(EdgeCache::PurgeByKey).to receive(:call)

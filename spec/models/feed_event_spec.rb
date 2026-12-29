@@ -1,25 +1,32 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe FeedEvent do
+  # Group setup runs before the per-example subforem reset. Re-fetch shared records
+  # after rollback so counter/timestamp updates and associations stay isolated per example.
+  let_it_be(:user1, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article1, refind: true) do
+    create(:article, user: user1, with_tags: false, with_main_image: false,
+                     feed_success_score: 0.0, feed_impressions_count: 0, feed_clicks_count: 0)
+  end
+  let_it_be(:article2, refind: true) do
+    create(:article, user: user1, with_tags: false, with_main_image: false,
+                     feed_success_score: 0.0, feed_impressions_count: 0, feed_clicks_count: 0)
+  end
+  let_it_be(:base_feed_config, refind: true) do
+    create(:feed_config, feed_success_score: 0.0, feed_impressions_count: 0)
+  end
+  let_it_be(:proven_feed_config, refind: true) do
+    create(:feed_config, feed_impressions_count: FeedConfig::LOW_IMPRESSION_COUNT)
+  end
+
   let(:reaction_multiplier) { FeedEvent::REACTION_SCORE_MULTIPLIER }
   let(:comment_multiplier)  { FeedEvent::COMMENT_SCORE_MULTIPLIER }
   let(:valid_categories)    { %w[impression click reaction comment extended_pageview] }
-
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    if name == :article
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
-    end
-    super
-  end
-
-  def create_list(name, amount, *traits, **options)
-    return Array.new(amount) { create(name, *traits, **options) } if %i[user article].include?(name)
-
-    super
-  end
 
   describe "validations" do
     it { is_expected.to belong_to(:article).optional }
@@ -34,8 +41,8 @@ RSpec.describe FeedEvent do
   describe ".record_journey_for" do
     subject(:record_journey) { described_class.record_journey_for(user, article: article, category: category) }
 
-    let(:article)  { create(:article, user: user) }
-    let(:user)     { create(:user) }
+    let(:article)  { article1 }
+    let(:user)     { user1 }
     let(:category) { :reaction }
 
     context "when the user's last click was on the specified article" do
@@ -63,7 +70,7 @@ RSpec.describe FeedEvent do
 
     context "when the last click is not on the specified article" do
       let!(:click)       { create(:feed_event, user: user, article: article, category: :click) }
-      let!(:other_click) { create(:feed_event, user: user, article: create(:article, user: user), category: :click) }
+      let!(:other_click) { create(:feed_event, user: user, article: article2, category: :click) }
 
       it "does not create a new feed event" do
         expect { record_journey }.not_to change(described_class, :count)
@@ -72,7 +79,7 @@ RSpec.describe FeedEvent do
     end
 
     context "when the user has never clicked the specified article" do
-      let!(:other_click) { create(:feed_event, user: user, article: create(:article, user: user), category: :click) }
+      let!(:other_click) { create(:feed_event, user: user, article: article2, category: :click) }
 
       it "does not create a new feed event or look up the latest click" do
         article
@@ -109,19 +116,14 @@ RSpec.describe FeedEvent do
       before { allow(FieldTest).to receive(:config).and_return({ "experiments" => nil }) }
 
       it "does not record a field test event" do
-        user = create(:user)
-        create(:feed_event, user: user, article: create(:article, user: user), category: "click", context_type: "email")
+        create(:feed_event, user: user1, article: article1, category: "click", context_type: "email")
         expect(Users::RecordFieldTestEventWorker).not_to have_received(:perform_async)
       end
     end
   end
 
   describe "after_save .update_article_counters_and_scores" do
-    let(:article) do
-      create(:article, user: user1, feed_success_score: 0.0, feed_impressions_count: 0, feed_clicks_count: 0)
-    end
-    let(:user1)   { create(:user) }
-    let(:user2)   { create(:user) }
+    let(:article) { article1 }
 
     before do
       # Bypass throttling so that the update block runs immediately.
@@ -231,15 +233,6 @@ RSpec.describe FeedEvent do
   end
 
   describe ".bulk_update_counters_by_article_id" do
-    let(:user1) { create(:user) }
-    let(:user2) { create(:user) }
-    let(:article1) do
-      create(:article, user: user1, feed_success_score: 0.0, feed_impressions_count: 0, feed_clicks_count: 0)
-    end
-    let(:article2) do
-      create(:article, user: user1, feed_success_score: 0.0, feed_impressions_count: 0, feed_clicks_count: 0)
-    end
-
     before do
       allow(ThrottledCall).to receive(:perform).and_yield
     end
@@ -365,10 +358,8 @@ RSpec.describe FeedEvent do
   end
 
   describe ".update_single_feed_config_counters" do
-    let(:feed_config) { create(:feed_config, feed_success_score: 0.0, feed_impressions_count: 0) }
-    let(:user1)       { create(:user) }
-    let(:user2)       { create(:user) }
-    let(:article)     { create(:article, user: user1) }
+    let(:feed_config) { base_feed_config }
+    let(:article)     { article1 }
 
     before do
       allow(ThrottledCall).to receive(:perform).and_yield
@@ -544,9 +535,15 @@ RSpec.describe FeedEvent do
     end
 
     context "when engagement events occur on articles of varying ages" do
-      let(:old_article) { create(:article, :past, user: user1, past_published_at: 15.days.ago) }
-      let(:mid_article) { create(:article, :past, user: user1, past_published_at: 2.days.ago) }
-      let(:new_article) { create(:article, :past, user: user1, past_published_at: 2.hours.ago) }
+      let(:old_article) do
+        create(:article, :past, user: user1, with_tags: false, with_main_image: false, past_published_at: 15.days.ago)
+      end
+      let(:mid_article) do
+        create(:article, :past, user: user1, with_tags: false, with_main_image: false, past_published_at: 2.days.ago)
+      end
+      let(:new_article) do
+        create(:article, :past, user: user1, with_tags: false, with_main_image: false, past_published_at: 2.hours.ago)
+      end
 
       it "rewards newer articles up to 1.5x, decays older articles, and uses highest freshness per user",
          :aggregate_failures do
@@ -684,19 +681,17 @@ RSpec.describe FeedEvent do
   end
 
   describe ".bulk_update_counters_by_feed_config_id" do
-    let(:feed_config) { create(:feed_config, feed_success_score: 0.0, feed_impressions_count: 0) }
-    let(:user1)       { create(:user) }
+    let(:feed_config) { base_feed_config }
 
     before do
       allow(ThrottledCall).to receive(:perform).and_yield
     end
 
     it "updates counters for unique feed_config_ids" do
-      article = create(:article, user: user1)
       described_class.insert_all(
         [
           {
-            article_id: article.id,
+            article_id: article1.id,
             user_id: user1.id,
             feed_config_id: feed_config.id,
             category: :impression,
@@ -704,7 +699,7 @@ RSpec.describe FeedEvent do
             context_type: "home"
           },
           {
-            article_id: article.id,
+            article_id: article1.id,
             user_id: user1.id,
             feed_config_id: feed_config.id,
             category: :click,
@@ -723,9 +718,9 @@ RSpec.describe FeedEvent do
   end
 
   describe "after_save .create_feed_config_offshoot" do
-    let(:article)     { create(:article, user: user) }
-    let(:user)        { create(:user) }
-    let(:feed_config) { create(:feed_config, feed_impressions_count: FeedConfig::LOW_IMPRESSION_COUNT) }
+    let(:article)     { article1 }
+    let(:user)        { user1 }
+    let(:feed_config) { proven_feed_config }
 
     before do
       allow(ThrottledCall).to receive(:perform).and_yield
@@ -753,9 +748,9 @@ RSpec.describe FeedEvent do
       before { feed_config }
 
       it "clones into feed_new_user for a recently registered user on reaction, comment, or extended_pageview" do
-        new_user = create(:user, registered_at: 2.days.ago)
+        user2.update!(registered_at: 2.days.ago)
         expect do
-          create(:feed_event, feed_config: feed_config, article: article, user: new_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user2,
                               category: "extended_pageview", context_type: "home")
         end.to change(FeedConfig, :count).by(1)
 
@@ -772,19 +767,19 @@ RSpec.describe FeedEvent do
       end
 
       it "clones into feed_active_user when an active user reacts or comments, but not on click" do
-        active_user = create(:user, registered_at: 30.days.ago)
+        user2.update!(registered_at: 30.days.ago)
         views = [1.day.ago, 2.days.ago, 3.days.ago].map { |ts| [article.id, ts, 30] }
-        create(:user_activity, user: active_user, recently_viewed_articles: views)
+        create(:user_activity, user: user2, recently_viewed_articles: views)
 
         allow(FeedConfig).to receive(:targeting_bucket_for).and_call_original
         expect do
-          create(:feed_event, feed_config: feed_config, article: article, user: active_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user2,
                               category: "click", context_type: "home")
         end.not_to change(FeedConfig, :count)
         expect(FeedConfig).not_to have_received(:targeting_bucket_for)
 
         expect do
-          create(:feed_event, feed_config: feed_config, article: article, user: active_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user2,
                               category: "reaction", context_type: "home")
         end.to change(FeedConfig, :count).by(1)
 
@@ -793,15 +788,15 @@ RSpec.describe FeedEvent do
 
       it "throttles independently per targeting bucket", :throttled_call do
         feed_config
-        new_user = create(:user, registered_at: 1.day.ago)
-        casual_user = create(:user, registered_at: 30.days.ago)
+        user1.update!(registered_at: 1.day.ago)
+        user2.update!(registered_at: 30.days.ago)
 
         expect do
-          create(:feed_event, feed_config: feed_config, article: article, user: new_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user1,
                               category: "reaction", context_type: "home")
-          create(:feed_event, feed_config: feed_config, article: article, user: casual_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user2,
                               category: "reaction", context_type: "home")
-          create(:feed_event, feed_config: feed_config, article: article, user: new_user,
+          create(:feed_event, feed_config: feed_config, article: article, user: user1,
                               category: "click", context_type: "email")
         end.to change(FeedConfig, :count).by(3)
 
@@ -820,7 +815,7 @@ RSpec.describe FeedEvent do
 
         expect do
           create(:feed_event, feed_config: feed_config, article: article, user: user, category: "reaction")
-          create(:feed_event, feed_config: feed_config, article: article, user: create(:user), category: "comment")
+          create(:feed_event, feed_config: feed_config, article: article, user: user2, category: "comment")
         end.to change(FeedConfig, :count).by(1)
       end
     end
@@ -828,7 +823,8 @@ RSpec.describe FeedEvent do
     context "when offshoot conditions are not met" do
       it "does not clone when impressions are below threshold, category is click, feed_config is nil, or archived",
          :aggregate_failures do
-        low_config = create(:feed_config, feed_impressions_count: FeedConfig::LOW_IMPRESSION_COUNT - 1)
+        base_feed_config.update!(feed_impressions_count: FeedConfig::LOW_IMPRESSION_COUNT - 1)
+        low_config = base_feed_config
         archived_config = create(:feed_config, feed_impressions_count: FeedConfig::LOW_IMPRESSION_COUNT, archived: true)
         allow(low_config).to receive(:create_slightly_modified_clone!)
         allow(feed_config).to receive(:create_slightly_modified_clone!)

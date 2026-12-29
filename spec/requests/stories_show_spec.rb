@@ -2,11 +2,17 @@
 
 require "rails_helper"
 require "request_store"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "StoriesShow" do
-  let(:user) { create(:user) }
-  let(:org)  { create(:organization) }
-  let(:article) { create(:article, user: user) }
+  # Clear RequestStore before before_all and refind shared records after rollback.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile) }
+  let_it_be(:org, refind: true) { create(:organization) }
+  let_it_be(:article, refind: true) { create(:article, user: user) }
 
   def create(name, *traits, **options)
     return super(:user, *traits, profile_image: nil, **options) if name == :user
@@ -40,6 +46,7 @@ RSpec.describe "StoriesShow" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(CGI.escapeHTML(article.title), share_url, "date-no-year")
       expect(response.body).not_to include("noindex", %("canonical" href=""))
+      expect(response.body).not_to include("data-cue-message=", "data-cue-close-label=")
       expect(path_queries).not_to be_empty
       expect(path_queries).to all(
         include(%("articles"."processed_html"))
@@ -190,20 +197,16 @@ RSpec.describe "StoriesShow" do
       expect(response.body).to include(" articleuser-#{tagged_article.user_id}")
     end
 
-    it "renders second and third users if present" do
-      # 3rd user doesn't seem to get rendered for some reason
-      user2 = create(:user)
-      article.update(co_author_ids: [user2.id])
-      get article.path
-      expect(response.body).to include %(with <a class="crayons-link" href="#{user2.path}">)
-    end
-
-    # Title length classification tiers are unit-tested in spec/decorators/article_decorator_spec.rb.
-    it "renders articles of long length without breaking" do
-      article.update_column(:title, (0...118).map { rand(65..90).chr }.join)
+    it "renders co-authors, long titles, canonical URLs, and comment cue popup attributes", :aggregate_failures do
+      allow(FeatureFlag).to receive(:enabled?).and_call_original
+      allow(FeatureFlag).to receive(:enabled?).with(:comment_cue_popup).and_return(true)
+      article.update_columns(co_author_ids: [other_user.id], title: (0...118).map { rand(65..90).chr }.join,
+                             canonical_url: "https://example.com/canonical-post")
       get article.path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include "title"
+      expect(response.body).to include(%(with <a class="crayons-link" href="#{other_user.path}">), "title",
+                                       %("canonical" href="https://example.com/canonical-post"),
+                                       "data-cue-message=", "data-cue-close-label=")
     end
 
     it "redirects renamed users via existence query across single and double renames, and 404s on missing slugs",
@@ -211,6 +214,7 @@ RSpec.describe "StoriesShow" do
       old_username = user.username
       middle_username = "new_hotness_#{rand(10_000)}"
       user.update_columns(username: middle_username, old_username: old_username, old_old_username: user.old_username)
+      article.update_column(:path, "/#{middle_username}/#{article.slug}")
 
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?(%("articles"."slug")) }
@@ -234,16 +238,9 @@ RSpec.describe "StoriesShow" do
         expect(response.body).to redirect_to("/#{newest_username}/#{article.slug}")
       end
 
-      other_user = create(:user)
       other_old_username = other_user.username
       other_user.update_columns(username: "other_new_#{rand(10_000)}", old_username: other_old_username)
       expect { get "/#{other_old_username}/#{article.slug}" }.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    it "renders canonical url when present" do
-      article.update_column(:canonical_url, "https://example.com/canonical-post")
-      get article.path
-      expect(response.body).to include(%("canonical" href="https://example.com/canonical-post"))
     end
 
     it "handles invalid slug characters" do
@@ -296,6 +293,8 @@ RSpec.describe "StoriesShow" do
       PinnedArticle.set(create(:article))
       get article.path
       expect(response.body).not_to match(/data-pinned[\s>]/)
+    ensure
+      PinnedArticle.remove
     end
 
     it "reuses the loaded comment tree for the hidden negative comments notice without a score < 0 query" do
@@ -391,10 +390,11 @@ RSpec.describe "StoriesShow" do
   end
 
   describe "GET /:username/:slug (unpublished or scheduled preview redirect)" do
-    let(:unpublished_article) { create(:article, user: user, published: false) }
-    let(:scheduled_article) { create(:article, user: user, published: true, published_at: 1.day.from_now) }
-    let(:other_user) { create(:user) }
-    let(:admin_user) { create(:user, :admin) }
+    let_it_be(:unpublished_article, refind: true) { create(:article, user: user, published: false) }
+    let_it_be(:scheduled_article, refind: true) do
+      create(:article, user: user, published: true, published_at: 1.day.from_now)
+    end
+    let(:admin_user) { other_user.tap { |u| u.add_role(:admin) } }
 
     context "when user is not signed in" do
       it "raises 404 without a valid preview param and renders uncached with a valid preview param",
@@ -462,8 +462,8 @@ RSpec.describe "StoriesShow" do
     end
 
     context "when user is an organization admin for an org unpublished article" do
-      let(:org_admin) { create(:user) }
-      let(:org_unpublished_article) { create(:article, user: user, organization: org, published: false) }
+      let(:org_admin) { other_user }
+      let(:org_unpublished_article) { unpublished_article.tap { |a| a.update!(organization: org) } }
 
       before do
         create(:organization_membership, user: org_admin, organization: org, type_of_user: :admin)
@@ -491,8 +491,8 @@ RSpec.describe "StoriesShow" do
     end
 
     context "when on a custom domain" do
-      let(:custom_org) { create(:organization, custom_domain: "custom.example.com") }
-      let(:custom_article) { create(:article, user: user, organization: custom_org, published: false) }
+      let_it_be(:custom_org, refind: true) { create(:organization, custom_domain: "custom.example.com") }
+      let(:custom_article) { unpublished_article.tap { |a| a.update!(organization: custom_org) } }
 
       before do
         sign_in user
@@ -510,7 +510,7 @@ RSpec.describe "StoriesShow" do
 
       it "scopes darkened custom-domain search icon color to light theme and preserves dark theme color" do
         custom_org.update!(bg_color_hex: "#d7ff64", text_color_hex: "#111111")
-        published_article = create(:article, user: user, organization: custom_org, published: true)
+        published_article = article.tap { |a| a.update!(organization: custom_org) }
 
         get "/#{published_article.slug}",
             headers: { "Host" => "custom.example.com" },
@@ -562,28 +562,6 @@ RSpec.describe "StoriesShow" do
       end
     end
 
-    context "with comment cue popup data attributes" do
-      it "renders cue data attributes when the flag is fully enabled globally" do
-        allow(FeatureFlag).to receive(:enabled?).and_call_original
-        allow(FeatureFlag).to receive(:enabled?).with(:comment_cue_popup).and_return(true)
-
-        get article.path
-
-        expect(response.body).to include("data-cue-message=")
-        expect(response.body).to include("data-cue-close-label=")
-      end
-
-      it "omits cue data attributes when the flag is off" do
-        allow(FeatureFlag).to receive(:enabled?).and_call_original
-        allow(FeatureFlag).to receive(:enabled?).with(:comment_cue_popup).and_return(false)
-
-        get article.path
-
-        expect(response.body).not_to include("data-cue-message=")
-        expect(response.body).not_to include("data-cue-close-label=")
-      end
-    end
-
     it "renders the organization's generated social_image in og:image and twitter:image:src when present" do
       org.update_column(:social_image, "https://example.com/org-social-card.png")
 
@@ -594,41 +572,63 @@ RSpec.describe "StoriesShow" do
       expect(response.body).to include('name="twitter:image:src" content="https://example.com/org-social-card.png"')
     end
 
-    it "uses cached author role names without separate users_roles queries while enforcing authoritative spam checks",
+    it "projects author roles without separate users_roles queries or role_names cache reads",
        :aggregate_failures do
+      FeatureFlag.enable(:subscriber_icon)
+      FeatureFlag.enable(:community_favorites)
+      article_path = article.path
       memory_cache = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_cache)
-      memory_cache.write("user-#{user.id}/role_names", [])
+      allow(memory_cache).to receive(:fetch).and_call_original
 
       role_queries = []
       callback = lambda do |*, payload|
         next if payload[:name] == "SCHEMA"
 
-        role_queries << payload[:sql] if payload[:sql].include?('FROM "users_roles"')
+        role_queries << payload[:sql] if payload[:sql].include?('"users_roles"')
       end
 
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
+      # Cold cache: zero separate users_roles queries and zero role_names cache reads
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article_path }
 
       expect(response).to have_http_status(:ok)
       expect(role_queries).to be_empty
-      expect(response.body).not_to include("c-indicator--danger")
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).not_to include(
+        "c-indicator--danger",
+        'class="subscription-icon"',
+        'class="community-leader-icon"',
+      )
 
-      # Stale positive "spam" cache does not falsely block or badge a non-spam author
+      # Subscriber and community leader icons render from projected roles without Redis/SQL lookups
+      user.add_role(:base_subscriber)
+      user.add_role(:community_leader_level_1)
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article_path }
+      expect(response).to have_http_status(:ok)
+      expect(role_queries).to be_empty
+      expect(memory_cache).not_to have_received(:fetch).with("user-#{user.id}/role_names", any_args)
+      expect(response.body).to include('class="subscription-icon"', 'class="community-leader-icon"')
+
+      # Resource-scoped :spam role and stale positive cache do not falsely block or badge the author
+      user.add_role(:spam, article)
       memory_cache.write("user-#{user.id}/role_names", ["spam"])
       get article.path
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include("c-indicator--danger")
 
-      # Actual spam author is still hidden from public visitors even if role_names has a stale negative
+      # Global :spam author is still hidden from public visitors even if role_names has a stale negative
       user.add_role(:spam)
       memory_cache.write("user-#{user.id}/role_names", [])
       expect { get article.path }.to raise_error(ActiveRecord::RecordNotFound)
 
-      admin = create(:user, :super_admin)
-      sign_in admin
+      other_user.add_role(:super_admin)
+      sign_in other_user
       get article.path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("c-indicator--danger")
+    ensure
+      FeatureFlag.disable(:subscriber_icon)
+      FeatureFlag.disable(:community_favorites)
     end
 
     it "projects author brand_color1 and adjacent_sponsors_permitted without a separate users_settings query",
@@ -667,15 +667,55 @@ RSpec.describe "StoriesShow" do
       )
       expect(response.body).to include("\"#{opted_out_url}\"")
 
-      org_article = create(:article, user: user, organization: org)
+      article.update!(organization: org)
       setting_queries.clear
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get org_article.path }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get article.path }
 
       expect(response).to have_http_status(:ok)
       expect(setting_queries).to be_empty
       org_colors = org.decorate.enriched_colors
       expected_org = Color::CompareHex.new([org_colors[:bg], org_colors[:text]]).brightness(0.88)
       expect(response.body).to include("border-top-color: #{expected_org};")
+    end
+  end
+
+  describe "CSRF tokens on edge-cached signed-in pages" do
+    around do |example|
+      original = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = true
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = original
+    end
+
+    before do
+      sign_in user
+      cookies["remember_user_token"] = "remember-token"
+    end
+
+    # The comment form ships a static "NOTHING" placeholder that client code replaces at runtime.
+    def embedded_authenticity_tokens
+      response.body.scan(/name="authenticity_token" value="([^"]*)"/).flatten - ["NOTHING"]
+    end
+
+    it "does not embed a per-session authenticity_token in a cached article page", :aggregate_failures do
+      get article.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(response.headers["Cache-Control"]).to eq("public, no-cache")
+      expect(response.body).to include('id="hide-comments-modal__form"')
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
+    end
+
+    it "does not embed a per-session authenticity_token in a cached profile page", :aggregate_failures do
+      get user.path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Surrogate-Control"]).to be_present
+      expect(embedded_authenticity_tokens).to be_empty
+      expect(response.body).not_to include('name="csrf-token"')
     end
   end
 

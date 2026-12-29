@@ -26,6 +26,8 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
 
   const limits = Object.assign({}, defaults, config.limits || {});
   const allowLocalHttp = Boolean(config.allowLocalHttp);
+  const allowExternalNetwork = Boolean(config.allowExternalNetwork);
+  const lockdown = Boolean(config.lockdown);
   const blockedHosts = new Set(
     Array.isArray(config.blockedHosts)
       ? config.blockedHosts
@@ -168,8 +170,8 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
         });
         ObjectDefineProperty(target, propName, {
           value: replacement,
-          configurable: true,
-          writable: true,
+          configurable: !lockdown,
+          writable: !lockdown,
           enumerable: desc ? desc.enumerable : true,
         });
       } catch (_err) {
@@ -199,7 +201,7 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
         ObjectDefineProperty(target, propName, {
           get: getFn || desc?.get,
           set: setFn !== undefined ? setFn : desc?.set,
-          configurable: true,
+          configurable: !lockdown,
           enumerable: desc ? desc.enumerable : true,
         });
       } catch (_err) {
@@ -580,7 +582,7 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
     }
   }
 
-  function connectChannel() {
+  function connectChannel(nonce = null) {
     if (!nativeParentPostMessage || !MessageChannelCtor) return;
     try {
       if (activePort) {
@@ -596,12 +598,16 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
       if (typeof activePort.start === 'function') {
         activePort.start();
       }
+      const bootPayload = {
+        __foremEmbed: 'boot',
+        protocol: 1,
+        title: doc.title || '',
+      };
+      if (typeof nonce === 'string' && nonce) {
+        bootPayload.nonce = nonce;
+      }
       nativeParentPostMessage(
-        {
-          __foremEmbed: 'boot',
-          protocol: 1,
-          title: doc.title || '',
-        },
+        bootPayload,
         '*',
         [channel.port2],
       );
@@ -632,7 +638,8 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
       data.__foremEmbedHost === 'discover'
     ) {
       ReflectApply(eventStopImmediatePropagation, event, []);
-      connectChannel();
+      const nonce = typeof data.nonce === 'string' ? data.nonce : null;
+      connectChannel(nonce);
     }
   }
 
@@ -934,6 +941,10 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
       }
     }
 
+    if (!allowExternalNetwork) {
+      return { allowed: false, reason: 'external-network-disabled' };
+    }
+
     const allowedProtocols =
       kind === 'websocket'
         ? allowLocalHttp
@@ -1167,16 +1178,30 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
     });
   }
 
+  const DANGEROUS_DOC_WRITE_TAG_REGEXP =
+    /<\s*(?:base|iframe|frame|frameset|portal|object|embed|applet)\b/i;
+  const DANGEROUS_DOC_WRITE_META_REGEXP =
+    /<\s*meta\b[^>]*(?:http-equiv\s*=|name\s*=\s*["']?referrer\b)/i;
+
+  function isDangerousDocWritePayload(args) {
+    const combined = args.map((item) => String(item ?? '')).join('');
+    return (
+      DANGEROUS_DOC_WRITE_TAG_REGEXP.test(combined) ||
+      DANGEROUS_DOC_WRITE_META_REGEXP.test(combined)
+    );
+  }
+
   if (nativeDocWrite) {
     patchMethod(
       [doc, win.Document?.prototype],
       'write',
       function guardedDocWrite(...args) {
-        if (doc.readyState !== 'loading') {
+        if (doc.readyState !== 'loading' || isDangerousDocWritePayload(args)) {
           reportGuard('document-write-blocked');
           return;
         }
         ReflectApply(nativeDocWrite, doc, args);
+        sanitizeInjectedNode(doc.documentElement);
       },
     );
   }
@@ -1186,11 +1211,12 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
       [doc, win.Document?.prototype],
       'writeln',
       function guardedDocWriteln(...args) {
-        if (doc.readyState !== 'loading') {
+        if (doc.readyState !== 'loading' || isDangerousDocWritePayload(args)) {
           reportGuard('document-write-blocked');
           return;
         }
         ReflectApply(nativeDocWriteln, doc, args);
+        sanitizeInjectedNode(doc.documentElement);
       },
     );
   }
@@ -1390,20 +1416,32 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
   }
 
   // Safe link & form handling inside the document
+  const XLINK_NS = 'http://www.w3.org/1999/xlink';
+  const ALLOWED_LINK_SCHEMES = new SetCtor(['http', 'https', 'mailto']);
+
   trackDocListener(
     'click',
     (event) => {
-      const link = event.target?.closest?.('a[href], area[href]');
+      const link = event.target?.closest?.('a, area');
       if (!link) return;
-      const rawHref = (link.getAttribute('href') || '').trim();
+      const rawHref = (
+        link.getAttribute('href') ||
+        (typeof link.getAttributeNS === 'function'
+          ? link.getAttributeNS(XLINK_NS, 'href')
+          : '') ||
+        link.getAttribute('xlink:href') ||
+        ''
+      ).trim();
       if (!rawHref || rawHref.startsWith('#')) return;
 
       const normalized = rawHref.replace(/[\x00-\x20]+/g, '').toLowerCase();
+      const explicitScheme = /^([a-z][a-z0-9+.-]*):/.exec(normalized);
       if (
         normalized.startsWith('javascript:') ||
         normalized.startsWith('vbscript:') ||
         normalized.startsWith('data:') ||
-        normalized.startsWith('file:')
+        normalized.startsWith('file:') ||
+        (explicitScheme && !ALLOWED_LINK_SCHEMES.has(explicitScheme[1]))
       ) {
         ReflectApply(eventPreventDefault, event, []);
         reportGuard('unsafe-link-blocked');
@@ -1648,6 +1686,63 @@ export function initEmbedInnerGuard(config = {}, win = globalThis, doc = documen
         },
       );
     }
+
+    const nativeSetHTMLUnsafe = win.Element.prototype.setHTMLUnsafe;
+    if (typeof nativeSetHTMLUnsafe === 'function') {
+      patchMethod(
+        [win.Element.prototype],
+        'setHTMLUnsafe',
+        function guardedSetHTMLUnsafe(html) {
+          ReflectApply(nativeSetHTMLUnsafe, this, [html]);
+          sanitizeInjectedNode(this);
+        },
+      );
+    }
+  }
+
+  if (win.ShadowRoot?.prototype) {
+    const shadowInnerHtmlDesc = ObjectGetOwnPropertyDescriptor(
+      win.ShadowRoot.prototype,
+      'innerHTML',
+    );
+    if (shadowInnerHtmlDesc?.set && shadowInnerHtmlDesc.configurable) {
+      patchAccessor(
+        [win.ShadowRoot.prototype],
+        'innerHTML',
+        shadowInnerHtmlDesc.get,
+        function guardedShadowInnerHtmlSetter(html) {
+          ReflectApply(shadowInnerHtmlDesc.set, this, [html]);
+          sanitizeInjectedNode(this);
+        },
+      );
+    }
+
+    const nativeShadowSetHTMLUnsafe = win.ShadowRoot.prototype.setHTMLUnsafe;
+    if (typeof nativeShadowSetHTMLUnsafe === 'function') {
+      patchMethod(
+        [win.ShadowRoot.prototype],
+        'setHTMLUnsafe',
+        function guardedShadowSetHTMLUnsafe(html) {
+          ReflectApply(nativeShadowSetHTMLUnsafe, this, [html]);
+          sanitizeInjectedNode(this);
+        },
+      );
+    }
+  }
+
+  if (typeof win.Document?.parseHTMLUnsafe === 'function') {
+    const nativeParseHTMLUnsafe = win.Document.parseHTMLUnsafe;
+    patchMethod(
+      [win.Document],
+      'parseHTMLUnsafe',
+      function guardedParseHTMLUnsafe(html) {
+        const parsedDoc = ReflectApply(nativeParseHTMLUnsafe, this, [html]);
+        if (parsedDoc?.documentElement) {
+          sanitizeInjectedNode(parsedDoc.documentElement);
+        }
+        return parsedDoc;
+      },
+    );
   }
 
   if (win.Range?.prototype?.createContextualFragment) {

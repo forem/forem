@@ -2,14 +2,13 @@
 <% featured = card.featured? %>
 <% open_source = card.open_source? %>
 <% category = card.category %>
-<% cta = card.cta %>
 <% latest_articles = card.latest_articles %>
-<div class="rel-card">
+<div>
   <% if featured && organization.bg_color_hex&.match?(Organization::COLOR_HEX_REGEXP) %>
     <div class="rel-card__band" style="background: <%= organization.bg_color_hex %>;"></div>
   <% end %>
   <a href="<%= organization.path %>" class="rel-card__identity">
-    <img class="rel-card__logo" src="<%= organization.profile_image_url_for(length: 90) %>" alt="" width="48" height="48" loading="lazy">
+    <img class="rel-card__logo" src="<%= logo_url %>" alt="" width="48" height="48" loading="lazy">
     <span class="rel-card__who">
       <span class="rel-card__name"><%= organization.name %></span>
       <span class="rel-card__meta">
@@ -43,13 +42,4 @@
       <% end %>
     </ul>
   <% end %>
-  <div class="rel-card__actions">
-    <% if featured && !open_source && cta %>
-      <a class="crayons-btn" href="<%= cta[:url] %>" target="_blank" rel="noopener"><%= cta[:text] %></a>
-      <%= follow_button(organization, "full", "crayons-btn--outlined") %>
-    <% else %>
-      <%= follow_button(organization, "full", featured ? "" : "crayons-btn--outlined") %>
-      <a class="crayons-btn crayons-btn--outlined" href="<%= organization.path %>"><%= t("views.related_cards.organization.view_page") %></a>
-    <% end %>
-  </div>
 </div>

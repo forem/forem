@@ -70,6 +70,11 @@ module AgentPages
       agent? && request.get? && @params[:bb_test_id].blank?
     end
 
+    # A page served to a real client, rather than a preview, a fetcher crawl or a HEAD check.
+    def live_read?
+      (agent? || @mode == :reader) && request.get?
+    end
+
     # When previewing `?agent_view=1` directly in a desktop/mobile browser, serving
     # `text/plain; charset=utf-8` renders the Markdown inline in the browser tab
     # instead of triggering a file download. Explicit `?agent_view=md` / `curl` /
@@ -90,6 +95,15 @@ module AgentPages
 
     def format_name
       html? ? "html" : "markdown"
+    end
+
+    def request_public_markdown!(explicit_path:)
+      return if preview? || fetcher?
+      return unless explicit_path || MarkdownPreference.preferred?(request.headers["Accept"],
+                                                                   existing: request.format)
+
+      @mode ||= :reader
+      @format = :markdown
     end
 
     private
@@ -151,7 +165,9 @@ module AgentPages
 
     def negotiate_format(token)
       accept = request.headers["Accept"].to_s
-      return :markdown if accept.match?(%r{\btext/markdown\b}i)
+      if accept.match?(%r{\btext/markdown\b}i)
+        return MarkdownPreference.preferred?(accept) ? :markdown : :html
+      end
       return :html if accept.match?(%r{\btext/html\b}i) && accept.exclude?("*/*")
       return :html if Config.html_preferred_agent?(token)
 

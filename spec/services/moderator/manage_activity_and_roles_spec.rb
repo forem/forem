@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:mailer_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
   let(:notify_mailer) do
     instance_double(
@@ -75,30 +80,38 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     expect(user).to be_suspended
     expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(user.id).once
 
-    other_user = create(:user, :without_profile, profile_image: nil)
     manage_roles_for(other_user, user_status: "Spammer")
     expect(other_user).to be_suspended
     expect(Users::ResolveSpamReportsWorker).to have_received(:perform_async).with(other_user.id).once
   end
 
-  it "removes suspended and spam roles when assigning Warned", :aggregate_failures do
+  it "assigns Warned and removes suspended and spam roles", :aggregate_failures do
     user.add_role(:suspended)
     expect(user.roles.pluck(:name)).to include("suspended")
+    expect(user).not_to be_warned
     manage_roles_for(user, user_status: "Warned")
+    expect(user).to be_warned
     expect(user.roles.pluck(:name)).not_to include("suspended")
 
     user.add_role(:spam)
     expect(user.roles.pluck(:name)).to include("spam")
     manage_roles_for(user, user_status: "Warned")
+    expect(user).to be_warned
     expect(user.roles.pluck(:name)).not_to include("spam")
   end
 
-  it "updates limited, base subscriber, and good standing statuses", :aggregate_failures do
+  it "updates limited, comment suspended, trusted, base subscriber, and good standing statuses", :aggregate_failures do
     expect(user).not_to be_limited
     manage_roles_for(user, user_status: "Limited")
     expect(user).to be_limited
     manage_roles_for(user, user_status: "Good standing")
     expect(user).not_to be_limited
+
+    manage_roles_for(user, user_status: "Comment Suspended")
+    expect(user).to be_comment_suspended
+    manage_roles_for(user, user_status: "Trusted")
+    expect(user.has_trusted_role?).to be(true)
+    expect(user).not_to be_comment_suspended
 
     expect(user).not_to be_base_subscriber
     manage_roles_for(user, user_status: "Base Subscriber")
@@ -211,12 +224,14 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
   end
 
   describe "when adding the spam role" do
-    it "schedules spam cleanup workers and touches user profile", :aggregate_failures do
+    it "assigns the spam role, schedules spam cleanup workers, and touches user profile", :aggregate_failures do
       profile = instance_double(Profile, touch: true)
       allow(user).to receive(:profile).and_return(profile)
 
+      expect(user).not_to be_spam
       manage_roles_for(user, user_status: "Spam")
 
+      expect(user).to be_spam
       sidekiq_assert_enqueued_with(job: Users::ConfirmFlagReactionsWorker, args: [user.id])
       sidekiq_assert_enqueued_with(job: Users::ResolveSpamReportsWorker, args: [user.id])
       sidekiq_assert_enqueued_with(job: Notifications::RemoveBySpammerWorker, args: [user.id])
@@ -224,7 +239,8 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
     end
 
     it "resolves spam reports, confirms flag reactions, and removes spammer notifications", :aggregate_failures do
-      spam_user = create(:user, profile_image: nil)
+      spam_user = other_user
+      spam_user.create_profile!
       spam_article = create(:article, user: spam_user, with_tags: false, with_main_image: false)
       report = create(:feedback_message, category: "spam", status: "Open", reported_url: URL.url(spam_article.path))
       flag = create(:reaction, category: "vomit", status: "valid", reactable: spam_article, user: admin)
@@ -246,6 +262,7 @@ RSpec.describe Moderator::ManageActivityAndRoles, type: :service do
         sidekiq_perform_enqueued_jobs(only: Notifications::RemoveBySpammerWorker)
       end.to change(Notification, :count).by(-3)
 
+      expect(spam_user).to be_spam
       expect(Users::ResolveSpamReports).to have_received(:call).with(spam_user)
       expect(report.reload.status).to eq("Resolved")
       expect(Users::ConfirmFlagReactions).to have_received(:call).with(spam_user)

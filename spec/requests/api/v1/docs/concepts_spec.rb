@@ -1,18 +1,19 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::Concepts" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:concept, refind: true) { create(:concept, anchor_embedding: Array.new(768, 0.1)) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:user) { create(:user) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let(:user_api_secret) { create(:api_secret, user: user) }
   let(:embedding) { Array.new(768, 0.1) }
-  let!(:concept) { create(:concept, anchor_embedding: embedding) }
 
   describe "GET /concepts" do
     path "/api/concepts" do
@@ -112,7 +113,7 @@ RSpec.describe "Api::V1::Docs::Concepts" do
         }
 
         before do
-          allow_any_instance_of(Concepts::AnchorGenerator).to receive(:call)
+          allow(Concepts::AnchorGenerator).to receive(:new).and_return(instance_double(Concepts::AnchorGenerator, call: nil))
           allow(Concepts::BackfillClassifierWorker).to receive(:perform_async)
         end
 
@@ -211,9 +212,10 @@ RSpec.describe "Api::V1::Docs::Concepts" do
         }
 
         before do
-          allow_any_instance_of(Concepts::AnchorGenerator).to receive(:call) do |generator|
-            concept_instance = generator.instance_variable_get(:@concept)
-            concept_instance.anchor_embedding = embedding
+          allow(Concepts::AnchorGenerator).to receive(:new) do |concept_instance|
+            instance_double(Concepts::AnchorGenerator).tap do |generator|
+              allow(generator).to receive(:call) { concept_instance.anchor_embedding = embedding }
+            end
           end
           allow(Concepts::BackfillClassifierWorker).to receive(:perform_async)
         end
@@ -273,7 +275,7 @@ RSpec.describe "Api::V1::Docs::Concepts" do
         }
 
         before do
-          allow_any_instance_of(Concepts::AnchorGenerator).to receive(:call)
+          allow(Concepts::AnchorGenerator).to receive(:new).and_return(instance_double(Concepts::AnchorGenerator, call: nil))
           allow(Concepts::BackfillClassifierWorker).to receive(:perform_async)
         end
 
@@ -355,7 +357,7 @@ RSpec.describe "Api::V1::Docs::Concepts" do
                   schema: { type: :number }
 
         before do
-          allow_any_instance_of(Ai::Embedding).to receive(:call).and_return(Array.new(768, 0.1))
+          allow(Ai::Embedding).to receive(:new).and_return(instance_double(Ai::Embedding, call: embedding))
         end
 
         response "200", "successful" do

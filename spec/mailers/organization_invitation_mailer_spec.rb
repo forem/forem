@@ -1,20 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe OrganizationInvitationMailer, type: :mailer do
-  let(:organization) { create(:organization) }
-  let(:user) { create(:user) }
-  let(:inviter) { create(:user) }
-  let(:membership) do
+RSpec.describe OrganizationInvitationMailer do
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:inviter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:membership) do
     create(:organization_membership, user: user, organization: organization, type_of_user: "pending")
   end
 
-  before do
+  before_all do
     create(:organization_membership, user: inviter, organization: organization, type_of_user: "admin")
   end
 
   describe "#invitation_email" do
     let(:mail) do
-      OrganizationInvitationMailer.with(membership_id: membership.id).invitation_email
+      described_class.with(membership_id: membership.id).invitation_email
     end
 
     it "renders the headers" do
@@ -82,4 +86,3 @@ RSpec.describe OrganizationInvitationMailer, type: :mailer do
     end
   end
 end
-

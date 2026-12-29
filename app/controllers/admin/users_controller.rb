@@ -398,6 +398,7 @@ new_email = user_params[:email].to_s.strip.presence
 
     def full_delete
       @user = User.find(params[:id])
+      current_user.roles.reload
       authorize(@user, :admin_delete?)
 
       begin
@@ -838,16 +839,25 @@ new_email = user_params[:email].to_s.strip.presence
 
     def set_user_details
       if @current_tab == "overview"
-        @organizations = @user.organizations.order(:name)
+        preload_role_resources(@user.roles)
         @organization_memberships = @user.organization_memberships
           .joins(:organization)
           .order("organizations.name" => :asc)
           .includes(:organization)
+          .load
+        @organization_memberships.each { |membership| membership.association(:user).target = @user }
       elsif @current_tab == "notes"
         @notes = @user.notes.includes(:author).order(created_at: :desc).limit(10)
       end
 
       render :show
+    end
+
+    def preload_role_resources(roles)
+      scoped_roles = roles.select { |role| role.resource_id.present? && role.resource_type.present? }
+      return if scoped_roles.empty?
+
+      ActiveRecord::Associations::Preloader.new(records: scoped_roles, associations: :resource).call
     end
 
     def add_note
@@ -1050,7 +1060,7 @@ new_email = user_params[:email].to_s.strip.presence
 
     def set_banishable_user
       @banishable_user = current_user.super_admin? || current_user.support_admin? ||
-        (@user.created_at < 100.days.ago && @user.comments.where("created_at < ?", 100.days.ago).empty?)
+        (@user.created_at < 100.days.ago && !@user.comments.exists?(["created_at < ?", 100.days.ago]))
     end
 
     def set_articles
@@ -1072,6 +1082,7 @@ new_email = user_params[:email].to_s.strip.presence
         .order(created_at: :desc)
         .limit(TAB_RECORDS_LIMIT)
         .load
+      @comments.each { |comment| comment.association(:user).target = @user }
     end
 
     def set_email_messages
@@ -1100,7 +1111,7 @@ new_email = user_params[:email].to_s.strip.presence
     def set_identities
       return unless @current_tab == "identities"
 
-      @identities = @user.identities.order(created_at: :desc)
+      @identities = @user.identities.sort_by { |id| [id.created_at || Time.zone.at(0), id.id.to_i] }.reverse
     end
 
     def set_badges
@@ -1116,7 +1127,37 @@ new_email = user_params[:email].to_s.strip.presence
     def set_reactions
       return unless @current_tab == "reactions"
 
-      @reactions = paginate_with_bounded_count(@user.reactions.includes(:reactable).order(created_at: :desc))
+      @reactions = paginate_with_bounded_count(
+        @user.reactions
+          .select(:id, :category, :reactable_type, :reactable_id, :status, :created_at)
+          .order(created_at: :desc),
+      )
+      preload_reaction_tab_reactables(@reactions.to_a)
+    end
+
+    def preload_reaction_tab_reactables(reactions)
+      reactions.group_by(&:reactable_type).each do |reactable_type, typed_reactions|
+        next if reactable_type.blank?
+
+        scope = reaction_tab_reactable_scope(reactable_type)
+        ActiveRecord::Associations::Preloader.new(records: typed_reactions, associations: :reactable, scope: scope).call
+        next unless reactable_type == "Comment"
+
+        comments = typed_reactions.filter_map(&:reactable)
+        next if comments.empty?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: comments, associations: :user, scope: User.select(:id, :username),
+        ).call
+      end
+    end
+
+    def reaction_tab_reactable_scope(reactable_type)
+      case reactable_type
+      when "Article" then Article.select(:id, :title, :path)
+      when "Comment" then Comment.select(:id, :user_id, :body_markdown)
+      when "User" then User.select(:id, :name, :username)
+      end
     end
 
     def set_agent_sessions
@@ -1129,6 +1170,9 @@ new_email = user_params[:email].to_s.strip.presence
       return unless @current_tab == "collections"
 
       @collections = paginate_with_bounded_count(@user.collections.order(created_at: :desc))
+      @collections.each { |collection| collection.association(:user).target = @user }
+      ids = @collections.map(&:id)
+      @collection_articles_counts = ids.empty? ? {} : Article.where(collection_id: ids).group(:collection_id).count
     end
 
     def set_follows

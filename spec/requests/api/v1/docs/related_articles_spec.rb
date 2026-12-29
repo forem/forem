@@ -1,17 +1,26 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Api::V1::Docs::RelatedArticles" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: user) }
+  let_it_be(:membership, refind: true) do
+    create(:organization_membership, organization: organization, user: user)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, title: "PostgreSQL guide", with_tags: false)
+  end
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:user) { create(:user) }
-  let(:organization) { create(:organization) }
   let(:organization_id) { organization.id }
-  let(:"api-key") { create(:api_secret, user: user).secret }
+  let(:"api-key") { api_secret.secret }
 
   before do
-    create(:organization_membership, organization: organization, user: user)
-    create(:article, title: "PostgreSQL guide")
     FeatureFlag.enable(:org_related_articles, FeatureFlag::Actor[organization])
   end
 

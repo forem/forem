@@ -51,14 +51,12 @@ module Api
     # per-IP Rack::Attack api_throttle (3 GETs/sec), halves middleware overhead,
     # and gives the client a consistent point-in-time snapshot across panels.
     def dashboard
-      # No HTTP or server-side cache: the dashboard is a personal/owner-scoped
-      # view that must reflect new activity (page views, reactions, comments)
-      # immediately. Reads now hit the ArticleActivity fast-path (single
-      # indexed row lookup), so removing the cache is cheap and keeps the
-      # numbers honest. The endpoint is rate-limited at the Rack::Attack
-      # layer, so naive reload mashing is already bounded.
-      response.headers["Cache-Control"] = "no-store"
-
+      # No HTTP or server-side cache (see #disable_caching): the dashboard is a
+      # personal/owner-scoped view that must reflect new activity (page views,
+      # reactions, comments) immediately. Reads now hit the ArticleActivity
+      # fast-path (single indexed row lookup), so removing the cache is cheap
+      # and keeps the numbers honest. The endpoint is rate-limited at the
+      # Rack::Attack layer, so naive reload mashing is already bounded.
       dated = AnalyticsService.new(
         @owner,
         start_date: params[:start],
@@ -77,18 +75,27 @@ module Api
     #
     # Accepts an optional `end` param (YYYY-MM-DD) to shift the 365-day
     # window back in time so users can browse historical years. Future dates
-    # are clamped to today in the service. Cache-Control: no-store mirrors
-    # the dashboard endpoint so newly-recorded activity surfaces immediately
-    # for the rolling window; historical windows are still re-validatable
-    # but the underlying data fetch is cached for 24h server-side.
+    # are clamped to today in the service. Like every analytics action it is
+    # never HTTP cached (see #disable_caching) so newly-recorded activity
+    # surfaces immediately; the underlying data fetch for historical windows
+    # is cached for 24h server-side.
     def heatmap
-      response.headers["Cache-Control"] = "no-store"
       end_date = parse_heatmap_end_date(params[:end])
       data = UserActivityHeatmapService.new(@user, end_date: end_date).call
       render_json_payload(data)
     end
 
     private
+
+    # Analytics responses are private to the authenticated owner. Fastly ignores
+    # a bare `Cache-Control: no-store` and applies the service default TTL, and
+    # its cache key does not include the api-key header, so the response must be
+    # marked `private` and `Surrogate-Control: no-store` to keep it out of the
+    # shared edge cache (otherwise anonymous callers get the cached payload).
+    def disable_caching
+      response.headers["Cache-Control"] = "private, no-store"
+      response.headers["Surrogate-Control"] = "no-store"
+    end
 
     def render_json_payload(data)
       render json: ForemNative.encode_json(data) || data.to_json

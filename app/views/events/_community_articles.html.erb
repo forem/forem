@@ -5,7 +5,7 @@
       <div class="flex items-center justify-between flex-wrap gap-2">
         <h2 id="community-articles-heading" class="crayons-title m-0">
           <% if tag_name.present? %>
-            <%= t("views.events.community_articles.heading_with_tag", tag_name: tag_name.upcase) %>
+            <%= t("views.events.community_articles.heading_with_tag", tag_name: tag_name) %>
           <% else %>
             <%= t("views.events.community_articles.heading") %>
           <% end %>

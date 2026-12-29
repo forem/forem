@@ -1,38 +1,58 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::UserRoles" do
-  let(:api_secret) { create(:api_secret, user: create(:user)) }
+  let_it_be(:regular_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:regular_api_secret) { create(:api_secret, user: regular_user) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin_api_secret) { create(:api_secret, user: super_admin) }
+  let_it_be(:restricted_mod_user, refind: true) do
+    create(:user, :without_profile, :single_resource_admin, resource: UserModeration, profile_image: nil).tap do |user|
+      SubPermissions.update_grant(user: user, resource_type: "UserModeration",
+                                  sub_permissions: SubPermissions.build(allow: ["mark_spam"]))
+    end
+  end
+  let_it_be(:restricted_mod_api_secret) { create(:api_secret, user: restricted_mod_user) }
+  let_it_be(:shared_target, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:second_target, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  let(:actor) { super_admin }
+  let(:api_secret) { super_admin_api_secret }
+  let(:target_user) { shared_target }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
   let(:listener) { :admin_api }
-
-  # Omit profile images (and profiles unless requested) to avoid unnecessary factory overhead.
-  def create(name, *traits, **options)
-    return super unless name == :user
-
-    traits = [:without_profile, *traits] unless options.delete(:with_profile)
-    super(:user, *traits, profile_image: nil, **options)
-  end
 
   def expect_admin_api_audit_log(action)
     log = AuditLog.last
     expect(log.category).to eq(AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)
     expect(log.data["action"]).to eq(action)
     expect(log.data["target_user_id"]).to eq(target_user.id)
-    expect(log.user_id).to eq(api_secret.user.id)
+    expect(log.user_id).to eq(actor.id)
   end
 
   describe "authorization" do
-    let(:target_user) { create(:user) }
+    let(:actor) { regular_user }
+    let(:api_secret) { regular_api_secret }
 
     it "rejects missing, invalid, and non-admin API keys across all role endpoints without changing roles",
        :aggregate_failures do
+      [[:put, "suspended"], [:put, "spam"], [:delete, "limited"]].each do |verb, role|
+        path = verb == :put ? api_user_add_role_path(target_user, role) : api_user_remove_role_path(target_user, role)
+        [headers, headers.merge("api-key" => "invalid api key")].each do |request_headers|
+          public_send(verb, path, headers: request_headers)
+          expect(response).to have_http_status(:unauthorized)
+        end
+      end
+
       endpoints = [
         [:put, "suspended"], [:put, "limited"], [:delete, "limited"],
         [:put, "spam"], [:delete, "spam"], [:put, "trusted"],
         [:delete, "trusted"], [:put, "base_subscriber"], [:delete, "base_subscriber"]
       ]
-      unauthorized_headers = [headers, headers.merge("api-key" => "invalid api key"), auth_headers]
 
       endpoints.each do |verb, role|
         target_user.roles.clear
@@ -40,26 +60,20 @@ RSpec.describe "Api::V1::UserRoles" do
         roles_before = target_user.roles.pluck(:name)
         path = verb == :put ? api_user_add_role_path(target_user, role) : api_user_remove_role_path(target_user, role)
 
-        unauthorized_headers.each do |request_headers|
-          public_send(verb, path, headers: request_headers)
-          expect(response).to have_http_status(:unauthorized)
-        end
-
+        public_send(verb, path, headers: auth_headers)
+        expect(response).to have_http_status(:unauthorized)
         expect(target_user.reload.roles.pluck(:name)).to match_array(roles_before)
       end
     end
   end
 
   describe "PUT /api/users/:id/suspend", :aggregate_failures do
-    let(:target_user) { create(:user) }
     let(:payload) { { note: "Violated CoC despite multiple warnings" } }
 
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "suspends a user, creates a note, and logs an audit entry", :aggregate_failures do
         expect do
           put api_user_add_role_path(id: target_user.id, role: "suspended"),
@@ -76,14 +90,10 @@ RSpec.describe "Api::V1::UserRoles" do
   end
 
   describe "PUT & DELETE /api/users/:id/limited", :aggregate_failures do
-    let(:target_user) { create(:user) }
-
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "adds and removes the limited role, creating notes and audit logs", :aggregate_failures do
         expect do
           put api_user_add_role_path(target_user, "limited"), headers: auth_headers
@@ -108,14 +118,10 @@ RSpec.describe "Api::V1::UserRoles" do
   end
 
   describe "PUT & DELETE /api/users/:id/spam", :aggregate_failures do
-    let(:target_user) { create(:user, with_profile: true) }
-
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "adds and removes the spam role, creating notes and audit logs", :aggregate_failures do
         expect do
           put api_user_add_role_path(target_user, "spam"), headers: auth_headers
@@ -140,14 +146,10 @@ RSpec.describe "Api::V1::UserRoles" do
   end
 
   describe "PUT & DELETE /api/users/:id/trusted", :aggregate_failures do
-    let(:target_user) { create(:user) }
-
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "adds and removes the trusted role, creating notes and audit logs", :aggregate_failures do
         expect do
           put api_user_add_role_path(target_user, "trusted"), headers: auth_headers
@@ -172,14 +174,10 @@ RSpec.describe "Api::V1::UserRoles" do
   end
 
   describe "PUT /api/users/:id/base_subscriber", :aggregate_failures do
-    let(:target_user) { create(:user) }
-
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "assigns base_subscriber, sends email, logs an audit entry, and is idempotent", :aggregate_failures do
         allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
 
@@ -209,17 +207,15 @@ RSpec.describe "Api::V1::UserRoles" do
 
   describe "DELETE /api/users/:id/base_subscriber", :aggregate_failures do
     let(:target_user) do
-      user = create(:user, :trusted, with_profile: true)
-      user.add_role(:base_subscriber)
-      user
+      shared_target.add_role(:trusted)
+      shared_target.add_role(:base_subscriber)
+      shared_target
     end
 
     before { Audit::Subscribe.listen listener }
     after { Audit::Subscribe.forget listener }
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
-
       it "removes only the base_subscriber role, touches user and profile, logs an audit entry, and is idempotent" do
         target_user.update_columns(updated_at: 1.day.ago)
         target_user.profile.update_columns(updated_at: 1.day.ago)
@@ -244,12 +240,10 @@ RSpec.describe "Api::V1::UserRoles" do
 
   describe "DELETE /api/users/:id/limited for a base subscriber" do
     let(:target_user) do
-      user = create(:user, :limited)
-      user.add_role(:base_subscriber)
-      user
+      shared_target.add_role(:limited)
+      shared_target.add_role(:base_subscriber)
+      shared_target
     end
-
-    before { api_secret.user.add_role(:super_admin) }
 
     it "keeps the base_subscriber role" do
       delete api_user_remove_role_path(target_user, "limited"), headers: auth_headers
@@ -265,9 +259,8 @@ RSpec.describe "Api::V1::UserRoles" do
     after { Audit::Subscribe.forget listener }
 
     context "with 6-tier caller matrix for PUT /api/users/:id/spam" do
-      let(:target_user) { create(:user, with_profile: true) }
-      let(:second_target_user) { create(:user, with_profile: true) }
-      let(:super_admin_target_user) { create(:user, with_profile: true) }
+      let(:second_target_user) { second_target }
+      let(:super_admin_target_user) { second_target }
       let(:matrix_resource_class) { UserModeration }
       let(:matrix_clause) { "mark_spam" }
       let(:matrix_headers) { headers }
@@ -289,16 +282,8 @@ RSpec.describe "Api::V1::UserRoles" do
     end
 
     context "when caller has restricted UserModeration mark_spam grant" do
-      let(:target_user) { create(:user, with_profile: true) }
-
-      before do
-        api_secret.user.add_role(:single_resource_admin, UserModeration)
-        SubPermissions.update_grant(
-          user: api_secret.user,
-          resource_type: "UserModeration",
-          sub_permissions: SubPermissions.build(allow: ["mark_spam"]),
-        )
-      end
+      let(:actor) { restricted_mod_user }
+      let(:api_secret) { restricted_mod_api_secret }
 
       it "records a custom note from the JSON body and cache-control no-store when marking an ordinary user as spam",
          :aggregate_failures do
@@ -315,7 +300,7 @@ RSpec.describe "Api::V1::UserRoles" do
       end
 
       it "persists the JSON body note verbatim on a Bearer-only delegated request", :aggregate_failures do
-        signing_key = OpenSSL::PKey::RSA.generate(2048)
+        signing_key = DelegatedAccessTestKeys.primary_key
         key_id = "user-roles-key"
         issuer_user_id = "issuer-bot-123"
         jwks_client = instance_double(DelegatedAccess::JwksClient)
@@ -351,13 +336,13 @@ RSpec.describe "Api::V1::UserRoles" do
             "nbf" => Time.current.to_i,
             "exp" => 30.seconds.from_now.to_i,
             "jti" => SecureRandom.uuid,
-            delegated_config.owner_claim => api_secret.user.id.to_s
+            delegated_config.owner_claim => restricted_mod_user.id.to_s
           },
           signing_key,
           "RS256",
           { kid: key_id, typ: "at+jwt" },
         )
-        Identity.create!(user: api_secret.user, provider: delegated_config.identity_provider, uid: issuer_user_id)
+        Identity.create!(user: restricted_mod_user, provider: delegated_config.identity_provider, uid: issuer_user_id)
         allow(Rails.application.config.x).to receive(:delegated_access).and_return(delegated_config)
         allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
 
@@ -375,10 +360,10 @@ RSpec.describe "Api::V1::UserRoles" do
       end
 
       it "refuses protected targets with 422 without changing roles or writing audit logs", :aggregate_failures do
-        admin_target = create(:user, :admin, with_profile: true)
-        trusted_target = create(:user, :trusted, with_profile: true)
+        shared_target.add_role(:admin)
+        second_target.add_role(:trusted)
 
-        [api_secret.user, admin_target, trusted_target].each do |protected_target|
+        [restricted_mod_user, shared_target, second_target].each do |protected_target|
           expect do
             put api_user_add_role_path(protected_target, "spam"), headers: auth_headers
             expect(response).to have_http_status(:unprocessable_entity)
@@ -404,13 +389,13 @@ RSpec.describe "Api::V1::UserRoles" do
       end
 
       it "does not grant access to admin member management" do
-        sign_in api_secret.user
+        sign_in restricted_mod_user
         expect { get admin_users_path }.to raise_error(Pundit::NotAuthorizedError)
       end
     end
 
     it "returns 401 before looking up nonexistent user IDs for unauthorized callers" do
-      put api_user_add_role_path(999_999_999, "spam"), headers: auth_headers
+      put api_user_add_role_path(999_999_999, "spam"), headers: headers.merge("api-key" => regular_api_secret.secret)
       expect(response).to have_http_status(:unauthorized)
     end
   end

@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommentDecorator, type: :decorator do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:persisted_comment, refind: true) { create(:comment, user: user, commentable: article) }
+
   context "with serialization" do
-    let!(:comment) { create(:comment).decorate }
+    let(:comment) { persisted_comment.decorate }
 
     it "serializes both the decorated object IDs and decorated methods" do
       expected_result = { "id" => comment.id, "published_timestamp" => comment.published_timestamp }
@@ -18,7 +26,7 @@ RSpec.describe CommentDecorator, type: :decorator do
 
   describe "#low_quality" do
     let(:threshold) { Comment::LOW_QUALITY_THRESHOLD }
-    let(:comment) { build(:comment) }
+    let(:comment) { Comment.new }
 
     it "returns true if the comment is low quality" do
       comment.score = threshold - 1
@@ -42,13 +50,13 @@ RSpec.describe CommentDecorator, type: :decorator do
     end
 
     it "returns the timestamp of the creation date" do
-      comment = build_stubbed(:comment).decorate
+      comment = Comment.new(created_at: Time.current).decorate
       expect(comment.published_timestamp).to eq(comment.created_at.utc.iso8601)
     end
   end
 
   describe "#published_at_int" do
-    let(:comment) { create(:comment) }
+    let(:comment) { persisted_comment }
 
     it "returns the creation date as an integer" do
       expect(comment.created_at).not_to be_nil

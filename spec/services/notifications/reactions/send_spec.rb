@@ -1,12 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::Reactions::Send, type: :service do
-  let(:user) { create(:user) }
-  let(:subforem) { create(:subforem) }
-  let(:article) { create(:article, user: user, subforem: subforem) }
-  let(:user2) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:subforem, refind: true) { create(:subforem) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, subforem: subforem, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:article_reaction) { create(:reaction, reactable: article, user: user2) }
-  let(:user3) { create(:user) }
 
   def reaction_data(reaction)
     Notifications::Reactions::ReactionData.coerce(reaction).to_h
@@ -113,11 +119,13 @@ RSpec.describe Notifications::Reactions::Send, type: :service do
         json_data: { user: {}, article: {} },
         action: "Reaction",
         user: user,
+        notifiable: article,
+        subforem_id: article.subforem_id,
       )
     end
 
     it "does not raise error" do
-      reaction = create(:reaction, reactable: existing_notification.notifiable)
+      reaction = create(:reaction, reactable: existing_notification.notifiable, user: user2)
       expect { described_class.call(reaction_data(reaction), user) }.not_to raise_error
     end
   end

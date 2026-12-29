@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/tags" do
-  let(:super_admin) { create(:user, :super_admin) }
-  let(:tag)         { create(:tag) }
-  let(:badge)       { create(:badge) }
-  let(:user)        { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:tag, refind: true) { create(:tag) }
+  let_it_be(:badge) { create(:badge) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   let(:params) do
     {
@@ -22,15 +25,11 @@ RSpec.describe "/admin/content_manager/tags" do
   let(:put_resource) { put admin_tag_path(tag.id), params: { tag: params } }
 
   before do
+    super_admin.roles.load
     sign_in super_admin
   end
 
   describe "GET /admin/content_manager/tags" do
-    it "responds with 200 OK" do
-      get admin_tags_path
-      expect(response).to have_http_status :ok
-    end
-
     it "batch-resolves moderated status without per-tag N+1 role queries or heavy column hydration" do
       moderated_tag = create(:tag, name: "modtag", taggings_count: 10, wiki_body_markdown: "Heavy wiki")
       unmoderated_tag = create(:tag, name: "plain", taggings_count: 5, rules_markdown: "Heavy rules")
@@ -83,41 +82,26 @@ RSpec.describe "/admin/content_manager/tags" do
       expect(rows[tag_b.name]).to eq("true")
     end
 
-    it "filters tags case-insensitively using the i_cont predicate" do
+    it "filters case-insensitively with name_i_cont, maps legacy name_cont, and prefers explicit name_i_cont",
+       :aggregate_failures do
       create(:tag, name: "ruby")
       create(:tag, name: "python")
 
       get admin_tags_path, params: { q: { name_i_cont: "RuBy" } }
-
       expect(response).to have_http_status(:ok)
       html = Nokogiri::HTML(response.body)
       expect(html.at_css('input[name="q[name_i_cont]"]')).to be_present
-      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
-      expect(tag_names).to contain_exactly("ruby")
-    end
-
-    it "maps the legacy name_cont key onto name_i_cont so old URLs keep the filter" do
-      create(:tag, name: "ruby")
-      create(:tag, name: "python")
+      expect(html.css("tbody tr td:first-child").map { |td| td.text.strip }).to contain_exactly("ruby")
 
       get admin_tags_path, params: { q: { name_cont: "RuBy" } }
-
       html = Nokogiri::HTML(response.body)
       expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("RuBy")
-      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
-      expect(tag_names).to contain_exactly("ruby")
-    end
-
-    it "prefers an explicit name_i_cont over the legacy name_cont key" do
-      create(:tag, name: "ruby")
-      create(:tag, name: "python")
+      expect(html.css("tbody tr td:first-child").map { |td| td.text.strip }).to contain_exactly("ruby")
 
       get admin_tags_path, params: { q: { name_cont: "ruby", name_i_cont: "PYTHON" } }
-
       html = Nokogiri::HTML(response.body)
       expect(html.at_css('input[name="q[name_i_cont]"]')["value"]).to eq("PYTHON")
-      tag_names = html.css("tbody tr td:first-child").map { |td| td.text.strip }
-      expect(tag_names).to contain_exactly("python")
+      expect(html.css("tbody tr td:first-child").map { |td| td.text.strip }).to contain_exactly("python")
     end
 
     it "paginates without COUNT(*) queries and preserves filter params across pages" do
@@ -155,12 +139,8 @@ RSpec.describe "/admin/content_manager/tags" do
   end
 
   describe "GET /admin/content_manager/tags/:id" do
-    it "responds with 200 OK" do
-      get edit_admin_tag_path(tag.id)
-      expect(response).to have_http_status :ok
-    end
-
-    it "skips querying users when the tag has no moderators and avoids duplicate exists? queries when moderated" do
+    it "skips querying users when the tag has no moderators and avoids duplicate exists? queries when moderated",
+       :aggregate_failures do
       unmoderated_queries = []
       callback = lambda do |target|
         lambda do |_name, _start, _finish, _id, payload|
@@ -173,6 +153,7 @@ RSpec.describe "/admin/content_manager/tags" do
       ActiveSupport::Notifications.subscribed(callback.call(unmoderated_queries), "sql.active_record") do
         get edit_admin_tag_path(tag.id)
       end
+      expect(response).to have_http_status(:ok)
       expect(unmoderated_queries.grep(/SELECT "users"\."id", "users"\."username" FROM "users"/i)).to be_empty
       expect(response.body).to include("This tag currently has no moderators.")
 
@@ -216,20 +197,20 @@ RSpec.describe "/admin/content_manager/tags" do
       create(:tag, name: "rails")
       organization = create(:organization, related_tag_names: ["ror"])
 
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Tags::AliasRetagWorker) do
         post admin_tags_path, params: { tag: { name: "ror", alias_for: "rails" } }
       end
 
       expect(organization.reload.related_tag_names).to eq(["rails"])
       FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-      article = create(:published_article, tag_list: "rails")
+      article = create(:published_article, user: user, tag_list: "rails")
       expect(Billboards::RelatedCardSelector.call(article: article.decorate))
         .to have_attributes(organization: organization)
     end
   end
 
   describe "PUT /admin/content_manager/tags" do
-    it "updates Tag" do
+    it "updates Tag", :aggregate_failures do
       put_resource
       tag.reload
       expect(tag.requires_approval).to eq(params[:requires_approval])
@@ -245,11 +226,11 @@ RSpec.describe "/admin/content_manager/tags" do
 
     it "updates posts when making a tag an alias for another tag" do
       create(:tag, name: "rails")
-      article1 = create(:article, tags: "ruby, ror")
-      article2 = create(:article, tags: "ror, webdev")
+      article1 = create(:article, user: user, tags: "ruby, ror", with_main_image: false)
+      article2 = create(:article, user: user, tags: "ror, webdev", with_main_image: false)
       alias_tag = Tag.find_by(name: "ror")
 
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Tags::AliasRetagWorker) do
         put admin_tag_path(alias_tag), params: { tag: { alias_for: "rails" } }
       end
 
@@ -262,7 +243,7 @@ RSpec.describe "/admin/content_manager/tags" do
       alias_tag = create(:tag, name: "ror")
       organization = create(:organization, related_tag_names: %w[ror rails webdev])
 
-      sidekiq_perform_enqueued_jobs do
+      sidekiq_perform_enqueued_jobs(only: Tags::AliasRetagWorker) do
         put admin_tag_path(alias_tag), params: { tag: { alias_for: "rails" } }
       end
 
@@ -274,8 +255,8 @@ RSpec.describe "/admin/content_manager/tags" do
     end
 
     context "when managing subforem relationships" do
-      let!(:subforem1) { create(:subforem) }
-      let!(:subforem2) { create(:subforem) }
+      let_it_be(:subforem1) { create(:subforem) }
+      let_it_be(:subforem2) { create(:subforem) }
 
       before do
         # existing relationship

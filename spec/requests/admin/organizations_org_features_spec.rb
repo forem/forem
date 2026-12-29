@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/organizations org features" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_organization) { create(:organization) }
 
   before do
     sign_in(admin)
@@ -31,31 +35,27 @@ RSpec.describe "/admin/content_manager/organizations org features" do
       expect(flash[:notice]).to include("enabled")
     end
 
-    it "disables org_readme for an organization" do
+    it "disables org_readme for an organization and busts org and embed caches", :aggregate_failures do
       FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
+      embed_page = create(
+        :page,
+        organization: organization,
+        slug: "#{organization.slug}/embed/widget",
+        template: Page::EMBED_HTML_TEMPLATE,
+        body_markdown: nil,
+        body_html: "<p>Widget</p>",
+      )
+      allow(Organizations::BustCacheWorker).to receive(:perform_async)
+      allow(Pages::BustCacheWorker).to receive(:perform_async)
 
       patch update_org_feature_admin_organization_path(organization),
             params: { feature: "org_readme", enabled: "false" }
 
       expect(FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[organization])).to be(false)
+      expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, organization.id)
       expect(response).to redirect_to(admin_organization_path(organization))
       expect(flash[:notice]).to include("disabled")
-    end
-
-    it "enables org_lead_forms for an organization" do
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_lead_forms", enabled: "true" }
-
-      expect(FeatureFlag.enabled?(:org_lead_forms, FeatureFlag::Actor[organization])).to be(true)
-    end
-
-    it "disables org_lead_forms for an organization" do
-      FeatureFlag.enable(:org_lead_forms, FeatureFlag::Actor[organization])
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_lead_forms", enabled: "false" }
-
-      expect(FeatureFlag.enabled?(:org_lead_forms, FeatureFlag::Actor[organization])).to be(false)
     end
 
     it "creates a note when toggling a feature" do
@@ -70,80 +70,27 @@ RSpec.describe "/admin/content_manager/organizations org features" do
       expect(note.content).to include("org_readme")
     end
 
-    it "enables org_verification for an organization" do
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_verification", enabled: "true" }
+    it "enables and disables standard org features per organization without affecting other orgs",
+       :aggregate_failures do
+      actor = FeatureFlag::Actor[organization]
+      other_actor = FeatureFlag::Actor[other_organization]
 
-      expect(FeatureFlag.enabled?(:org_verification, FeatureFlag::Actor[organization])).to be(true)
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("enabled")
-    end
+      %w[org_lead_forms org_verification org_related_articles org_article_analytics].each do |feature|
+        patch update_org_feature_admin_organization_path(organization),
+              params: { feature: feature, enabled: "true" }
 
-    it "disables org_verification for an organization" do
-      FeatureFlag.enable(:org_verification, FeatureFlag::Actor[organization])
+        expect(FeatureFlag.enabled?(feature.to_sym, actor)).to be(true)
+        expect(FeatureFlag.enabled?(feature.to_sym, other_actor)).to be(false)
+        expect(response).to redirect_to(admin_organization_path(organization))
+        expect(flash[:notice]).to include("enabled")
 
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_verification", enabled: "false" }
+        patch update_org_feature_admin_organization_path(organization),
+              params: { feature: feature, enabled: "false" }
 
-      expect(FeatureFlag.enabled?(:org_verification, FeatureFlag::Actor[organization])).to be(false)
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("disabled")
-    end
-
-    it "enables org_related_articles for an organization" do
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_related_articles", enabled: "true" }
-
-      expect(FeatureFlag.enabled?(:org_related_articles, FeatureFlag::Actor[organization])).to be(true)
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("enabled")
-    end
-
-    it "disables org_related_articles for an organization" do
-      FeatureFlag.enable(:org_related_articles, FeatureFlag::Actor[organization])
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_related_articles", enabled: "false" }
-
-      expect(FeatureFlag.enabled?(:org_related_articles, FeatureFlag::Actor[organization])).to be(false)
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("disabled")
-    end
-
-    it "leaves other organizations untouched when enabling org_related_articles" do
-      other = create(:organization)
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_related_articles", enabled: "true" }
-
-      expect(FeatureFlag.enabled?(:org_related_articles, FeatureFlag::Actor[other])).to be(false)
-    end
-
-    it "enables org_article_analytics for an organization" do
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_article_analytics", enabled: "true" }
-
-      expect(FeatureFlag.enabled?(:org_article_analytics, FeatureFlag::Actor[organization])).to be(true)
-      expect(response).to redirect_to(admin_organization_path(organization))
-      expect(flash[:notice]).to include("enabled")
-    end
-
-    it "disables org_article_analytics for an organization" do
-      FeatureFlag.enable(:org_article_analytics, FeatureFlag::Actor[organization])
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_article_analytics", enabled: "false" }
-
-      expect(FeatureFlag.enabled?(:org_article_analytics, FeatureFlag::Actor[organization])).to be(false)
-    end
-
-    it "leaves other organizations untouched when enabling org_article_analytics" do
-      other = create(:organization)
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_article_analytics", enabled: "true" }
-
-      expect(FeatureFlag.enabled?(:org_article_analytics, FeatureFlag::Actor[other])).to be(false)
+        expect(FeatureFlag.enabled?(feature.to_sym, actor)).to be(false)
+        expect(response).to redirect_to(admin_organization_path(organization))
+        expect(flash[:notice]).to include("disabled")
+      end
     end
 
     it "rejects unknown feature names" do
@@ -192,56 +139,51 @@ RSpec.describe "/admin/content_manager/organizations org features" do
       Flipper.instance = nil
     end
 
-    it "shows the state that was just saved, not the cached state" do
-      as_stale_worker { get admin_organization_path(organization) }
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_readme", enabled: "true" }
-
-      as_stale_worker { follow_redirect! }
-
-      expect(response.body).to include(I18n.t("views.admin.organizations.org_features.readme.disable"))
-      expect(response.body).not_to include(I18n.t("views.admin.organizations.org_features.readme.enable"))
-      expect(response.body).to include(I18n.t("views.admin.organizations.org_features.readme.enabled_notice"))
-    end
-
-    it "shows the saved related articles state after a toggle" do
-      as_stale_worker { get admin_organization_path(organization) }
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_related_articles", enabled: "true" }
-
-      as_stale_worker { follow_redirect! }
-
-      expect(response.body).to include(I18n.t("views.admin.organizations.org_features.related_articles.disable"))
-      expect(response.body)
-        .to include(I18n.t("views.admin.organizations.org_features.related_articles.enabled_notice"))
-    end
-
-    it "shows the saved article analytics state after a toggle" do
-      as_stale_worker { get admin_organization_path(organization) }
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_article_analytics", enabled: "true" }
-
-      as_stale_worker { follow_redirect! }
-
-      expect(response.body).to include(I18n.t("views.admin.organizations.org_features.article_analytics.disable"))
-      expect(response.body)
-        .to include(I18n.t("views.admin.organizations.org_features.article_analytics.enabled_notice"))
-    end
-
-    it "submits the opposite of the saved state on the next click" do
-      as_stale_worker { get admin_organization_path(organization) }
-
-      patch update_org_feature_admin_organization_path(organization),
-            params: { feature: "org_lead_forms", enabled: "true" }
-      as_stale_worker { follow_redirect! }
-
-      form = Nokogiri::HTML(response.body).css("form").detect do |f|
-        f.at_css("input[name='feature']")&.[]("value") == "org_lead_forms"
+    def toggle_org_features(states)
+      states.each do |feature, enabled|
+        patch update_org_feature_admin_organization_path(organization),
+              params: { feature: feature, enabled: enabled.to_s }
       end
-      expect(form.at_css("input[name='enabled']")["value"]).to eq("false")
+      as_stale_worker { follow_redirect! }
+    end
+
+    # Checks each feature's own form, so a view block reading another block's flag fails.
+    def expect_saved_feature_states(states)
+      forms = Nokogiri::HTML(response.body).css("form")
+
+      states.each do |feature, enabled|
+        key = "views.admin.organizations.org_features.#{feature.delete_prefix('org_')}"
+        form = forms.detect { |f| f.at_css("input[name='feature']")&.[]("value") == feature }
+
+        expect(form.at_css("input[name='enabled']")["value"]).to eq((!enabled).to_s), feature
+        expect(form.at_css("input[type='submit']")["value"]).to eq(I18n.t("#{key}.#{enabled ? 'disable' : 'enable'}"))
+        expect(response.body.include?(I18n.t("#{key}.enabled_notice"))).to eq(enabled), feature
+      end
+    end
+
+    # Each feature gets a distinct state vector across the three renders
+    # (readme TFF, related_articles TTF, article_analytics FTT, lead_forms FFT),
+    # so a cross-wired flag read in show.html.erb cannot pass.
+    it "shows the saved states and inverted toggle form values instead of stale cached flags", :aggregate_failures do
+      as_stale_worker { get admin_organization_path(organization) }
+
+      toggle_org_features("org_readme" => true, "org_related_articles" => true)
+      expect_saved_feature_states(
+        "org_readme" => true, "org_related_articles" => true,
+        "org_article_analytics" => false, "org_lead_forms" => false
+      )
+
+      toggle_org_features("org_readme" => false, "org_article_analytics" => true)
+      expect_saved_feature_states(
+        "org_readme" => false, "org_related_articles" => true,
+        "org_article_analytics" => true, "org_lead_forms" => false
+      )
+
+      toggle_org_features("org_related_articles" => false, "org_lead_forms" => true)
+      expect_saved_feature_states(
+        "org_readme" => false, "org_related_articles" => false,
+        "org_article_analytics" => true, "org_lead_forms" => true
+      )
     end
   end
 end

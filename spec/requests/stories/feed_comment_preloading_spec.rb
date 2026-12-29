@@ -1,23 +1,33 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Feed comment preview loading" do
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:viewer) { create(:user, :without_profile, profile_image: nil) }
-  let(:articles) do
-    create_list(:article, 2, user: author, featured: true, score: 100, tags: "ruby", with_main_image: false)
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:viewer, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:first_article, refind: true) do
+    create(:article, user: author, featured: true, score: 100, tags: "ruby", with_main_image: false).tap do |article|
+      article.update_columns(score: 100, published_at: 1.day.ago)
+    end
   end
-  let(:comments) do
-    articles.flat_map do |article|
+  let_it_be(:second_article, refind: true) do
+    create(:article, user: author, featured: true, score: 100, tags: "ruby", with_main_image: false).tap do |article|
+      article.update_columns(score: 100, published_at: 1.day.ago)
+    end
+  end
+  let_it_be(:base_comments) do
+    [first_article, second_article].flat_map do |article|
       Array.new(4) do |index|
         create(:comment, commentable: article, user: author, score: 20,
                          body_markdown: "Preview #{article.id}-#{index}", created_at: (10 - index).minutes.ago)
       end
     end
   end
+  let(:articles) { [first_article, second_article] }
+  let(:comments) { base_comments.dup }
 
   before do
-    comments
-    articles.each { |article| article.update_columns(score: 100, published_at: 1.day.ago) }
     sign_in viewer
   end
 

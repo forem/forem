@@ -190,6 +190,7 @@ fr:
       updated: La page a été mise à jour avec succès.
       created: La page a été créée avec succès.
       deleted: La page a été supprimée avec succès.
+      cannot_fork_embed_html: Les pages HTML intégrées ne peuvent pas être dupliquées en pages autonomes.
       code_of_conduct:
         title: Code de conduite
         description: Une page qui décrit comment se comporter sur cette plateforme

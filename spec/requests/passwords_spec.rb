@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Password reset flow" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
 
   describe "GET /users/password" do
     it "redirects to /users/password/new instead of returning 404" do
@@ -28,9 +32,6 @@ RSpec.describe "Password reset flow" do
 
         expect(response).to redirect_to(sign_up_path)
         expect(flash[:global_notice]).to eq(I18n.t("devise.passwords.reset_instructions_sent"))
-
-        follow_redirect!
-        expect(response).to have_http_status(:ok)
       end
 
       it "redirects signed-in users to /settings/account instead of /users/password (404)" do
@@ -40,9 +41,19 @@ RSpec.describe "Password reset flow" do
 
         expect(response).to redirect_to(user_settings_path(:account))
         expect(flash[:global_notice]).to eq(I18n.t("devise.passwords.reset_instructions_sent"))
+      end
+
+      it "links to password reset from sign in and does not enumerate unknown email addresses", :aggregate_failures do
+        get new_user_session_path
+        expect(response.body).to include(new_user_password_path, I18n.t("views.auth.login.forgot"))
+
+        post user_password_path, params: { user: { email: "doesnotexist@example.com" } }
+        expect(response).to redirect_to(sign_up_path)
+        expect(flash[:global_notice]).to eq(I18n.t("devise.passwords.reset_instructions_sent"))
 
         follow_redirect!
         expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("Email not found")
       end
     end
 
@@ -164,7 +175,7 @@ RSpec.describe "Password reset flow" do
     end
 
     context "when an unconfirmed user resets their password via email token" do
-      let(:unconfirmed_user) { create(:user, confirmed_at: nil) }
+      let(:unconfirmed_user) { create(:user, :without_profile, profile_image: nil, confirmed_at: nil) }
 
       it "confirms the user, clears stale pre-confirmation tokens, signs them in, and redirects to /settings/account",
          :aggregate_failures do

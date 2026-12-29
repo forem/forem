@@ -6,6 +6,7 @@ import { AccessibilitySuggestions } from './AccessibilitySuggestions';
 import { LoadingPreview } from './LoadingPreview';
 import { parseVideoUrl } from '../utilities/videoParser';
 import { initializeMermaidDiagrams } from '@utilities/mermaidDiagrams';
+import { initializePageEmbedSandboxLoader } from '@utilities/pageEmbedSandboxLoader';
 
 function titleArea({
   previewResponse,
@@ -152,6 +153,7 @@ export const Preview = ({
       attachTwitterTimelineScript();
     }
     initializeMermaidDiagrams();
+    initializePageEmbedSandboxLoader(previewBody.current);
   }, [previewResponse]);
 
   if (previewLoading) {

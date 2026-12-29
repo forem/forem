@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboards::RelatedCardSelector, type: :service do
-  let(:article) { create(:published_article, tag_list: "javascript, sentrychallenge") }
-  let(:organization) { create(:organization) }
-  let(:other_organization) { create(:organization) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:published_article, user: author, tag_list: "javascript, sentrychallenge")
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_organization, refind: true) { create(:organization) }
 
   before { FeatureFlag.enable(described_class::FEATURE_FLAG) }
 
@@ -18,6 +25,12 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
 
   def select(for_article: article)
     described_class.call(article: for_article&.decorate)
+  end
+
+  def count_sql(pattern, &block)
+    count = 0
+    cb = ->(*, payload) { count += 1 if payload[:sql].match?(pattern) }
+    [ActiveSupport::Notifications.subscribed(cb, "sql.active_record", &block), count]
   end
 
   # Referenced organizations also get a card rendered from the organization; these examples are
@@ -251,6 +264,25 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
     expect(selected_billboard).to be_nil
   end
 
+  it "does not suggest a challenge from the generic devchallenge tag alone" do
+    post = create(:published_article, user: author, tag_list: "devchallenge")
+    create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
+                   start_time: 1.day.ago, end_time: 1.day.from_now)
+
+    expect(select(for_article: post)).to be_nil
+  end
+
+  it "matches the specific challenge even when another challenge has a related billboard" do
+    post = create(:published_article, user: author, tag_list: "devchallenge, openclawchallenge, ai, security")
+    presage = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge presagechallenge],
+                             start_time: 1.day.ago, end_time: 1.day.from_now)
+    openclaw = create(:event, type_of: :challenge, published: true, tags_array: %w[devchallenge openclawchallenge],
+                              start_time: 1.day.ago, end_time: 1.day.from_now)
+    related_card(event: presage, organization: nil)
+
+    expect(select(for_article: post)).to have_attributes(class: Events::RelatedCard, event: openclaw)
+  end
+
   it "prefers paid billboards" do
     reference(organization)
     reference(other_organization)
@@ -305,5 +337,95 @@ RSpec.describe Billboards::RelatedCardSelector, type: :service do
 
     expect(Billboard.for_display(area: Billboard::RELATED_PLACEMENT, user_signed_in: false,
                                  article: article.decorate)).to be_nil
+  end
+
+  context "with related card caching" do
+    let(:shared_cache) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(shared_cache)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "skips display_ads while inactive, memoizes the check, and selects once activated", :aggregate_failures do
+      allow(Billboard).to receive(:active_placement_areas).and_call_original
+      organization.update!(related_tag_names: ["javascript"])
+
+      expect(select).to have_attributes(class: Organizations::RelatedCard, organization: organization)
+      expect(Billboard).to have_received(:active_placement_areas).once
+
+      RequestStore.clear!
+      expect(count_sql(/FROM "display_ads"/) { select })
+        .to match([have_attributes(class: Organizations::RelatedCard, organization: organization), 0])
+
+      billboard = related_card(organization: organization)
+      expect(select).to eq(billboard)
+    end
+
+    it "does not let scoped Billboard.for_display calls poison active_placement_areas", :aggregate_failures do
+      organization.update!(related_tag_names: ["javascript"])
+      billboard = related_card(organization: organization)
+      RequestStore.clear!
+      MemoryFirstCache.reset_memory_store!
+      shared_cache.clear
+
+      scoped = Billboard.where(page_id: 0, cached_tag_list: ["", nil])
+      expect(scoped.for_display(area: "agent_page", user_signed_in: false)).to be_nil
+      expect(shared_cache.read(Billboard::ACTIVE_PLACEMENT_AREAS_CACHE_KEY)).to include(Billboard::RELATED_PLACEMENT)
+
+      RequestStore.clear!
+      expect(select).to eq(billboard)
+    end
+
+    it "caches active org tags, ignores stale refills, resolves aliases, and busts on changes", :aggregate_failures do
+      # Destroyed below, which removes its CarrierWave upload on disk; keep a fresh row instead of shared let_it_be.
+      tagged_org = create(:organization)
+      expect(select).to be_nil
+      RequestStore.clear!
+      expect(count_sql(/FROM "tags"|related_tag_names/) { select }).to eq([nil, 0])
+      Organization.bust_active_related_tag_names_cache
+      allow(Organization).to receive(:fetch_active_related_tag_names).and_wrap_original do |orig|
+        orig.call.tap { tagged_org.update!(related_tag_names: ["rust"]) if tagged_org.related_tag_names.empty? }
+      end
+      expect(Organization.active_related_tag_names).to be_empty
+      RequestStore.clear!
+      expect(count_sql(/related_tag_names/) { select }).to eq([nil, 1])
+      expect(Organization.active_related_tag_names).to eq(Set["rust"])
+      RequestStore.clear!
+      expect(count_sql(/related_tag_names/) { select }).to eq([nil, 0])
+      create(:tag, name: "js", alias_for: "javascript")
+      article.update_column(:cached_tag_list, "js")
+      expect(article.reload.cached_tag_list_array).to eq(["js"])
+      Organization.transaction do
+        tagged_org.update!(related_tag_names: ["javascript"])
+        tagged_org.update!(summary: "Updated summary")
+      end
+      expect(Organization.where(verified: true).active_related_tag_names).to include("javascript")
+      expect(select).to have_attributes(organization: tagged_org)
+      tagged_org.update!(related_cards_hidden: true)
+      expect(Organization.active_related_tag_names).to be_empty
+      tagged_org.update!(related_cards_hidden: false)
+      expect(select).to have_attributes(organization: tagged_org)
+      tagged_org.destroy!
+      expect(Organization.active_related_tag_names).to be_empty
+    end
+  end
+
+  it "skips querying events when a referenced Pro organization wins and no related billboards are active",
+     :aggregate_failures do
+    FeatureFlag.add(:org_readme)
+    FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization])
+    reference(organization)
+    allow(Billboard).to receive(:active_placement_areas).and_return(Set.new)
+
+    card, skipped_queries = count_sql(/FROM "(?:display_ads|events)"/) { select }
+    expect(card).to have_attributes(class: Organizations::RelatedCard, organization: organization, featured?: true)
+    expect(skipped_queries).to eq(0)
   end
 end

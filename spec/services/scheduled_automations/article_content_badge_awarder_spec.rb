@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ScheduledAutomations::ArticleContentBadgeAwarder, type: :service do
-  let(:bot) { create(:user, type_of: :community_bot) }
-  let(:badge) { create(:badge, slug: "quality-article", title: "Quality Article", allow_multiple_awards: true) }
-  let(:automation) do
+  # Shared records are refound after each rollback because examples destroy or update them.
+  let_it_be(:bot) do
+    RequestStore.clear!
+    create(:user, type_of: :community_bot)
+  end
+  let_it_be(:badge, refind: true) do
+    create(:badge, slug: "quality-article", title: "Quality Article", allow_multiple_awards: true)
+  end
+  let_it_be(:automation, refind: true) do
     create(:scheduled_automation,
            user: bot,
            service_name: "article_content_badge",
@@ -80,9 +87,9 @@ RSpec.describe ScheduledAutomations::ArticleContentBadgeAwarder, type: :service 
     end
 
     context "when articles exist" do
-      let(:user1) { create(:user) }
-      let(:user2) { create(:user) }
-      let(:user3) { create(:user) }
+      # Publishing and awarding touch authors, so refind them after each rollback.
+      let_it_be(:user1, refind: true) { create(:user) }
+      let_it_be(:user2, refind: true) { create(:user) }
 
       before do
         badge # Ensure badge exists

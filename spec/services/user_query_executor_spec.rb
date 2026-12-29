@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserQueryExecutor do
-  let(:user) { create(:user) }
-  let(:user_query) { create(:user_query, query: "SELECT id FROM users LIMIT 5", created_by: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user_query, refind: true) do
+    create(:user_query, query: "SELECT id FROM users LIMIT 5", created_by: user)
+  end
 
   describe "#initialize" do
     it "sets up the executor with valid parameters" do
@@ -48,7 +54,7 @@ RSpec.describe UserQueryExecutor do
   describe "#execute" do
     it "executes the query, returns users, and respects the limit parameter", :aggregate_failures do
       # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
-      create_list(:user, 5)
+      create_list(:user, 5, :without_profile, profile_image: nil)
 
       result = described_class.new(user_query).execute
       expect(result).to be_a(ActiveRecord::Relation)
@@ -59,8 +65,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "returns empty result for invalid query" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "SELECT id FROM nonexistent_table")
+      invalid_query = build_stubbed(:user_query, query: "SELECT id FROM nonexistent_table", created_by: user)
       executor = UserQueryExecutor.new(invalid_query)
 
       result = executor.execute
@@ -77,8 +82,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "handles query validation failures" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "UPDATE users SET name = 'test'")
+      invalid_query = build_stubbed(:user_query, query: "UPDATE users SET name = 'test'", created_by: user)
       executor = UserQueryExecutor.new(invalid_query)
 
       result = executor.execute
@@ -90,7 +94,7 @@ RSpec.describe UserQueryExecutor do
   describe "#test_execute" do
     it "limits users and replaces the query's own LIMIT with the default test limit", :aggregate_failures do
       # The query creator plus 5 more users (6 total) exceeds the query's own LIMIT 5.
-      create_list(:user, 5)
+      create_list(:user, 5, :without_profile, profile_image: nil)
 
       expect(described_class.new(user_query).test_execute(limit: 3).count).to eq(3)
       # MAX_TEST_USER_LIMIT (100) replaces "LIMIT 5", so every user is returned.
@@ -114,15 +118,13 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "handles query execution errors gracefully" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "SELECT id FROM nonexistent_table")
+      invalid_query = build_stubbed(:user_query, query: "SELECT id FROM nonexistent_table", created_by: user)
       executor = UserQueryExecutor.new(invalid_query)
 
       expect(executor.estimated_count).to eq(0)
     end
 
     it "parses postgresql json explain string to extract plan rows" do
-      create_list(:user, 5)
       executor = described_class.new(user_query)
       expect(executor.estimated_count).to be > 0
     end
@@ -137,8 +139,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "raises QueryValidationError on invalid query" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "UPDATE users SET name = 'test'")
+      invalid_query = build_stubbed(:user_query, query: "UPDATE users SET name = 'test'", created_by: user)
       executor = described_class.new(invalid_query)
       expect { executor.execute! }.to raise_error(UserQuery::QueryValidationError)
     end
@@ -168,8 +169,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "handles syntax errors" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "SELECT id FRM users")
+      invalid_query = build_stubbed(:user_query, query: "SELECT id FRM users", created_by: user)
       allow_any_instance_of(UserQueryExecutor).to receive(:execute_with_timeout).and_raise(PG::SyntaxError.new("syntax error"))
 
       executor = UserQueryExecutor.new(invalid_query)
@@ -222,7 +222,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "replaces existing LIMIT with executor limit" do
-      query_with_limit = create(:user_query, query: "SELECT id FROM users LIMIT 20", created_by: user)
+      query_with_limit = build_stubbed(:user_query, query: "SELECT id FROM users LIMIT 20", created_by: user)
       executor = UserQueryExecutor.new(query_with_limit, limit: 10)
       safe_query = executor.send(:build_safe_query)
 
@@ -321,8 +321,7 @@ RSpec.describe UserQueryExecutor do
     end
 
     it "raises QueryValidationError for invalid query" do
-      invalid_query = create(:user_query, query: "SELECT id FROM users", created_by: user)
-      invalid_query.update_column(:query, "UPDATE users SET name = 'test'")
+      invalid_query = build_stubbed(:user_query, query: "UPDATE users SET name = 'test'", created_by: user)
       bad_executor = described_class.new(invalid_query)
       expect { bad_executor.each_id_batch { |b| b } }.to raise_error(UserQuery::QueryValidationError)
     end

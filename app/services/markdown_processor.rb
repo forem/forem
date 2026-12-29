@@ -50,6 +50,10 @@ module MarkdownProcessor
                                     h6 hr i img kbd li ol p pre small span strong sub
                                     sup u ul].freeze
 
+    # AI chat output can be steered by prompt-injected content, so it must not
+    # contain tags that make the browser fetch a URL without a click.
+    AI_CHAT = (MARKDOWN_PROCESSOR_DEFAULT - %w[img]).freeze
+
     MARKDOWN_PROCESSOR_LIMITED = %w[b br code em i p strong u].freeze
 
     MARKDOWN_PROCESSOR_INLINE_LIMITED = %w[b code em i strong u].freeze
@@ -89,6 +93,8 @@ module MarkdownProcessor
                                     value viewBox width x1 x2 xmlns y1 y2].freeze
 
     MARKDOWN_PROCESSOR = %w[alt href src].freeze
+
+    AI_CHAT = %w[href].freeze
 
     BADGE_ACHIEVEMENT_CONTEXT_MESSAGE = %w[href name].freeze
 

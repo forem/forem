@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Spam::Handler, type: :service do
   def create(name, *traits, **options)
@@ -83,7 +84,12 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_article!" do
     subject(:handler) { described_class.handle_article!(article: article) }
 
-    let!(:article) { create(:article) }
+    # Shared across examples; each example's savepoint rolls back the handler's writes, and
+    # refind hands every example a fresh instance so per-example stubs and mutations don't leak.
+    let_it_be(:article, refind: true) do
+      RequestStore.clear!
+      create(:article)
+    end
     let(:text_to_check) { [article.title, article.body_markdown].join("\n") }
 
     before do
@@ -791,8 +797,8 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when the article comes from an account with minimum indexing set" do
-      let(:organization) { create(:organization, baseline_score: 15) }
-      let!(:article) { create(:article, organization: organization) }
+      let_it_be(:organization) { create(:organization, baseline_score: 15) }
+      let_it_be(:article, refind: true) { create(:article, organization: organization) }
 
       before do
         stub_const("Ai::Base::DEFAULT_KEY", "present")
@@ -865,10 +871,10 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when a low-trust account posts a platform-impersonation phishing or signup lure" do
-      let(:phishing_author) do
+      let_it_be(:phishing_author, refind: true) do
         create(:user, name: "𝘿𝙚𝙫 𝙎𝙪𝙥𝙥𝙤𝙧𝙩 𝙏𝙚𝙖𝙢", username: "devteamsupp", badge_achievements_count: 0)
       end
-      let!(:article) do
+      let_it_be(:article, refind: true) do
         create(
           :published_article,
           user: phishing_author,
@@ -925,7 +931,10 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_comment!" do
     subject(:handler) { described_class.handle_comment!(comment: comment) }
 
-    let!(:comment) { create(:comment) }
+    let_it_be(:comment, refind: true) do
+      RequestStore.clear!
+      create(:comment)
+    end
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -970,8 +979,10 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when domain-based spam is triggered" do
-      let(:spam_domain) { "spam-site-dot-com" }
-      let!(:comment) { create(:comment, body_markdown: "Spammy: <a href=\"https://#{spam_domain}\">spam</a>") }
+      let_it_be(:spam_domain) { "spam-site-dot-com" }
+      let_it_be(:comment, refind: true) do
+        create(:comment, body_markdown: "Spammy: <a href=\"https://#{spam_domain}\">spam</a>")
+      end
 
       before do
         html = "<p>I love <a href=\"https://#{spam_domain}\">this site</a></p>"
@@ -1001,8 +1012,10 @@ RSpec.describe Spam::Handler, type: :service do
 
     # NEW: Tests to ensure adjacent, non-spammy behavior is ignored.
     context "when domain-based check has no false positives" do
-      let(:spam_domain) { "not-really-spam-dot-com" }
-      let!(:comment) { create(:comment, body_markdown: "Check this: <a href=\"https://#{spam_domain}\">link</a>") }
+      let_it_be(:spam_domain) { "not-really-spam-dot-com" }
+      let_it_be(:comment, refind: true) do
+        create(:comment, body_markdown: "Check this: <a href=\"https://#{spam_domain}\">link</a>")
+      end
       let(:domain_html) { "<p><a href=\"https://#{spam_domain}\">link</a></p>" }
 
       before do
@@ -1122,11 +1135,11 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when the comment already sent notifications" do
-      let(:recipient) { create(:user) }
-      let(:other_comment) { create(:comment, user: comment.user, commentable: comment.commentable) }
-      let(:mention) { create(:mention, mentionable: comment, user: recipient) }
+      let_it_be(:recipient) { create(:user) }
+      let_it_be(:other_comment) { create(:comment, user: comment.user, commentable: comment.commentable) }
+      let_it_be(:mention, refind: true) { create(:mention, mentionable: comment, user: recipient) }
 
-      before do
+      before_all do
         create(:notification, user: recipient, organization: nil, notifiable: comment)
         create(:notification, user: recipient, organization: nil, notifiable: mention)
         create(:notification, user: recipient, organization: nil, notifiable: other_comment)
@@ -1260,8 +1273,8 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when a new account comments on more than 20 posts in a day" do
-      let(:commenter) { create(:user, registered_at: 1.day.ago) }
-      let!(:comment) { create(:comment, user: commenter) }
+      let_it_be(:commenter, refind: true) { create(:user, registered_at: 1.day.ago) }
+      let_it_be(:comment, refind: true) { create(:comment, user: commenter) }
 
       before do
         insert_comments(20, user_id: commenter.id, commentable_ids: (1..20).map { |i| comment.commentable_id + i })
@@ -1331,11 +1344,11 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when a low-trust puppet account impersonating support comments @-mentions" do
-      let(:puppet_user) do
+      let_it_be(:puppet_user, refind: true) do
         create(:user, name: "𝘿𝙚𝙫 𝙎𝙪𝙥𝙥𝙤𝙧𝙩 𝙏𝙚𝙖𝙢", username: "ladiaoksaowo", badge_achievements_count: 0)
       end
-      let(:mentioned_user) { create(:user) }
-      let!(:comment) do
+      let_it_be(:mentioned_user) { create(:user) }
+      let_it_be(:comment, refind: true) do
         create(:comment, user: puppet_user, body_markdown: "Hello @#{mentioned_user.username}")
       end
 
@@ -1366,7 +1379,7 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_user!" do
     subject(:handler) { described_class.handle_user!(user: user) }
 
-    let!(:user) { create(:user) }
+    let_it_be(:user, refind: true) { create(:user) }
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -1416,7 +1429,7 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_profile_update!" do
     subject(:handler) { described_class.handle_profile_update!(user: user) }
 
-    let!(:user) { create(:user) }
+    let_it_be(:user, refind: true) { create(:user) }
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -1558,8 +1571,11 @@ RSpec.describe Spam::Handler, type: :service do
   end
 
   describe ".suspend!" do
-    let(:user) { create(:user) }
-    let!(:published) { create(:article, user: user) }
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user)
+    end
+    let_it_be(:published, refind: true) { create(:article, user: user) }
 
     def suspension_log
       AuditLog.on_user(user).find_by(category: "spam.automatic_block", slug: "automatic_suspended")

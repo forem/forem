@@ -91,6 +91,48 @@ RSpec.describe FlareTag, type: :labor do
     end
   end
 
+  describe ".tags_by_id caching" do
+    let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    after do
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+    end
+
+    it "serves flare tags from MemoryFirstCache across requests and busts on commit", :aggregate_failures do
+      first = described_class.tags_by_id
+      expect(first[ama_tag.id].attributes.slice("id", "name", "bg_color_hex", "text_color_hex"))
+        .to eq("id" => ama_tag.id, "name" => "ama", "bg_color_hex" => "#f3f3f3", "text_color_hex" => "#cccccc")
+
+      RequestStore.clear!
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      cached = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { described_class.tags_by_id }
+      expect(queries).to be_empty
+      expect(cached[ama_tag.id].bg_color_hex).to eq("#f3f3f3")
+      expect(cached[explainlikeimfive_tag.id].bg_color_hex).to be_nil
+
+      MemoryFirstCache.reset_memory_store!
+      RequestStore.clear!
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        expect(described_class.tags_by_id[ama_tag.id].text_color_hex).to eq("#cccccc")
+      end
+      expect(queries).to be_empty
+
+      ama_tag.update!(bg_color_hex: "#112233")
+      expect(described_class.tags_by_id[ama_tag.id].bg_color_hex).to eq("#112233")
+
+      ama_tag.destroy!
+      expect(described_class.tags_by_id[ama_tag.id]).to be_nil
+    end
+  end
+
   describe "#tag_hash" do
     let(:valid_article) { create(:article, tags: ama_tag.name) }
 

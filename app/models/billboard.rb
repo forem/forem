@@ -192,7 +192,7 @@ class Billboard < ApplicationRecord
       memory_expires_in: ACTIVE_PLACEMENT_AREAS_MEMORY_TTL,
       redis_expires_in: ACTIVE_PLACEMENT_AREAS_REDIS_TTL,
     ) do
-      fetch_active_placement_areas
+      uncached { fetch_active_placement_areas }
     end
     RequestStore.store[:billboard_active_placement_areas] = areas
   end
@@ -203,7 +203,7 @@ class Billboard < ApplicationRecord
   end
 
   def self.fetch_active_placement_areas
-    approved_and_published.distinct.pluck(:placement_area).to_set
+    unscoped { approved_and_published.distinct.pluck(:placement_area).to_set }
   end
   private_class_method :fetch_active_placement_areas
 

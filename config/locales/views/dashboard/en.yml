@@ -77,6 +77,19 @@ en:
         feed_imports: RSS Import Feeds
         for_org: Analytics for %{org}
         upload: Upload a video
+      personal_series:
+        heading: Personal series
+        view_public: View public series
+        description: Only series without posts can be deleted. Drafts count as posts.
+        empty: No personal series to show.
+        posts:
+          one: "%{count} post"
+          other: "%{count} posts"
+        delete: Delete series
+        confirm: 'Permanently delete the series “%{name}”?'
+        confirm_button: Confirm deletion
+        deleted: Series deleted.
+        not_empty: This series still has posts and can’t be deleted.
       embed_pages:
         copied: "Copied"
         copy_error: "Copy the selected code manually."

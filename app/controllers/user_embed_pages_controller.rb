@@ -60,8 +60,11 @@ class UserEmbedPagesController < ApplicationController
   end
 
   def preview
+    current_user.rate_limiter.consume!(:embed_page_preview)
     result = Pages::EmbedHtmlWrapper.preview_result(params[:body_html])
     render json: result[:json], status: result[:status]
+  rescue RateLimitChecker::LimitReached => e
+    render json: { error: e.message }, status: :too_many_requests
   end
 
   private
@@ -80,7 +83,9 @@ class UserEmbedPagesController < ApplicationController
 
   def require_embed_pages_access!
     not_found unless current_user.embed_pages_enabled?
-    not_authorized unless current_user.registered? && !current_user.actively_spam_or_suspended?
+    return if current_user.registered? && !current_user.actively_spam_or_suspended? && !current_user.limited?
+
+    not_authorized
   end
 
   def set_page

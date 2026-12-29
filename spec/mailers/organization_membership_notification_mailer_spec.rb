@@ -1,20 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe OrganizationMembershipNotificationMailer, type: :mailer do
-  let(:organization) { create(:organization, fully_trusted: true) }
-  let(:user) { create(:user) }
-  let(:inviter) { create(:user) }
-  let(:membership) do
+RSpec.describe OrganizationMembershipNotificationMailer do
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization, fully_trusted: true)
+  end
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:inviter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:membership) do
     create(:organization_membership, user: user, organization: organization, type_of_user: "member")
   end
 
-  before do
+  before_all do
     create(:organization_membership, user: inviter, organization: organization, type_of_user: "admin")
   end
 
   describe "#member_added_email" do
     let(:mail) do
-      OrganizationMembershipNotificationMailer.with(membership_id: membership.id).member_added_email
+      described_class.with(membership_id: membership.id).member_added_email
     end
 
     it "renders the headers" do
@@ -86,4 +90,3 @@ RSpec.describe OrganizationMembershipNotificationMailer, type: :mailer do
     end
   end
 end
-

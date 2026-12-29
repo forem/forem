@@ -1,7 +1,32 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Search", :proper_status do
-  let(:authorized_user) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:authorized_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:podcast) { create(:podcast) }
+
+  def create(name, *traits, **options)
+    case name
+    when :user
+      return super(:user, :without_profile, *traits, profile_image: nil, **options)
+    when :article
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+      options[:user] = authorized_user unless options.key?(:user) || options.key?(:user_id)
+    when :reaction
+      options[:user] = authorized_user unless options.key?(:user) || options.key?(:user_id)
+    when :podcast_episode
+      options[:podcast] = podcast unless options.key?(:podcast) || options.key?(:podcast_id)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    return Array.new(amount) { create(name, *traits, **options) } if name == :article
+
+    super
+  end
 
   describe "GET /search/tags" do
     before do
@@ -143,14 +168,15 @@ RSpec.describe "Search", :proper_status do
     end
 
     context "when filtering low-score posts and spam authors" do
-      let(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
-      let(:org) { create(:organization) }
+      let_it_be(:spam_user, refind: true) { create(:user, :spam, :without_profile, profile_image: nil) }
+      let_it_be(:org) { create(:organization) }
 
-      it "returns negative-score posts on profile scroll and excludes spam authors", :aggregate_failures do
-        low_score_article = create(:article, user: authorized_user, with_tags: false, score: -295)
-        normal_article = create(:article, user: authorized_user, with_tags: false, score: 5)
-        create(:article, user: spam_user, with_tags: false, score: -500)
-        create(:article, user: spam_user, with_tags: false, score: 10)
+      it "returns negative-score posts on profile and organization scroll and excludes spam authors",
+         :aggregate_failures do
+        low_score_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: -295)
+        normal_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: 5)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: -500)
+        create(:article, user: spam_user, organization: org, with_tags: false, score: 10)
 
         allow(ENV).to receive(:[]).and_call_original
         allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
@@ -169,6 +195,10 @@ RSpec.describe "Search", :proper_status do
           expect(response).to have_http_status(:ok)
           expect(response.parsed_body["result"]).to be_empty
 
+          get search_feed_content_path(homepage_params.merge(organization_id: org.id))
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to contain_exactly(low_score_article.id, normal_article.id)
+
           allow(ForemNative).to receive(:available?).and_return(false)
 
           get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
@@ -177,20 +207,6 @@ RSpec.describe "Search", :proper_status do
           get search_feed_content_path(homepage_params.merge(user_id: spam_user.id))
           expect(response.parsed_body["result"]).to be_empty
         end
-      end
-
-      it "returns non-spam negative-score posts on organization scroll and excludes spam members",
-         :aggregate_failures do
-        member_low_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: -295)
-        member_normal_article = create(:article, user: authorized_user, organization: org, with_tags: false, score: 5)
-        create(:article, user: spam_user, organization: org, with_tags: false, score: -500)
-        create(:article, user: spam_user, organization: org, with_tags: false, score: 10)
-
-        get search_feed_content_path(homepage_params.merge(organization_id: org.id))
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
-          member_low_article.id, member_normal_article.id
-        )
       end
 
       it "returns negative-score posts on My posts search while excluding spam authors and global low-score posts",
@@ -286,6 +302,62 @@ RSpec.describe "Search", :proper_status do
           positive_article.id, untagged_global_match.id
         )
       end
+
+      it "allows score sorting for Top pagination but not for profile or organization feeds", :aggregate_failures do
+        negative_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: -50)
+        negative_article.update_columns(score: -50, public_reactions_count: 0, published_at: 3.days.ago)
+        high_score_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: 50)
+        high_score_article.update_columns(score: 50, public_reactions_count: 1, published_at: 2.days.ago)
+        low_score_article = create(:article, user: authorized_user, organization: org, tags: "ruby", score: 5)
+        low_score_article.update_columns(score: 5, public_reactions_count: 100, published_at: 1.day.ago)
+
+        executed_queries = []
+        allow(Homepage::ArticlesQuery).to receive(:call).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap do |relation|
+            executed_queries << { order_values: relation.order_values, sql: relation.to_sql }
+          end
+        end
+
+        top_params = {
+          class_name: "Article",
+          sort_by: "score",
+          sort_direction: "desc",
+          published_at: { gte: 1.week.ago.iso8601 }
+        }
+
+        [top_params, top_params.merge(tag_names: ["ruby"])].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to eq([high_score_article.id, low_score_article.id])
+          expect(executed_queries.last[:order_values]).not_to be_empty
+        end
+
+        [
+          { class_name: "Article", user_id: authorized_user.id, sort_by: "score", sort_direction: "desc" },
+          { class_name: "Article", user_id: authorized_user.id, sort_by: "score", sort_direction: "asc" },
+          { class_name: "Article", organization_id: org.id, sort_by: "score", sort_direction: "desc" },
+          { class_name: "Article", organization_id: org.id, sort_by: "score", sort_direction: "asc" },
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to contain_exactly(
+            negative_article.id, low_score_article.id, high_score_article.id
+          )
+          expect(executed_queries.last[:order_values]).to be_empty
+          expect(executed_queries.last[:sql]).not_to include("ORDER BY")
+        end
+
+        [
+          homepage_params.merge(user_id: authorized_user.id),
+          homepage_params.merge(organization_id: org.id),
+        ].each do |request_params|
+          get search_feed_content_path(request_params)
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["result"].pluck("id")).to eq(
+            [low_score_article.id, high_score_article.id, negative_article.id],
+          )
+        end
+      end
     end
 
     context "when searching for articles" do
@@ -328,6 +400,7 @@ RSpec.describe "Search", :proper_status do
             organization: org,
             tags: flare_tag.name,
             title: "Rust <Native> & Rails Feed",
+            with_main_image: true,
             video_thumbnail_url: "https://example.com/thumb.jpg",
           )
           create(:reaction, reactable: article, category: "like")

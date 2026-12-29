@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization Pages Controller Backend Protection" do
-  let(:organization) { create(:organization) }
-  let(:admin_user) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:admin_user, refind: true) do
     create(:user, :without_profile, profile_image: nil).tap do |user|
       create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
     end
@@ -103,10 +106,10 @@ RSpec.describe "Organization Pages Controller Backend Protection" do
   describe "PATCH /:slug/settings/pages/:id" do
     before { FeatureFlag.enable(:org_readme, FeatureFlag::Actor[organization]) }
 
-    let!(:readme_page) do
+    let_it_be(:readme_page, refind: true) do
       create(:page, organization: organization, slug: "#{organization.slug}/readme", template: "full_within_layout")
     end
-    let!(:custom_page) do
+    let_it_be(:custom_page, refind: true) do
       create(:page, organization: organization, slug: "#{organization.slug}/about", template: "full_within_layout")
     end
 
@@ -344,6 +347,39 @@ RSpec.describe "Organization Pages Controller Backend Protection" do
       expect do
         delete organization_page_path(organization.slug, embed_page)
       end.to change(Page, :count).by(-1)
+    end
+
+    it "forbids suspended and limited org admins and enforces embed creation, update, and preview rate limits",
+       :aggregate_failures do
+      limiter = instance_double(RateLimitChecker)
+      allow(admin_user).to receive(:rate_limiter).and_return(limiter)
+      allow(limiter).to receive(:consume!).with(:embed_page_creation)
+        .and_raise(RateLimitChecker::LimitReached.new(60))
+      allow(limiter).to receive(:consume!).with(:embed_page_preview)
+        .and_raise(RateLimitChecker::LimitReached.new(60))
+
+      post organization_pages_path(organization.slug), params: {
+        page: { template: "embed_html", title: "Capped", slug_suffix: "capped", body_html: "<p>Hi</p>" }
+      }
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      post organization_pages_preview_path(organization.slug), params: { body_html: "<p>Preview</p>" }
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["error"]).to be_present
+
+      admin_user.add_role(:limited)
+      expect do
+        get new_organization_page_path(organization.slug, kind: "embed")
+      end.to raise_error(Pundit::NotAuthorizedError)
+      expect do
+        post organization_pages_preview_path(organization.slug), params: { body_html: "<p>Preview</p>" }
+      end.to raise_error(Pundit::NotAuthorizedError)
+
+      admin_user.remove_role(:limited)
+      admin_user.add_role(:suspended)
+      expect do
+        get organization_pages_path(organization.slug)
+      end.to raise_error(Pundit::NotAuthorizedError)
     end
   end
 end

@@ -1,10 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ScheduledAutomations::WarmWelcomeBadgeAwarder, type: :service do
-  let(:bot) { create(:user, type_of: :community_bot) }
-  let(:admin_user) { create(:user, :super_admin) }
-  let(:badge) { create(:badge, slug: "warm-welcome", title: "Warm Welcome", allow_multiple_awards: true) }
-  let(:welcome_thread) do
+  # Shared records are refound after each rollback because examples destroy or update them.
+  let_it_be(:bot) do
+    RequestStore.clear!
+    create(:user, type_of: :community_bot)
+  end
+  let_it_be(:admin_user) { create(:user, :super_admin) }
+  let_it_be(:badge, refind: true) do
+    create(:badge, slug: "warm-welcome", title: "Warm Welcome", allow_multiple_awards: true)
+  end
+  let_it_be(:welcome_thread, refind: true) do
     create(:article, :past,
            user: admin_user,
            published: true,
@@ -13,7 +20,7 @@ RSpec.describe ScheduledAutomations::WarmWelcomeBadgeAwarder, type: :service do
            title: "Welcome Thread",
            body_markdown: "---\ntitle: Welcome Thread\npublished: true\ntags: welcome\n---\n\nWelcome to our community!")
   end
-  let(:automation) do
+  let_it_be(:automation, refind: true) do
     create(:scheduled_automation,
            user: bot,
            service_name: "warm_welcome_badge",
@@ -66,9 +73,9 @@ RSpec.describe ScheduledAutomations::WarmWelcomeBadgeAwarder, type: :service do
     end
 
     context "when welcome thread exists" do
-      let(:user1) { create(:user) }
-      let(:user2) { create(:user) }
-      let(:user3) { create(:user) }
+      # Awarding touches commenters, so refind them after each rollback.
+      let_it_be(:user1, refind: true) { create(:user) }
+      let_it_be(:user2, refind: true) { create(:user) }
 
       before do
         badge # Ensure badge exists

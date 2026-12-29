@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe DeviseMailer, type: :mailer do
-  include Devise::Controllers::UrlHelpers  # Include Devise route helpers
+RSpec.describe DeviseMailer do
+  include Devise::Controllers::UrlHelpers # Include Devise route helpers
 
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
   let(:from_email_address) { "custom_noreply@forem.com" }
   let(:reply_to_email_address) { "custom_reply@forem.com" }
   let(:community_name) { "Forem Community" }
@@ -13,10 +17,10 @@ RSpec.describe DeviseMailer, type: :mailer do
     allow(Settings::Community).to receive(:community_name).and_return(community_name)
     allow(Settings::SMTP).to receive(:provided_minimum_settings?).and_return(true)
     allow(Settings::General).to receive(:app_domain).and_return(app_domain)
-    allow(ForemInstance).to receive(:from_email_address).and_return(from_email_address)
-    allow(ForemInstance).to receive(:reply_to_email_address).and_return(reply_to_email_address)
+    allow(ForemInstance).to receive_messages(from_email_address: from_email_address,
+                                             reply_to_email_address: reply_to_email_address)
     ActionMailer::Base.default_url_options[:host] = app_domain
-    DeviseMailer.default_url_options[:host] = app_domain
+    described_class.default_url_options[:host] = app_domain
   end
 
   describe "#reset_password_instructions" do
@@ -57,7 +61,9 @@ RSpec.describe DeviseMailer, type: :mailer do
 
   describe "#confirmation_instructions" do
     context "when it's a Forem creator" do
-      let!(:creator) { create(:user, :super_admin, :creator) }
+      let_it_be(:creator, refind: true) do
+        create(:user, :without_profile, :super_admin, :creator, profile_image: nil)
+      end
       let(:email) { described_class.confirmation_instructions(creator, "faketoken") }
 
       it "renders the correct body" do
@@ -86,7 +92,6 @@ RSpec.describe DeviseMailer, type: :mailer do
         body_html = CGI.unescapeHTML(email.body.to_s)
         expect(body_html).to include("Welcome #{user.name}")
       end
-        
 
       it "does not include name in confirmation email if includes http" do
         user.update!(name: "Testing https://example.com")
@@ -97,18 +102,19 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     context "when user has an onboarding_subforem_id" do
-      let!(:subforem) { create(:subforem, domain: "custom.example.com") }
-      let!(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
+      let_it_be(:subforem) { create(:subforem, domain: "custom.example.com") }
+      let_it_be(:user_with_subforem) do
+        create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: subforem.id)
+      end
       let(:subforem_community_name) { "Custom Subforem" }
+      let(:email) { described_class.confirmation_instructions(user_with_subforem, "faketoken") }
 
       before do
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(subforem_community_name)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-        allow(Subforem).to receive(:cached_default_id).and_return(1)
-        allow(Subforem).to receive(:cached_default_domain).and_return("default.example.com")
+        allow(Settings::Community).to receive(:community_name)
+          .with(subforem_id: subforem.id).and_return(subforem_community_name)
+        allow(Subforem).to receive_messages(cached_id_to_domain_hash: { subforem.id => subforem.domain },
+                                            cached_default_id: 1, cached_default_domain: "default.example.com")
       end
-
-      let(:email) { described_class.confirmation_instructions(user_with_subforem, "faketoken") }
 
       it "uses the subforem's domain in the confirmation URL" do
         expect(email.body.to_s).to include(subforem.domain)
@@ -125,16 +131,16 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     context "when user has no onboarding_subforem_id" do
-      let!(:user_without_subforem) { create(:user, onboarding_subforem_id: nil) }
+      let_it_be(:user_without_subforem) do
+        create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: nil)
+      end
       let(:default_subforem_domain) { "default.example.com" }
+      let(:email) { described_class.confirmation_instructions(user_without_subforem, "faketoken") }
 
       before do
-        allow(Subforem).to receive(:cached_default_id).and_return(1)
-        allow(Subforem).to receive(:cached_default_domain).and_return(default_subforem_domain)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ 1 => default_subforem_domain })
+        allow(Subforem).to receive_messages(cached_default_id: 1, cached_default_domain: default_subforem_domain,
+                                            cached_id_to_domain_hash: { 1 => default_subforem_domain })
       end
-
-      let(:email) { described_class.confirmation_instructions(user_without_subforem, "faketoken") }
 
       it "falls back to the default subforem domain" do
         expect(email.body.to_s).to include(default_subforem_domain)
@@ -171,7 +177,7 @@ RSpec.describe DeviseMailer, type: :mailer do
       end
 
       it "still holds the confirmation mail of an unconfirmed new user" do
-        fresh = create(:user, confirmed_at: nil)
+        fresh = create(:user, :without_profile, profile_image: nil, confirmed_at: nil)
         FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[fresh])
 
         message = described_class.confirmation_instructions(fresh, "faketoken").message
@@ -243,7 +249,8 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     it "does not include overridden default message if invite message is provided" do
-      expect(email.body.encoded).not_to include("<p>#{I18n.t('devise.mailer.invitation_instructions.accept_instructions')}")
+      default_msg = "<p>#{I18n.t('devise.mailer.invitation_instructions.accept_instructions')}"
+      expect(email.body.encoded).not_to include(default_msg)
     end
 
     it "includes the custom invite footnote if provided" do
@@ -261,13 +268,14 @@ RSpec.describe DeviseMailer, type: :mailer do
       let(:user2) { create(:user, onboarding_subforem_id: subforem2.id) }
 
       before do
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({
-          subforem1.id => subforem1.domain,
-          subforem2.id => subforem2.domain
-        })
-        allow(Subforem).to receive(:cached_default_domain).and_return("default.example.com")
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem1.id).and_return(community_name1)
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem2.id).and_return(community_name2)
+        allow(Subforem).to receive_messages(cached_id_to_domain_hash: {
+                                              subforem1.id => subforem1.domain,
+                                              subforem2.id => subforem2.domain
+                                            }, cached_default_domain: "default.example.com")
+        allow(Settings::Community).to receive(:community_name)
+          .with(subforem_id: subforem1.id).and_return(community_name1)
+        allow(Settings::Community).to receive(:community_name)
+          .with(subforem_id: subforem2.id).and_return(community_name2)
       end
 
       it "sends emails to each user with their respective subforem" do
@@ -283,13 +291,15 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     context "when user has an invalid subforem_id" do
-      let(:user_with_invalid_subforem) { create(:user, onboarding_subforem_id: 999999) }
+      let(:user_with_invalid_subforem) { create(:user, onboarding_subforem_id: 999_999) }
       let!(:default_subforem) { create(:subforem, domain: "default.example.com") }
 
       before do
-        allow(Subforem).to receive(:cached_default_id).and_return(default_subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ default_subforem.id => default_subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(default_subforem.domain)
+        allow(Subforem).to receive_messages(
+          cached_default_id: default_subforem.id,
+          cached_id_to_domain_hash: { default_subforem.id => default_subforem.domain },
+          cached_default_domain: default_subforem.domain,
+        )
       end
 
       it "falls back to default subforem" do
@@ -303,9 +313,11 @@ RSpec.describe DeviseMailer, type: :mailer do
       let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
 
       before do
-        allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(subforem.domain)
+        allow(Subforem).to receive_messages(
+          cached_default_id: subforem.id,
+          cached_id_to_domain_hash: { subforem.id => subforem.domain },
+          cached_default_domain: subforem.domain,
+        )
         allow(Rails.env).to receive(:development?).and_return(true)
       end
 
@@ -335,11 +347,15 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     context "when routed through Customer.io transactional templates" do
+      before_all do
+        create(:identity, provider: "mlh", user: user, uid: "core-#{user.id}",
+                          auth_data_dump: OmniauthHelpers::OMNIAUTH_PAYLOAD_MLH.dup)
+      end
+
       before do
         allow(ApplicationConfig).to receive(:[]).and_call_original
         allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
         FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
-        link_mlh_identity(user)
       end
 
       after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
@@ -407,14 +423,16 @@ RSpec.describe DeviseMailer, type: :mailer do
       end
     end
 
-    context "reset_password_instructions with subforem" do
+    context "when reset_password_instructions uses a subforem" do
       let!(:subforem) { create(:subforem, domain: "reset.example.com") }
       let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
 
       before do
-        allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(subforem.domain)
+        allow(Subforem).to receive_messages(
+          cached_default_id: subforem.id,
+          cached_id_to_domain_hash: { subforem.id => subforem.domain },
+          cached_default_domain: subforem.domain,
+        )
         allow(Settings::General).to receive(:app_domain).and_return("fallback.example.com")
       end
 
@@ -425,9 +443,11 @@ RSpec.describe DeviseMailer, type: :mailer do
     end
 
     context "when the recipient's own subforem differs from the default subforem" do
-      let!(:default_subforem) { create(:subforem, domain: "default-instance.example.com") }
-      let!(:user_subforem) { create(:subforem, domain: "user-specific.example.com") }
-      let(:user_with_subforem) { create(:user, onboarding_subforem_id: user_subforem.id) }
+      let_it_be(:default_subforem) { create(:subforem, domain: "default-instance.example.com") }
+      let_it_be(:user_subforem) { create(:subforem, domain: "user-specific.example.com") }
+      let_it_be(:user_with_subforem) do
+        create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: user_subforem.id)
+      end
 
       before do
         allow(Subforem).to receive_messages(

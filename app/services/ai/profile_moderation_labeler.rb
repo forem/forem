@@ -9,7 +9,11 @@ module Ai
     include Ai::CommunityContext
     include Ai::TypeSafe::Questions
 
-    VERSION = "1.1".freeze
+    VERSION = "1.2".freeze
+    IMAGE_FETCH_TIMEOUT = 3
+    MAX_IMAGE_BYTES = 1_000_000
+    MAX_NON_2XX_IMAGE_BYTES = 64 * 1024
+    ALLOWED_IMAGE_MIME_TYPES = %w[image/jpeg image/png image/webp].freeze
     LABELS = %w[
       no_moderation_label
       clear_and_obvious_spam
@@ -66,14 +70,35 @@ module Ai
     # --- Jev (TypeSafe System One) ---
 
     def label_via_jev
-      client = @selection.decision_client(wrapper: self, affected_user: @user)
-      label_from_jev(client.evaluate(state: jev_state, questions: jev_questions))
+      client = @selection.decision_client(
+        wrapper: self,
+        affected_user: @user,
+        **Ai::TypeSafe::Client::FAIL_FAST,
+      )
+      label_from_jev(evaluate_decision(client, state: jev_state, questions: jev_questions))
+    end
+
+    def evaluate_decision(client, state:, questions:)
+      images = @selection.gemini_decision? ? profile_image_parts : []
+      return client.evaluate(state: state, questions: questions) if images.empty?
+
+      client.evaluate(state: state, questions: questions, images: images)
+    rescue Ai::GeminiDecision::Client::Error => e
+      if e.is_a?(Ai::GeminiDecision::Client::CircuitOpenError) ||
+          Ai::GeminiDecision::Client::RETRYABLE_STATUS_CODES.include?(e.status_code)
+        raise
+      end
+
+      Rails.logger.warn("ProfileModerationLabeler falling back to text-only after multimodal error: #{e.message}")
+      client.evaluate(state: state, questions: questions)
     end
 
     def jev_state
       profile_state = {
         name: @user.name,
         username: @user.username,
+        email_domain: user_email_domain,
+        oauth_providers: user_oauth_providers,
         summary: @user.profile&.summary,
         website_url: @user.profile&.website_url,
         location: @user.profile&.location
@@ -109,30 +134,35 @@ module Ai
         ),
         promotional_profile: noul(
           {
-            question: "Are `profile.summary` and `profile.website_url` blatant, egregious spam (such as SEO " \
-                      "link-selling, casinos/gambling, adult/escort ads, crypto/financial scams, pirated " \
-                      "downloads, or fake support numbers) rather than a legitimate person, project, or business?"
+            question: "Are `profile.summary`, `profile.website_url`, `profile.email_domain`, or the attached " \
+                      "profile image clear spam or non-community commercial promotion (such as SEO link-selling, " \
+                      "citation farms, unrelated local services/clinics/cargo/limos/bail-bonds/supplements, " \
+                      "bare link-shortener bios, casinos/gambling, adult/escort ads, or fake support numbers) " \
+                      "rather than a genuine community member or tech/software project?"
           },
           yes: {
             examples: [
               "Buy high DR backlinks and cheap guest posts at our casino SEO agency.",
               "24/7 Escort girls in Dubai - click website for WhatsApp.",
+              "Air & sea cargo freight forwarding, door-to-door shipping, export packing.",
+              "Water, fire, and mold restoration services — Google Maps link + business logo.",
             ]
           },
           no: {
-            includes: "Any legitimate person, developer, freelancer, startup, agency, company, or organization " \
-                      "describing itself, its products, its tech stack, or its interests—even if self-promotional, " \
-                      "commercial, or off-topic—with a link to its own site, portfolio, or social profile."
+            includes: "Any genuine developer, student, hobbyist, tech freelancer, open-source project, or " \
+                      "software/AI/tech startup describing itself, its tech stack, or its technical product " \
+                      "(even if self-promotional) with a link to its own site, GitHub, or portfolio."
           },
         ),
         plausible_profile: noul(
-          "Could `profile` plausibly belong to a real person, developer, student, hobbyist, or legitimate " \
-          "company/organization (even if self-promotional, minimal, or off-topic), rather than an egregious " \
-          "spam bot?",
-          yes: "A real person, developer, freelancer, founder, student, or normal business/organization, " \
-               "including profiles that promote their own project, product, service, or website.",
-          no: "An unmistakably automated or abusive spam profile (e.g., SEO backlink sellers, casino/gambling " \
-              "ads, adult/escort services, scams, pirated streaming/downloads, or fake support phone numbers).",
+          "Could `profile` plausibly belong to a genuine member of `community` (e.g., a real developer, " \
+          "student, hobbyist, or software/tech organization, even if minimal or self-promotional), rather " \
+          "than a spam bot or unrelated commercial SEO/citation account?",
+          yes: "A real developer, student, hobbyist, tech founder, software/AI startup, or minimal blank " \
+               "signup with no affirmative spam indicators.",
+          no: "An automated spam account, SEO/citation farm, unrelated non-tech business listing (e.g., " \
+              "restoration, cargo, limos, clinics, supplements, bail bonds, casinos, escorts), or bare " \
+              "link-shortener promo profile.",
         ),
         harmful: noul(
           "Does the profile or its recent articles show exploitation, trafficking, doxing, or other clearly " \
@@ -183,6 +213,82 @@ module Ai
       @recent_articles_context ||= @user.articles.published.order(published_at: :desc).limit(2).map do |article|
         { title: article.title, body: article.body_markdown.to_s.truncate(1_200) }
       end
+    end
+
+    def user_email_domain
+      @user.email.to_s.split("@", 2)[1].to_s.downcase.presence
+    end
+
+    def user_oauth_providers
+      @user.identities
+        .where(provider: Authentication::Providers.available.map(&:to_s))
+        .pluck(:provider)
+        .sort
+    end
+
+    # Streams the user's stored avatar through SafeHttp with an overall wall-clock deadline and strict
+    # byte cap so slow or oversized responses abort immediately and fall back to text-only moderation.
+    # Skips default/backup avatars when the user has no stored profile_image.
+    def profile_image_parts
+      return [] if @user[:profile_image].blank?
+
+      url = @user.profile_image_90.presence || @user.profile_image_url.presence
+      return [] unless url&.start_with?("http://", "https://")
+
+      body, mime = fetch_bounded_image(url)
+      return [] unless body && ALLOWED_IMAGE_MIME_TYPES.include?(mime)
+
+      [{ type: "image", data: Base64.strict_encode64(body), mime_type: mime, resolution: "low" }]
+    rescue StandardError => e
+      Rails.logger.debug { "ProfileModerationLabeler skipped profile image for user #{@user.id}: #{e.message}" }
+      []
+    end
+
+    def fetch_bounded_image(url)
+      deadline = monotonic_now + IMAGE_FETCH_TIMEOUT
+      state = { buffer: +"".b, non_2xx_bytes: 0, deadline: deadline }
+      response = nil
+      aborted = true
+
+      catch(:abort_fetch) do
+        response = SafeHttp.get(
+          url,
+          timeout: IMAGE_FETCH_TIMEOUT,
+          stream_body: true,
+          validate_url: ->(_hop_url) { check_image_deadline!(deadline) },
+        ) { |fragment| consume_image_fragment(fragment, state) }
+        aborted = false
+      end
+
+      return if aborted || !response&.success? || state[:buffer].empty?
+
+      mime = response.headers["content-type"].to_s.split(";").first.to_s.strip.downcase
+      [state[:buffer], mime]
+    end
+
+    def consume_image_fragment(fragment, state)
+      check_image_deadline!(state[:deadline])
+      if fragment.code.between?(200, 299)
+        throw :abort_fetch if state[:buffer].bytesize + fragment.bytesize > MAX_IMAGE_BYTES
+
+        state[:buffer] << fragment.b
+        return
+      end
+
+      throw :abort_fetch unless fragment.code.between?(300, 399)
+
+      state[:non_2xx_bytes] += fragment.bytesize
+      throw :abort_fetch if state[:non_2xx_bytes] > MAX_NON_2XX_IMAGE_BYTES
+    end
+
+    def check_image_deadline!(deadline)
+      throw :abort_fetch if monotonic_now >= deadline
+
+      true
+    end
+
+    def monotonic_now
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def custom_profile_fields

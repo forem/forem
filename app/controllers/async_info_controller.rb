@@ -10,6 +10,9 @@ class AsyncInfoController < ApplicationController
                      only: %i[base_data]
 
   def base_data
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Surrogate-Control"] = "no-store"
+
     had_session_user = session_current_user_id.present?
     skip_session = can_skip_base_data_session_commit?
     RequestStore.store[:custom_domain_org] = request.env["forem.custom_domain_org"]

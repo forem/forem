@@ -1,6 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Search::Username, type: :service do
+  before_all { RequestStore.clear! }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    super
+  end
+
   def search(term, **options)
     described_class.search_documents(term, **options)
   end
@@ -68,11 +77,15 @@ RSpec.describe Search::Username, type: :service do
   end
 
   describe "::search_documents with context" do
-    let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
-    let(:author) { create(:user, name: "Person A", username: "author") }
-    let(:commenter) { create(:user, name: "Person B", username: "commentator") }
+    let_it_be(:author) do
+      create(:user, :without_profile, profile_image: nil, name: "Person A", username: "author")
+    end
+    let_it_be(:commenter) do
+      create(:user, :without_profile, profile_image: nil, name: "Person B", username: "commentator")
+    end
+    let_it_be(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
-    before do
+    before_all do
       create(:comment, user: commenter, commentable: article)
     end
 

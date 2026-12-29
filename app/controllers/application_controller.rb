@@ -44,6 +44,8 @@ class ApplicationController < ActionController::Base
 
   rescue_from ActionView::MissingTemplate, with: :respond_with_missing_template
 
+  rescue_from ActionController::UnknownFormat, with: :respond_with_not_acceptable
+
   rescue_from RateLimitChecker::LimitReached do |exc|
     error_too_many_requests(exc)
   end
@@ -174,6 +176,18 @@ class ApplicationController < ActionController::Base
   def respond_with_missing_template
     add_vary_header("Accept")
     render_private_not_found
+  end
+
+  # The answer depends on the Accept header, so it must never be edge cached under the page URL,
+  # where it would be served to browsers asking for HTML.
+  def respond_with_not_acceptable(exception)
+    raise exception if api_action?
+
+    unset_cache_control_headers
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Surrogate-Control"] = "no-store"
+    vary_on_accept
+    head :not_acceptable
   end
 
   # Renders a 404 directly with `Cache-Control: private, no-store` instead of raising
@@ -540,7 +554,7 @@ class ApplicationController < ActionController::Base
     org = custom_domain_org
     return unless org.present?
     return unless request.get? || request.head?
-    return unless request.format.html?
+    return unless request.format.html? || markdown_rendition_request?
 
     if controller_name == "stories" && (action_name.in?(%w[custom_domain_index custom_domain_show]) || (action_name == "index" && params[:page_suffix].present?))
       return

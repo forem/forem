@@ -1,11 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "/admin/content_manager/articles" do
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: super_admin, with_tags: false, with_main_image: false) }
+  let_it_be(:super_admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:regular_user, refind: true) do
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: super_admin, with_tags: false, with_main_image: false)
+  end
 
   it_behaves_like "an InternalPolicy dependant request", Article do
+    let(:user) { regular_user }
     let(:request) { get admin_articles_path }
   end
 
@@ -267,30 +277,40 @@ RSpec.describe "/admin/content_manager/articles" do
       expect(article.co_author_ids).to eq([2, 3])
     end
 
-    it "allows an Admin to update the author" do
+    it "updates author, approval, featured status, published_at, and context notes and creates an audit log",
+       :aggregate_failures do
       allow(NotificationSubscriptions::UpdateWorker).to receive(:perform_async)
-      new_author = create(:user, :without_profile, profile_image: nil)
-
-      patch admin_article_path(article.id), params: { article: { user_id: new_author.id } }
-      expect(article.reload.user_id).to eq(new_author.id)
-      expect(NotificationSubscriptions::UpdateWorker).to have_received(:perform_async)
-    end
-
-    it "allows an Admin to mark an article as approved and creates an audit log on update", :aggregate_failures do
+      context_note = create(:context_note, article: article,
+                                           body_markdown: "Original markdown note that is long enough")
+      updated_published_at = article.published_at - 5.hours
       Audit::Subscribe.listen(:moderator)
 
       expect do
-        patch admin_article_path(article.id), params: { article: { approved: true } }
-      end.to change { article.reload.approved }.to(true)
-        .and change(AuditLog, :count).by(1)
+        patch admin_article_path(article.id), params: { article: {
+          user_id: regular_user.id,
+          approved: true,
+          featured: true,
+          "published_at(1i)": updated_published_at.year,
+          "published_at(2i)": updated_published_at.month,
+          "published_at(3i)": updated_published_at.day,
+          "published_at(4i)": updated_published_at.hour,
+          "published_at(5i)": updated_published_at.min,
+          "published_at(6i)": updated_published_at.sec,
+          context_notes_attributes: {
+            "0" => { id: context_note.id, body_markdown: "Updated markdown note that is long enough" }
+          }
+        } }
+      end.to change(AuditLog, :count).by(1)
+
+      article.reload
+      expect(article.user_id).to eq(regular_user.id)
+      expect(article.approved).to be(true)
+      expect(article.featured).to be(true)
+      expect(article.published_at).to eq(DateTime.parse(updated_published_at.to_s))
+      expect(context_note.reload.body_markdown).to eq("Updated markdown note that is long enough")
+      expect(NotificationSubscriptions::UpdateWorker).to have_received(:perform_async)
     ensure
       Audit::Subscribe.forget(:moderator)
-    end
-
-    it "allows an Admin to mark an article as featured" do
-      expect do
-        patch admin_article_path(article.id), params: { article: { featured: true } }
-      end.to change { article.reload.featured }.to(true)
     end
 
     it "allows an Admin to mark an article as pinned" do
@@ -299,31 +319,6 @@ RSpec.describe "/admin/content_manager/articles" do
       expect do
         post pin_admin_article_path(article.id)
       end.to change { decorated_article.pinned? }.to(true)
-    end
-
-    it "allows an Admin to update the published at datetime for an article" do
-      updated_published_at = article.published_at - 5.hours
-      expect do
-        patch admin_article_path(article.id), params: { article: {
-          "published_at(1i)": updated_published_at.year,
-          "published_at(2i)": updated_published_at.month,
-          "published_at(3i)": updated_published_at.day,
-          "published_at(4i)": updated_published_at.hour,
-          "published_at(5i)": updated_published_at.min,
-          "published_at(6i)": updated_published_at.sec
-        } }
-      end.to change { article.reload.published_at }.to(DateTime.parse(updated_published_at.to_s))
-    end
-
-    it "allows an Admin to update an article's context_notes" do
-      context_note = create(:context_note, article: article,
-                                           body_markdown: "Original markdown note that is long enough")
-
-      expect do
-        patch admin_article_path(article.id), params: { article: { context_notes_attributes: {
-          "0" => { id: context_note.id, body_markdown: "Updated markdown note that is long enough" }
-        } } }
-      end.to change { context_note.reload.body_markdown }.to("Updated markdown note that is long enough")
     end
   end
 

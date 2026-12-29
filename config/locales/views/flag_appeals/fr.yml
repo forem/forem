@@ -15,11 +15,23 @@ fr:
       errors_heading:
         one: "1 erreur a empêché l'envoi de ce recours :"
         other: "%{count} erreurs ont empêché l'envoi de ce recours :"
+      spam_appeal:
+        heading: Demander un examen du compte
+        intro: Désolé pour cette interruption. Nos contrôles anti-spam automatisés signalent parfois des comptes légitimes par erreur afin de protéger la communauté contre le spam. Partagez un peu de contexte ci-dessous — les faux positifs évidents sont souvent rétablis automatiquement en une minute, et les cas nécessitant un examen approfondi sont transmis à notre équipe de modération.
+        reason_label: Sur quoi travaillez-vous ou que souhaitez-vous partager ici ?
+        reason_placeholder: Partagez une ou deux phrases sur votre activité, votre projet ou votre contenu (un lien vers un dépôt ou projet aide)...
+        reason_help: Maximum 3 000 caractères. Une note concise avec du contexte suffit.
+        submit: Envoyer la demande
+        submitted_heading: Merci — nous examinons votre demande
+        submitted_description: Notre vérification automatisée traite immédiatement les faux positifs évidents, souvent en moins d'une minute. Si un examen approfondi est nécessaire, notre équipe de modération prendra le relais.
+        home_link: Retour à %{community}
       suspended_notice:
         heading: Compte suspendu
         description: Votre compte a été suspendu et son accès est limité. Vous ne pourrez peut-être pas publier ni commenter.
         contact_or_appeal_html: "Pour en savoir plus, vous pouvez envoyer un message à %{contact} ou %{appeal_link}."
         appeal_link: soumettre un recours
       spam_notice:
-        heading: Compte signalé
-        description: Votre compte a été signalé et est temporairement en lecture seule. Vous pouvez consulter votre tableau de bord et les statistiques de vos publications, mais vous ne pouvez ni publier, ni modifier, ni commenter tant que le signalement n'a pas été examiné.
+        heading: Vérification anti-spam rapide requise
+        description: Désolé pour cette interruption — notre protection anti-spam automatisée a temporairement mis en pause la publication, la modification et les commentaires sur votre compte pour protéger la communauté. Vous pouvez toujours consulter votre tableau de bord et vos statistiques.
+        contact_or_appeal_html: "Si nous vous avons signalé par erreur, %{appeal_link} (la plupart des comptes légitimes sont rétablis rapidement) ou envoyez un message à %{contact}."
+        appeal_link: demandez un examen rapide

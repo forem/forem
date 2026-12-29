@@ -1,12 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Event API audit logs" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:event, refind: true) { create(:event) }
+
   ["application/json", "application/vnd.forem.api-v1+json"].each do |accept|
     context "with #{accept}" do
-      let(:admin) { create(:user, :admin) }
-      let(:api_secret) { create(:api_secret, user: admin) }
       let(:headers) { { "Accept" => accept, "api-key" => api_secret.secret } }
-      let(:event) { create(:event) }
       let(:event_params) { attributes_for(:event, title: "Community challenge") }
 
       before { Audit::Subscribe.listen :admin_api }

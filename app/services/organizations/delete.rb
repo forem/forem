@@ -14,6 +14,7 @@ module Organizations
     def call
       delete_notifications unless org.credits.exists?
       Organization.transaction do
+        org.pages.embed_html.find_each(&:destroy!)
         org.destroy!
         articles_sync
       end

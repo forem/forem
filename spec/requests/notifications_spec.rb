@@ -1,12 +1,36 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "NotificationsIndex" do
   include ActionView::Helpers::DateHelper
 
-  let(:staff_account) { create(:user) }
-  let(:mascot_account) { create(:user) }
-  let(:user) { create(:user, last_reacted_at: 2.days.ago) }
-  let(:organization) { create(:organization) }
+  # Clear RequestStore before Subforem-aware let_it_be records; refind keeps mutations local.
+  let_it_be(:staff_account, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:mascot_account, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil, last_reacted_at: 2.days.ago) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user4, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_org, refind: true) { create(:organization) }
+  let_it_be(:shared_article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:subscribed_article, refind: true) do
+    create(:article, :with_notification_subscription, user: user, with_tags: false, with_main_image: false)
+      .tap { |a| a.update_column(:published_at, 3.days.ago) }
+  end
+  let_it_be(:user3_article, refind: true) { create(:article, user: user3, with_tags: false, with_main_image: false) }
+  let_it_be(:org_article, refind: true) do
+    create(:article, user: user, organization: organization, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:other_org_article, refind: true) do
+    create(:article, user: user, organization: other_org, with_tags: false, with_main_image: false)
+      .tap { |a| a.update_column(:published_at, 3.days.ago) }
+  end
+  let(:actors) { [user2, user3, user4] }
 
   def create(name, *traits, **options)
     if name == :user
@@ -24,8 +48,8 @@ RSpec.describe "NotificationsIndex" do
   end
 
   def has_both_names(response_body)
-    response_body.include?(CGI.escapeHTML(User.last.name)) &&
-      response_body.include?(CGI.escapeHTML(User.second_to_last.name))
+    response_body.include?(CGI.escapeHTML(user2.name)) &&
+      response_body.include?(CGI.escapeHTML(user3.name))
   end
 
   def renders_article_path(article)
@@ -80,15 +104,18 @@ RSpec.describe "NotificationsIndex" do
         end
         menu = Nokogiri::HTML(response.body).at_css("#notifications-filter__select")
         organizations.last(2).each { |org| expect(menu.text).not_to include(org.name) }
+        expect(response.body).not_to include("By signing in")
+        expect(controller.instance_variable_get(:@last_user_reaction)).to be_nil
+        expect(controller.instance_variable_get(:@last_user_comment)).to be_nil
       end
 
       it "assigns the ids of the user's latest reaction and comment", :aggregate_failures do
-        article = create(:article)
+        article = shared_article
         create(:reaction, user: user, reactable: article, category: "like")
         latest_reaction = create(:reaction, user: user, reactable: article, category: "unicorn")
         create(:comment, user: user, commentable: article)
         latest_comment = create(:comment, user: user, commentable: article)
-        create(:comment, commentable: article)
+        create(:comment, user: user2, commentable: article)
         sign_in user
 
         get "/notifications"
@@ -97,7 +124,7 @@ RSpec.describe "NotificationsIndex" do
       end
 
       it "fetches both activity ids in one query when only the reaction exists", :aggregate_failures do
-        reaction = create(:reaction, user: user, reactable: create(:comment))
+        reaction = create(:reaction, user: user, reactable: create(:comment, user: user2, commentable: shared_article))
         sign_in user
 
         queries = []
@@ -112,31 +139,22 @@ RSpec.describe "NotificationsIndex" do
         expect(controller.instance_variable_get(:@last_user_reaction)).to eq(reaction.id)
         expect(controller.instance_variable_get(:@last_user_comment)).to be_nil
       end
-
-      it "does not render the signup cue and assigns nil ids when the user has no reactions or comments",
-         :aggregate_failures do
-        sign_in user
-
-        get "/notifications"
-        expect(response.body).not_to include("By signing in")
-        expect(controller.instance_variable_get(:@last_user_reaction)).to be_nil
-        expect(controller.instance_variable_get(:@last_user_comment)).to be_nil
-      end
     end
 
     context "when a user has new follow notifications" do
       before { sign_in user }
 
       def mock_follow_notifications(amount)
-        Array.new(amount) { create(:user) }
-        follow_instances = User.last(amount).map { |follower| follower.follow(user) }
+        users = actors.shift(amount)
+        follow_instances = users.map { |follower| follower.follow(user) }
         follow_instances.each { |follow| Notification.send_new_follower_notification_without_delay(follow) }
+        users
       end
 
       it "renders messages for 1, 2, and 3+ followers and groups notifications across days", :aggregate_failures do
-        mock_follow_notifications(1)
+        followers = mock_follow_notifications(1)
         get "/notifications"
-        expect(response.body).to include CGI.escapeHTML(User.last.name)
+        expect(response.body).to include CGI.escapeHTML(followers.last.name)
 
         Notification.last.update(created_at: Notification.last.created_at - 1.day)
         mock_follow_notifications(1)
@@ -151,15 +169,13 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user's organization has new follow notifications" do
-      let(:other_org) { create(:organization) }
-
       before do
         create(:organization_membership, user: user, organization: organization, type_of_user: "member")
         sign_in user
       end
 
       def mock_follow_notifications(followers_amount, organization)
-        users = Array.new(followers_amount) { create(:user) }
+        users = organization == other_org ? [super_admin] : actors.shift(followers_amount)
         follow_instances = users.map { |follower| follower.follow(organization) }
         follow_instances.each { |follow| Notification.send_new_follower_notification_without_delay(follow) }
         users
@@ -200,15 +216,14 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has new reaction notifications" do
-      let(:first_article) { create(:article, user_id: user.id) }
-      let(:second_article) { create(:article, user_id: user.id) }
-      let(:special_characters_article) { create(:article, user_id: user.id, title: "What's Become of Waring") }
+      let(:second_article) { subscribed_article }
+      let(:special_characters_article) { shared_article.tap { |a| a.update_column(:title, "What's Become of Waring") } }
 
       before { sign_in user }
 
-      def mock_heart_reaction_notifications(amount, categories, reactable = first_article)
-        Array.new(amount) { create(:user) }
-        reactions = User.last(amount).map do |user|
+      def mock_heart_reaction_notifications(amount, categories, reactable = shared_article)
+        users = reactable == second_article ? [user2] : actors.shift(amount)
+        reactions = users.map do |user|
           create(
             :reaction,
             user_id: user.id,
@@ -220,12 +235,13 @@ RSpec.describe "NotificationsIndex" do
         reactions.each do |reaction|
           Notification.send_reaction_notification_without_delay(reaction, reaction.reactable.user)
         end
+        users
       end
 
       it "renders 1, 2, and 3+ reactions and groups only matching reactables", :aggregate_failures do
-        mock_heart_reaction_notifications(1, %w[like unicorn], special_characters_article)
+        users = mock_heart_reaction_notifications(1, %w[like unicorn], special_characters_article)
         get "/notifications"
-        expect(response.body).to include CGI.escapeHTML(User.last.name)
+        expect(response.body).to include CGI.escapeHTML(users.last.name)
         expect(response.body).to include ERB::Util.html_escape(special_characters_article.title)
 
         Notification.last.update(created_at: Notification.last.created_at - 1.day)
@@ -246,21 +262,20 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user's organization has new reaction notifications" do
-      let(:first_article) { create(:article, user: user, organization: organization) }
       let(:second_article) { create(:article, user: user, organization: organization) }
-      let(:special_characters_article) do
-        create(:article, user: user, organization: organization, title: "What's Become of Waring")
-      end
-      let(:other_org) { create(:organization) }
-      let(:other_org_article) { create(:article, user: user, organization: other_org) }
+      let(:special_characters_article) { org_article.tap { |a| a.update_column(:title, "What's Become of Waring") } }
 
       before do
         create(:organization_membership, user: user, organization: organization, type_of_user: "member")
         sign_in user
       end
 
-      def mock_heart_reaction_notifications(followers_amount, categories, reactable = first_article)
-        users = Array.new(followers_amount) { create(:user) }
+      def mock_heart_reaction_notifications(followers_amount, categories, reactable = org_article)
+        users = case reactable
+                when other_org_article then [super_admin]
+                when second_article then [user2]
+                else actors.shift(followers_amount)
+                end
 
         reactions = users.map do |user|
           create(:reaction, user: user, reactable: reactable, category: categories.sample)
@@ -313,7 +328,6 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new comment notification" do
-      let(:user2)    { create(:user) }
       let(:subforem) { create(:subforem) }
       let(:article)  { create(:article, :with_notification_subscription, user_id: user.id, subforem_id: subforem.id) }
       let(:second_subforem) { create(:subforem, domain: "seconds.domain") }
@@ -326,7 +340,7 @@ RSpec.describe "NotificationsIndex" do
         Notification.send_new_comment_notifications_without_delay(comment)
       end
 
-      it "renders the correct message data and the reaction once it was reacted on", :aggregate_failures do
+      it "renders comment data, reaction state, and subforem-scoped notifications", :aggregate_failures do
         get "/notifications"
         expect(response.body).to include "commented on"
         expect(response.body).not_to include "replied to a thread in"
@@ -338,9 +352,7 @@ RSpec.describe "NotificationsIndex" do
         Reaction.create(user: user, reactable: comment, category: "like")
         get "/notifications"
         expect(response.body).to include "reaction-button reacted"
-      end
 
-      it "renders the second article if second subforem is current" do
         Notification.send_new_comment_notifications_without_delay(second_comment)
         headers = { "Host" => second_subforem.domain }
         get "/notifications", headers: headers
@@ -352,14 +364,13 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user's organization has a new comment notification" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, :with_notification_subscription, user: user, organization: organization) }
+      let(:article)  { org_article }
       let(:comment)  { create(:comment, user: user2, commentable: article) }
-      let(:other_org) { create(:organization) }
-      let(:other_org_article) { create(:article, :with_notification_subscription, user: user, organization: other_org) }
       let(:other_org_comment) { create(:comment, user: user2, commentable: other_org_article) }
 
       before do
+        create(:notification_subscription, user: user, notifiable: org_article)
+        create(:notification_subscription, user: user, notifiable: other_org_article)
         sign_in user
       end
 
@@ -399,9 +410,8 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new second level comment notification" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, :with_notification_subscription, user_id: user.id) }
-      let(:comment)  { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
+      let(:article) { subscribed_article }
+      let(:comment) { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
       let(:second_comment) do
         create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article",
                          parent_id: comment.id)
@@ -427,12 +437,12 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new comment moderation notification" do
-      let(:moderator)  { create(:user, name: "Alice", last_reacted_at: 2.days.ago) }
-      let(:user2)      { create(:user, name: "Bob") }
-      let(:article)  { create(:article, user_id: user.id) }
-      let(:comment)  { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
+      let(:moderator) { user.tap { |u| u.update_column(:name, "Alice") } }
+      let(:article)   { shared_article }
+      let(:comment) { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
 
       before do
+        user2.update_column(:name, "Bob")
         moderator.add_role(:trusted)
         sign_in moderator
         sidekiq_perform_enqueued_jobs(only: Notifications::CreateRoundRobinModerationNotificationsWorker) do
@@ -456,9 +466,8 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new article moderation notification" do
-      let(:moderator) { create(:user, name: "Alice", last_reacted_at: 2.days.ago) }
-      let(:user2) { create(:user, name: "Jesse") }
-      let(:article) { create(:article, user_id: user2.id) }
+      let(:moderator) { user.tap { |u| u.update_column(:name, "Alice") } }
+      let(:article)   { user3_article.tap { user3.update_column(:name, "Jesse") } }
 
       before do
         moderator.add_role(:trusted)
@@ -483,9 +492,8 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user should not receive moderation notification on a comment" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, user_id: user.id) }
-      let(:comment)  { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
+      let(:article) { shared_article }
+      let(:comment) { create(:comment, user_id: user2.id, commentable_id: article.id, commentable_type: "Article") }
 
       it "does not render the notification when untrusted or unsubscribed from mod roundrobin", :aggregate_failures do
         sign_in user
@@ -510,23 +518,25 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when user is trusted" do
-      let(:user) { create(:user, :trusted) }
-      let(:reaction) { create(:thumbsdown_reaction, user: user) }
-      let(:like_reaction) { create(:reaction, user: user) }
+      let(:reaction) { create(:thumbsdown_reaction, user: user, reactable: user3_article) }
+      let(:like_reaction) { create(:reaction, user: user, reactable: user3_article) }
 
       it "renders for the trusted user receiving a thumbsdown but hides thumbsdown from other users",
          :aggregate_failures do
+        user.add_role(:trusted)
         sign_in user
         Notification.send_reaction_notification_without_delay(reaction, user)
         get "/notifications"
         expect(response.body).to include("Notifications")
 
-        other_user = create(:user)
+        other_user = user2
         sign_in other_user
         Notification.send_reaction_notification_without_delay(reaction, other_user)
         Notification.send_reaction_notification_without_delay(like_reaction, other_user)
         get "/notifications"
-        expect(response.body).to include("Like")
+        expect(controller.instance_variable_get(:@notifications).count).to eq(1)
+        notification_html = Nokogiri::HTML(response.body).at_css(".spec-notification")&.to_html
+        expect(notification_html).to include("Like")
         expect(response.body).not_to include("Thumbsdown")
       end
     end
@@ -582,8 +592,7 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has new comment and article mention notifications" do
-      let(:user2) { create(:user) }
-      let(:own_article) { create(:article, user_id: user.id) }
+      let(:own_article) { shared_article }
       let(:comment) do
         create(
           :comment,
@@ -595,7 +604,7 @@ RSpec.describe "NotificationsIndex" do
       end
       let(:comment_mention) { create(:mention, mentionable: comment, user: user) }
       # A distinct author keeps the post mention's author-name assertion independent of the comment mention.
-      let(:article) { create(:article, user: create(:user)) }
+      let(:article) { user3_article }
       let(:article_mention) { create(:mention, mentionable: article, user: user) }
 
       before do
@@ -618,8 +627,7 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new article created notification" do
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, user_id: user.id) }
+      let(:article) { shared_article }
 
       before do
         user2.follow(user)
@@ -643,9 +651,8 @@ RSpec.describe "NotificationsIndex" do
       end
 
       it "links to the internal article path even when the organization has a custom domain", :aggregate_failures do
-        org_with_domain = create(:organization, custom_domain: "blog.mlh.com")
-        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(org_with_domain))
-        org_article = create(:article, user_id: user.id, organization: org_with_domain)
+        organization.update_column(:custom_domain, "blog.mlh.com")
+        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
 
         sidekiq_perform_enqueued_jobs(only: Notifications::NotifiableActionWorker) do
           Notification.send_to_mentioned_users_and_followers(org_article)
@@ -654,12 +661,14 @@ RSpec.describe "NotificationsIndex" do
         get "/notifications"
         expect(response.body).to include(%(href="#{org_article.path}"))
         expect(response.body).not_to include("blog.mlh.com")
+      ensure
+        FeatureFlag.remove(:org_custom_domain)
       end
     end
 
     context "when a user has a new co-author notification" do
-      let(:co_author) { create(:user) }
-      let(:article) { create(:article, user_id: user.id, co_author_ids: [co_author.id]) }
+      let(:co_author) { user2 }
+      let(:article) { shared_article.tap { |a| a.update_column(:co_author_ids, [co_author.id]) } }
 
       before do
         sidekiq_perform_enqueued_jobs(only: Notifications::CoAuthorWorker) do
@@ -685,8 +694,8 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a co-author invitation" do
-      let(:invitee) { create(:user) }
-      let(:article) { create(:article, user: user) }
+      let(:invitee) { user2 }
+      let(:article) { shared_article }
       let(:invitation) { create(:co_author_invitation, article: article, user: invitee) }
 
       before do
@@ -729,10 +738,10 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user has a new co-author notification with an organization" do
-      let(:co_author) { create(:user) }
+      let(:co_author) { user2 }
       let(:article) do
         create(:organization_membership, user: co_author, organization: organization)
-        create(:article, user_id: user.id, organization_id: organization.id, co_author_ids: [co_author.id])
+        org_article.tap { |a| a.update_column(:co_author_ids, [co_author.id]) }
       end
 
       it "renders the organization credit", :aggregate_failures do
@@ -749,9 +758,8 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when a user is an admin" do
-      let(:admin) { create(:user, :super_admin) }
-      let(:user2)    { create(:user) }
-      let(:article)  { create(:article, user_id: user.id) }
+      let(:admin)   { super_admin }
+      let(:article) { shared_article }
 
       before do
         user2.follow(user)
@@ -775,10 +783,9 @@ RSpec.describe "NotificationsIndex" do
     end
 
     context "when filtering by comments and paginating with offset" do
-      let(:user2) { create(:user) }
-      let(:article) { create(:article, :with_notification_subscription, user: user) }
+      let(:article) { subscribed_article }
       let(:comment) { create(:comment, user: user2, commentable: article) }
-      let(:mention_article) { create(:article, user: user2) }
+      let(:mention_article) { user3_article }
       let(:mention) { create(:mention, mentionable: mention_article, user: user) }
 
       before do
@@ -816,6 +823,10 @@ RSpec.describe "NotificationsIndex" do
 
     context "with fragment caching enabled" do
       let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
+      let(:author) { user3 }
+      let(:regular_viewer) { user }
+      let(:published_article) { user3_article }
+      let(:commenter) { user2 }
 
       around do |example|
         original_caching = ActionController::Base.perform_caching
@@ -829,12 +840,7 @@ RSpec.describe "NotificationsIndex" do
       end
 
       it "scopes article preview and comment box fragment caches per viewer", :aggregate_failures do
-        author = create(:user)
-        super_admin = create(:user, :super_admin, :trusted)
-        regular_viewer = create(:user)
-
-        published_article = create(:article, user: author)
-        commenter = create(:user)
+        super_admin.add_role(:trusted)
         comment = create(:comment, user: commenter, commentable: published_article)
 
         create(:notification, user: regular_viewer, notifiable: published_article, action: "Published",
@@ -872,11 +878,7 @@ RSpec.describe "NotificationsIndex" do
          :aggregate_failures do
         allow(Settings::General).to receive(:limit_comment_creation_to_admins).and_return(true)
 
-        author = create(:user)
-        admin_viewer = create(:user, :admin)
-        regular_viewer = create(:user)
-        published_article = create(:article, user: author)
-        commenter = create(:user)
+        admin_viewer = user4.tap { |u| u.add_role(:admin) }
         comment = create(:comment, user: commenter, commentable: published_article)
 
         [regular_viewer, admin_viewer].each do |recipient|

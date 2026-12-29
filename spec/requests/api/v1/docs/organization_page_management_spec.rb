@@ -1,11 +1,16 @@
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Organization page management settings" do
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: OrganizationPageManagement, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:id) { create(:organization).id }
-  let(:user) { create(:user, :single_resource_admin, resource: OrganizationPageManagement) }
-  let(:"api-key") { create(:api_secret, user: user).secret }
+  let(:id) { organization.id }
+  let(:"api-key") { api_secret.secret }
   let(:settings) { { bg_color_hex: "#123456" } }
 
   path "/api/organizations/{id}/page_management" do
@@ -27,7 +32,12 @@ RSpec.describe "Organization page management settings" do
         text_color_hex: { type: :string, nullable: true },
         header_cta: { type: :object, additionalProperties: false,
                       properties: { text: string, url: string, links: { type: :array, items: link } } },
-        cover_image: { type: :string, format: :binary, description: "File upload via multipart/form-data only." }
+        cover_image: { type: :string, format: :binary, description: "File upload via multipart/form-data only." },
+        summary: { type: :string, nullable: true, maxLength: 250 },
+        tag_line: { type: :string, nullable: true, maxLength: 60 },
+        url: { type: :string, nullable: true, maxLength: 200,
+               description: "Website URL. Non-super-admin callers cannot change or clear " \
+                            "the domain on a verified organization." }
       }
       parameter name: :settings, in: :body, required: true,
                 schema: { type: :object, additionalProperties: false, minProperties: 1, properties: fields }
@@ -45,7 +55,7 @@ RSpec.describe "Organization page management settings" do
       end
 
       response "403", "Field or role denied" do
-        let(:user) { create(:user) }
+        let(:"api-key") { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)).secret }
         run_test!
       end
 

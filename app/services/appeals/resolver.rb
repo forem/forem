@@ -26,11 +26,13 @@ module Appeals
     # target, the appeal is left for human review.
     #
     # @return [Boolean]
-    def self.auto_approvable?(appeal)
+    def self.auto_approvable?(appeal, check_repeat_cap: true)
       target = appeal.appealable
       return false unless target
 
       user = appeal.user
+      return false if check_repeat_cap && previously_auto_approved?(user, excluding: appeal)
+
       since = restriction_started_after(appeal)
       return false if manually_banned?(user, since)
       return false if moderator_flagged?(user) || moderator_flagged?(target)
@@ -41,6 +43,16 @@ module Appeals
       end
 
       target_auto_approvable?(appeal, target: target, user: user)
+    end
+
+    # System auto-approvals leave resolved_by_id nil (matching admin/flag_appeals/_flag_appeal.html.erb).
+    # Because resolved_by_id uses ON DELETE SET NULL, deleting a prior approving admin also matches here,
+    # failing closed to human review rather than granting another automated reinstatement.
+    def self.previously_auto_approved?(user, excluding:)
+      FlagAppeal.approved
+        .where(user_id: user.id, resolved_by_id: nil)
+        .where.not(id: excluding.id)
+        .exists?
     end
 
     def self.manually_banned?(user, since)

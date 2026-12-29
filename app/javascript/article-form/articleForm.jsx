@@ -620,6 +620,7 @@ export class ArticleForm extends Component {
       publishedAtWas: this.publishedAtWas,
       series: this.article.series || '', // eslint-disable-line react/no-unused-state
       allSeries: this.article.all_series || [], // eslint-disable-line react/no-unused-state
+      aiDisclosureLevel: this.article.ai_disclosure_level || 'not_disclosed', // eslint-disable-line react/no-unused-state
       bodyMarkdown: this.article.body_markdown || '',
       published: this.article.published || false,
       previewShowing: false,
@@ -798,6 +799,7 @@ export class ArticleForm extends Component {
         )}
 
         <EditorActions
+          key={`actions-${formKey}`}
           published={published}
           publishedAtTime={publishedAtTime}
           publishedAtDate={publishedAtDate}

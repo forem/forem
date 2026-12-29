@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/moderation/moderator_reactions" do
-  context "when the user is not an admin" do
-    let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:single_resource_admin, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: ModeratorAction)
+  end
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+
+  context "when the user is not an admin" do
     before do
       sign_in user
     end
@@ -16,10 +23,6 @@ RSpec.describe "/admin/moderation/moderator_reactions" do
   end
 
   context "when the user is a single resource admin" do
-    let(:single_resource_admin) do
-      create(:user, :single_resource_admin, resource: ModeratorAction)
-    end
-
     it "renders the page" do
       sign_in single_resource_admin
 
@@ -29,18 +32,11 @@ RSpec.describe "/admin/moderation/moderator_reactions" do
   end
 
   context "when the user is an admin" do
-    let(:admin) { create(:user, :admin) }
-
     before do
       sign_in admin
     end
 
-    it "does not block the request" do
-      get admin_moderator_actions_path
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "renders the page with a user's audit log" do
+    it "allows access and renders the page with a user's audit log", :aggregate_failures do
       audit_log = create(
         :audit_log,
         category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY,
@@ -50,6 +46,7 @@ RSpec.describe "/admin/moderation/moderator_reactions" do
 
       get admin_moderator_actions_path
 
+      expect(response).to have_http_status(:ok)
       expect(response.body).to include(admin.username)
       expect(response.body).to include(audit_log.id.to_s)
     end
@@ -68,7 +65,7 @@ RSpec.describe "/admin/moderation/moderator_reactions" do
     end
 
     it "uses countless pagination, orders by primary key, and preloads narrow user columns" do
-      other_mod = create(:user, :trusted)
+      other_mod = create(:user, :trusted, :without_profile, profile_image: nil)
       create(:audit_log, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY, user: admin)
       create(:audit_log, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY, user: other_mod)
 
@@ -93,7 +90,9 @@ RSpec.describe "/admin/moderation/moderator_reactions" do
     end
 
     it "filters by username using an indexed user subquery instead of a table join and supports ascending sort" do
-      target_mod = create(:user, :trusted, username: "distinct_mod_action_target")
+      target_mod = create(
+        :user, :trusted, :without_profile, profile_image: nil, username: "distinct_mod_action_target"
+      )
       older_log = create(:audit_log, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY, user: target_mod)
       newer_log = create(:audit_log, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY, user: target_mod)
       other_log = create(:audit_log, category: AuditLog::MODERATOR_AUDIT_LOG_CATEGORY, user: admin)

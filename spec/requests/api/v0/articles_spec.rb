@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/featured_api_article"
 
 RSpec.describe "Api::V0::Articles" do
-  let(:default_user) { create(:user) }
-  let(:organization) { create(:organization) } # not used by every spec but lower times overall
-  let(:tag) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
+  let_it_be(:default_user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:tag, refind: true) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
   let(:article) { create(:article, featured: true, tags: "discuss") }
   let(:new_article) { create(:article) }
 
@@ -32,11 +36,12 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   shared_context "with an API secret" do
-    let_it_be(:api_secret, refind: true) do
+    let_it_be(:api_user, refind: true) do
       RequestStore.clear!
-      create(:api_secret)
+      create(:user, profile_image: nil)
     end
-    let(:user) { api_secret.user }
+    let_it_be(:api_secret, refind: true) { create(:api_secret, user: api_user) }
+    let(:user) { api_user }
   end
 
   def stub_flare_tag
@@ -540,9 +545,8 @@ RSpec.describe "Api::V0::Articles" do
             original.call(*args).tap { |result| native_results << result }
           end
 
-          org = create(:organization)
           article.user.profile.update_column(:website_url, "  https://example.com/author  ")
-          article.update!(organization: org, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
+          article.update!(organization: organization, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
           article.update_columns(main_image: "https://example.com/cover.png")
 
           get api_articles_path
@@ -681,9 +685,8 @@ RSpec.describe "Api::V0::Articles" do
           original.call(*args).tap { |result| native_results << result }
         end
 
-        org = create(:organization)
         article.user.profile.update_column(:website_url, "  https://example.com/author  ")
-        article.update!(organization: org, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
+        article.update!(organization: organization, ai_disclosure_level: :some_ai, crossposted_at: 2.days.ago)
         article.update_columns(main_image: "https://example.com/cover.png")
 
         get api_article_path(article.id)
@@ -1163,7 +1166,6 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "creates an article on behalf of an organization" do
-        organization = create(:organization)
         create(:organization_membership, user: user, organization: organization)
         expect do
           post_article(
@@ -1323,7 +1325,7 @@ RSpec.describe "Api::V0::Articles" do
 
     let_it_be(:article, refind: true) do
       RequestStore.clear!
-      create(:article, user: api_secret.user, published: false, published_at: nil)
+      create(:article, user: api_user, published: false, published_at: nil, with_tags: false, with_main_image: false)
     end
     let(:path) { api_article_path(article.id) }
 
@@ -1370,7 +1372,7 @@ RSpec.describe "Api::V0::Articles" do
       # Shared Api::ArticlesController#update and Articles::Updater matrices are covered in
       # spec/requests/api/v1/articles_spec.rb and spec/services/articles/updater_spec.rb.
       it "returns not found if the article does not belong to the user" do
-        article = create(:article, user: create(:user))
+        article = create(:article, user: default_user)
         headers = { "api-key" => api_secret.secret, "content-type" => "application/json" }
         params = { article: { title: "foobar" } }.to_json
         put "/api/articles/#{article.id}", params: params, headers: headers
@@ -1494,7 +1496,7 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.headers["surrogate-key"].split.to_set).to eq(single_native_keys)
 
         allow(ForemNative).to receive(:available?).and_return(true)
-        create(:article, organization: organization)
+        create(:article, organization: organization, hotness_score: article.hotness_score - 1)
         get "/api/articles/search"
         expect(native_results.length).to eq(2)
         multi_native_body = response.body

@@ -1,10 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe BadgeAchievement do
-  let(:badge_with_credits) { create(:badge, credits_awarded: 10) }
-  let(:badge) { create(:badge, credits_awarded: 0) }
-  let(:achievement) { create(:badge_achievement, badge: badge) }
-  let(:credits_achievement) { create(:badge_achievement, badge: badge_with_credits) }
+  let_it_be(:badge_with_credits) do
+    RequestStore.clear!
+    create(:badge, credits_awarded: 10)
+  end
+  let_it_be(:badge) { create(:badge, credits_awarded: 0) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil, reputation_modifier: 1.0) }
+  let(:achievement) { create(:badge_achievement, user: user, badge: badge) }
+  let(:credits_achievement) { create(:badge_achievement, user: user, badge: badge_with_credits) }
 
   describe "validations" do
     describe "builtin validations" do
@@ -30,9 +35,9 @@ RSpec.describe BadgeAchievement do
   end
 
   it "calculates user score after create" do
-    user = create(:user)
-    expect(user).to receive(:calculate_score)
+    allow(user).to receive(:calculate_score)
     create(:badge_achievement, user: user, badge: badge)
+    expect(user).to have_received(:calculate_score)
   end
 
   it "notifies recipients after commit" do
@@ -43,8 +48,6 @@ RSpec.describe BadgeAchievement do
   end
 
   describe "cache busting" do
-    let(:user) { create(:user) }
-
     it "enqueues Users::BustCacheWorker on create" do
       sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
         create(:badge_achievement, user: user, badge: badge)
@@ -60,8 +63,7 @@ RSpec.describe BadgeAchievement do
   end
 
   describe "Top 7 badge reputation modifier callback" do
-    let(:top_seven_badge) { create(:badge, title: "Top 7") }
-    let(:user) { create(:user, reputation_modifier: 1.0) }
+    let_it_be(:top_seven_badge) { create(:badge, title: "Top 7") }
 
     before { allow(Rails.logger).to receive(:info) }
 
@@ -122,14 +124,23 @@ RSpec.describe BadgeAchievement do
           create(:badge_achievement, user: user, badge: top_seven_badge)
         end.to change { user.reload.reputation_modifier }.from(3.0).to(4.0)
       end
+
+      it "still doubles the recipient and logs zero positive reactors when a recent article has no reactions",
+         :aggregate_failures do
+        create(:article, user: user, created_at: 3.days.ago, with_tags: false, with_main_image: false)
+
+        expect do
+          create(:badge_achievement, user: user, badge: top_seven_badge)
+        end.to change { user.reload.reputation_modifier }.from(1.0).to(2.0)
+
+        expect(Rails.logger).to have_received(:info).with("Updated 0 positive reactors' reputation modifiers")
+      end
     end
 
     context "when creating a non-Top 7 badge achievement" do
       it "does not change reputation modifiers or log reputation modifier changes", :aggregate_failures do
-        other_badge = create(:badge, title: "Other Badge")
-
         expect do
-          create(:badge_achievement, user: user, badge: other_badge)
+          create(:badge_achievement, user: user, badge: badge)
         end.not_to change { user.reload.reputation_modifier }
 
         expect(Rails.logger).not_to have_received(:info).with(
@@ -158,7 +169,6 @@ RSpec.describe BadgeAchievement do
 
   describe "#send_email_notification" do
     it "does not raise when user has no notification_setting" do
-      user = create(:user)
       user.notification_setting.delete
       user.reload
 
@@ -171,7 +181,7 @@ RSpec.describe BadgeAchievement do
   describe "database indexes" do
     it "has a covering index for ordered user badge_achievements lookups" do
       index = described_class.connection.indexes(:badge_achievements)
-        .find { |idx| idx.name == "index_badge_achievements_on_user_id_id_desc_and_badge_id" }
+        .detect { |idx| idx.name == "index_badge_achievements_on_user_id_id_desc_and_badge_id" }
 
       expect(index).to have_attributes(columns: %w[user_id id badge_id], orders: { "id" => :desc })
     end

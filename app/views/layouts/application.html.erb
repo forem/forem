@@ -3,6 +3,9 @@
 <% title = yield(:title) %>
 <% title_html = ERB::Util.h(title || community_name.to_s).to_s %>
 <% page_meta_html = yield(:page_meta) %>
+<% if (markdown_url = public_markdown_alternate) %>
+  <% page_meta_html = safe_join([page_meta_html, tag.link(rel: "alternate", type: "text/markdown", href: markdown_url)], "\n") %>
+<% end %>
 <% audio_html = internal_nav ? "" : yield(:audio) %>
 <% body_content_html = yield %>
 <% main_side_bar_html = if !internal_nav && !embedded && ENV["DISABLE_MAIN_SIDE_BAR"] != "yes" && !Subforem.disabled_by_env? && Subforem.cached_discoverable_ids.any?

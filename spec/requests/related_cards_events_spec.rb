@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RelatedCards for Events" do
-  let(:article) { create(:published_article, tag_list: "aws, serverless") }
-  let!(:event) do
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:published_article, user: author, tag_list: "aws, serverless") }
+  let_it_be(:event, refind: true) do
     create(:event, title: "In the Field, w/ AWS", description: "Join AWS live for In the Field.",
                    tags_array: %w[serverless], start_time: 1.day.from_now, end_time: 2.days.from_now)
   end

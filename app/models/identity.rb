@@ -19,6 +19,9 @@ class Identity < ApplicationRecord
                                                               identity.user_id_changed? || identity.provider_changed?
                                                             }
 
+  # A repointed link is a new Core account, which gets its own Customer.io profile request.
+  before_save -> { self.customerio_profile_requested_at = nil }, if: :will_save_change_to_uid?
+
   # TODO: [@forem/oss] should this be transitioned to JSON?
   serialize :auth_data_dump, coder: YAML
 

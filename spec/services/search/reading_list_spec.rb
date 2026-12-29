@@ -1,12 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Search::ReadingList, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
-  let(:article_not_in_reading_list) { create(:article, user: author, with_tags: false, with_main_image: false) }
-  let(:article_1) { create(:article, user: author, with_tags: false, with_main_image: false) }
-  let(:article_2) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:article_1, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:article_2, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let(:article_not_in_reading_list) { article_2 }
   let(:unpublished_article) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
   def extract_from_results(result, attribute)
@@ -46,10 +49,10 @@ RSpec.describe Search::ReadingList, type: :service do
     end
 
     context "when describing the result format" do
-      let(:article) { create(:article, user: author, with_main_image: false) }
       let(:result) { described_class.search_documents(user) }
 
       before do
+        article.update_columns(cached_tag_list: "javascript, html, discuss")
         create(:reaction, user: user, reactable: article, category: :readinglist, status: :valid)
       end
 

@@ -81,6 +81,7 @@ en:
       invalid_slug: Invalid organization slug
       invalid_url: Invalid Organization URL
     page_tag:
+      embed_html_invalid_context: Embedded HTML pages cannot be embedded in this context
       invalid_page: Invalid or non-existent page URL or path
     parler_tag:
       invalid_parler_url: Invalid Parler URL

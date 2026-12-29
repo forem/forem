@@ -1,10 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
+# rubocop:disable RSpec/NestedGroups
 RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
-  let(:bot) { create(:user, type_of: :community_bot) }
-  let(:organization) { create(:organization) }
-  let(:badge) { create(:badge, slug: "first-org-post", title: "First Org Post") }
-  let(:automation) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:bot, refind: true) { create(:user, :without_profile, profile_image: nil, type_of: :community_bot) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:other_org, refind: true) { create(:organization) }
+  let_it_be(:badge, refind: true) { create(:badge, slug: "first-org-post", title: "First Org Post") }
+  let_it_be(:automation, refind: true) do
     create(:scheduled_automation,
            user: bot,
            service_name: "first_org_post_badge",
@@ -16,6 +21,16 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
            frequency: "daily",
            frequency_config: { "hour" => 9, "minute" => 0 },
            last_run_at: nil)
+  end
+  let_it_be(:user1, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return super(:article, *traits, with_tags: false, with_main_image: false, **options) if name == :article
+
+    super
   end
 
   describe ".call" do
@@ -87,10 +102,8 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
     end
 
     context "when configuration is valid" do
-      context "on first run (no last_run_at)" do
-        let(:user1) { create(:user) }
-        let(:user2) { create(:user) }
-        let(:user3) { create(:user) }
+      context "when running for the first time (no last_run_at)" do
+        let(:user) { user1 }
 
         before do
           automation.update!(last_run_at: nil)
@@ -147,7 +160,6 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
         end
 
         it "does not award badges to users who already have the badge" do
-          user = create(:user)
           create(:article, :past,
                  user: user,
                  organization: organization,
@@ -165,7 +177,6 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
         end
 
         it "does not award badges for unpublished articles" do
-          user = create(:user)
           create(:article,
                  user: user,
                  organization: organization,
@@ -180,8 +191,6 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
         end
 
         it "does not award badges for articles under different organizations" do
-          other_org = create(:organization)
-          user = create(:user)
           create(:article, :past,
                  user: user,
                  organization: other_org,
@@ -211,7 +220,6 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
         end
 
         it "includes proper message in badge achievement" do
-          user = create(:user)
           article = create(:article, :past,
                            user: user,
                            organization: organization,
@@ -227,10 +235,7 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
         end
       end
 
-      context "on subsequent runs (with last_run_at)" do
-        let(:user1) { create(:user) }
-        let(:user2) { create(:user) }
-
+      context "when running subsequently (with last_run_at)" do
         before do
           automation.update!(last_run_at: 3.days.ago)
         end
@@ -283,7 +288,7 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
 
       context "with badges that allow multiple awards" do
         let(:multi_badge) { create(:badge, slug: "multi-award", title: "Multi Award", allow_multiple_awards: true) }
-        let(:user) { create(:user) }
+        let(:user) { user1 }
 
         before do
           automation.action_config["badge_slug"] = multi_badge.slug
@@ -320,8 +325,7 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
       end
 
       context "when user has posts under multiple organizations" do
-        let(:user) { create(:user) }
-        let(:other_org) { create(:organization) }
+        let(:user) { user1 }
 
         it "awards badge for first post under target organization only" do
           # User posts under other org first
@@ -361,3 +365,4 @@ RSpec.describe ScheduledAutomations::FirstPostBadgeAwarder, type: :service do
     end
   end
 end
+# rubocop:enable RSpec/NestedGroups

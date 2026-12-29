@@ -3,19 +3,29 @@
 # actually, the tests succeed if there is at least updating comment updated_at (in Comments::CalculateScoreWorker)
 
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticleCommentsWithCache" do
-  let(:admin) { create(:user, :admin) }
-  let(:article) { create(:article, user: admin, published: true) }
-  let(:user2) { create(:user) }
+  before_all { RequestStore.clear! }
 
-  let(:parent) { create(:comment, commentable: article, user: admin, body_markdown: "parent-comment") }
+  let_it_be(:admin, refind: true) { create(:user, :admin, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: admin, published: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:user2, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:parent, refind: true) do
+    create(:comment, commentable: article, user: admin, body_markdown: "parent-comment")
+  end
 
   let(:cache_store) { ActiveSupport::Cache.lookup_store(:redis_cache_store) }
   let(:cache) { Rails.cache }
 
   before do
     allow(Rails).to receive(:cache).and_return(cache_store)
+  end
+
+  after do
+    cache_store.delete("user-#{user2.id}/role_names")
   end
 
   def assign_spam_role
@@ -32,32 +42,23 @@ RSpec.describe "ArticleCommentsWithCache" do
   end
 
   describe "GET /:slug (articles)" do
-    it "busts comments cache" do
+    it "hides root and nested spam comments while preserving surviving comments after assigning Spam role",
+       :aggregate_failures do
       sign_in admin
-      create(:comment, commentable: article, user: user2, body_markdown: "potential-spam-comment")
-      get article.path
-      expect(response.body).to include("potential-spam-comment")
-      assign_spam_role
-      get article.path
-      expect(response.body).not_to include("potential-spam-comment")
-    end
-
-    it "busts cache when spam comment is a child and a parent" do
-      sign_in admin
-
+      create(:comment, commentable: article, user: user2, body_markdown: "root-spam-comment")
       comment = create(:comment, commentable: article, user: user2, parent: parent,
                                  body_markdown: "potential-spam-comment")
       create(:comment, commentable: article, user: admin, body_markdown: "child-comment", parent: comment)
 
       get article.path
-      expect(response.body).to include("potential-spam-comment")
-      expect(response.body).to include("parent-comment")
-      expect(response.body).to include("child-comment")
+      expect(response.body).to include("root-spam-comment", "potential-spam-comment", "parent-comment", "child-comment")
 
       assign_spam_role
 
       get article.path
+      expect(response.body).not_to include("root-spam-comment")
       expect(response.body).not_to include("potential-spam-comment")
+      expect(response.body).to include("parent-comment", "child-comment")
     end
   end
 

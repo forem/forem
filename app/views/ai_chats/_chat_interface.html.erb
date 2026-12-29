@@ -9,7 +9,7 @@
       </div>
     <% end %>
 
-    <div id="ai-chat-messages" class="ai-chat-messages">
+    <div id="ai-chat-messages" class="ai-chat-messages" data-no-instant>
       <div class="message ai">
         <%= greeting || "Hello! I'm your community buddy. I see you've been exploring some interesting topics lately. How can I help you today?" %>
       </div>
@@ -34,12 +34,47 @@
     const editorChat = chatContext === 'editor';
     const welcome = messagesContainer.querySelector('.editor-chat__welcome');
 
+    // Assistant output can be steered by prompt-injected draft content, so only
+    // keep inert markup: nothing that loads a URL without the user clicking.
+    const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
+
+    function isSafeHref(value) {
+      try {
+        return SAFE_LINK_PROTOCOLS.includes(new URL(value, window.location.href).protocol);
+      } catch (_err) {
+        return false;
+      }
+    }
+
+    function sanitizedAssistantFragment(html) {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      const allowedTags = new Set(<%= raw MarkdownProcessor::AllowedTags::AI_CHAT.to_json %>);
+
+      Array.from(template.content.querySelectorAll('*')).forEach((el) => {
+        if (!allowedTags.has(el.localName)) {
+          el.remove();
+          return;
+        }
+        Array.from(el.attributes).forEach((attr) => {
+          if (el.localName !== 'a' || attr.name !== 'href' || !isSafeHref(attr.value)) {
+            el.removeAttribute(attr.name);
+          }
+        });
+        if (el.localName === 'a' && el.hasAttribute('href')) {
+          el.setAttribute('rel', 'noopener noreferrer nofollow');
+        }
+      });
+
+      return template.content;
+    }
+
     function appendMessage(role, content, isHtml = false) {
       const msgDiv = document.createElement('div');
       msgDiv.className = `message ${role}`;
 
       if (isHtml) {
-        msgDiv.innerHTML = content;
+        msgDiv.replaceChildren(sanitizedAssistantFragment(content));
       } else {
         msgDiv.innerText = content;
       }

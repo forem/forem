@@ -1,12 +1,24 @@
 <main id="main-content" class="crayons-layout crayons-layout--limited-l">
   <div class="crayons-card text-styles text-padding">
-    <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Accès interdit</h1>
+    <% if current_user&.actively_spam_or_suspended? && !current_user.actively_suspended? %>
+      <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Vérification anti-spam rapide requise</h1>
 
-    <p>
-      Votre compte a été suspendu et son accès est limité.
-      Vous ne pourrez peut-être pas publier ni commenter.
-    </p>
+      <p>
+        Désolé pour cette interruption ! Notre protection anti-spam automatisée a temporairement mis en pause la publication et les commentaires sur votre compte afin de protéger la communauté contre le spam.
+      </p>
 
-    <p class="mb-0">Pour en savoir plus, vous pouvez envoyer un message à <%= contact_link %> ou <%= link_to "soumettre un recours", appeal_path %>.</p>
+      <p class="mb-0">
+        Si nous vous avons signalé par erreur, <%= link_to "demandez un examen rapide", appeal_path %> (les faux positifs évidents sont souvent rétablis en moins d'une minute) ou envoyez un message à <%= contact_link %>.
+      </p>
+    <% else %>
+      <h1 class="fs-3xl s:fs-4xl fw-bold s:fw-heavy lh-tight mb-4 mt-0">Accès interdit</h1>
+
+      <p>
+        Votre compte a été suspendu et son accès est limité.
+        Vous ne pourrez peut-être pas publier ni commenter.
+      </p>
+
+      <p class="mb-0">Pour en savoir plus, vous pouvez envoyer un message à <%= contact_link %> ou <%= link_to "soumettre un recours", appeal_path %>.</p>
+    <% end %>
   </div>
 </main>

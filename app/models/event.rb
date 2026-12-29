@@ -10,6 +10,7 @@ class Event < ApplicationRecord
   has_many :billboards, dependent: :destroy
   has_many :event_signups, dependent: :destroy
   has_many :signed_up_users, through: :event_signups, source: :user
+  has_many :event_speakers, -> { order(:position, :id) }, inverse_of: :event, dependent: :destroy
   has_many :emails, dependent: :nullify
   has_many :pages, inverse_of: :event, dependent: :destroy
   has_many :articles, dependent: :nullify
@@ -53,11 +54,14 @@ class Event < ApplicationRecord
   before_save :evaluate_markdown, if: :body_markdown_changed?
   after_update :sync_owned_page_slugs,
                if: -> { saved_change_to_event_name_slug? || saved_change_to_event_variation_slug? }
+  after_update :publish_challenge_schedule_after_commit, if: :challenge_schedule_changed?
   before_destroy :capture_owned_page_fallback_paths, prepend: true
   after_commit :ensure_broadcast_billboards_and_workers, on: %i[create update]
   after_commit :bust_upcoming_events_cache, on: %i[create update destroy]
   after_commit :bust_active_broadcast_events_cache, on: %i[create update destroy]
+  after_commit -> { self.class.bust_published_time_spans_cache }, on: %i[create update destroy]
   after_commit :purge_event_edge_cache, on: %i[update destroy]
+  after_commit :purge_speaker_profile_caches_on_change, on: %i[create update destroy]
 
   scope :published, -> { where(published: true) }
   scope :elevated, -> { where(elevated: true) }
@@ -82,6 +86,7 @@ class Event < ApplicationRecord
   ACTIVE_BROADCAST_EVENTS_CACHE_KEY = "active_broadcast_events".freeze
   ACTIVE_BROADCAST_EVENTS_MEMORY_TTL = 15.seconds
   ACTIVE_BROADCAST_EVENTS_REDIS_TTL = 30.seconds
+  PUBLISHED_TIME_SPANS_GENERATION_KEY = "published_event_time_spans/generation".freeze
 
   # Challenges a post enters: published challenges running at `at` whose every
   # tag the post carries. Recurring series (weekend challenges) reuse the same
@@ -117,6 +122,20 @@ class Event < ApplicationRecord
     MemoryFirstCache.delete(ACTIVE_BROADCAST_EVENTS_CACHE_KEY)
   end
 
+  def self.published_time_spans
+    return fetch_published_time_spans.unpack("q<*") if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    key = "published_event_time_spans/#{published_time_spans_generation}"
+    Rails.cache.fetch(key, expires_in: 60.seconds) { uncached { fetch_published_time_spans } }.unpack("q<*")
+  end
+
+  def self.bust_published_time_spans_cache
+    return if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    3.times { return if Rails.cache.write(PUBLISHED_TIME_SPANS_GENERATION_KEY, SecureRandom.hex(8)) }
+    Rails.cache.delete(PUBLISHED_TIME_SPANS_GENERATION_KEY)
+  end
+
   def self.youtube_live_chat_url?(url)
     url.to_s.strip.match?(%r{\Ahttps?://(?:www\.)?youtube\.com/live_chat\b}i)
   end
@@ -129,6 +148,28 @@ class Event < ApplicationRecord
       .to_a
   end
   private_class_method :fetch_active_broadcast_events
+
+  # Pack [type_id, start_usec, end_usec] triples into one binary string to reduce cache serialization overhead.
+  def self.fetch_published_time_spans
+    ints = []
+    published.pluck(:type_of, :start_time, :end_time).each do |type_of, s, e|
+      next unless s && e
+
+      ints.push(type_ofs.fetch(type_of, -1), (s.tv_sec * 1_000_000) + s.tv_usec, (e.tv_sec * 1_000_000) + e.tv_usec)
+    end
+    ints.pack("q<*")
+  end
+
+  def self.published_time_spans_generation
+    gen = Rails.cache.read(PUBLISHED_TIME_SPANS_GENERATION_KEY)
+    return gen if gen
+
+    gen = SecureRandom.hex(8)
+    return gen if Rails.cache.write(PUBLISHED_TIME_SPANS_GENERATION_KEY, gen, unless_exist: true)
+
+    Rails.cache.read(PUBLISHED_TIME_SPANS_GENERATION_KEY) || gen
+  end
+  private_class_method :fetch_published_time_spans, :published_time_spans_generation
 
   mount_uploader :cover_image, EventCoverImageUploader
   mount_uploader :banner_image, EventBannerImageUploader
@@ -364,6 +405,16 @@ class Event < ApplicationRecord
 
   private
 
+  def challenge_schedule_changed?
+    challenge? && published? &&
+      (saved_change_to_start_time? || saved_change_to_end_time? || saved_change_to_published?(to: true))
+  end
+
+  def publish_challenge_schedule_after_commit
+    challenge_id = id
+    ActiveRecord.after_all_transactions_commit { Events::PublishChallengeSchedule.call(challenge_id) }
+  end
+
   def sync_elevation_flags
     if elevated_changed? && !elevated?
       self.priority_elevation = false
@@ -418,6 +469,7 @@ class Event < ApplicationRecord
 
   def capture_owned_page_fallback_paths
     @destroyed_owned_page_fallback_paths = owned_page_fallback_paths_for(path)
+    @destroyed_speaker_user_ids = published? ? speaker_profile_user_ids(include_children: conference?) : []
   end
 
   def purge_event_edge_cache
@@ -427,6 +479,45 @@ class Event < ApplicationRecord
     return if destroyed?
 
     parent_events.find_each(&:purge_hierarchy_edge_cache!)
+  end
+
+  def purge_speaker_profile_caches_on_change
+    user_ids = affected_speaker_profile_user_ids
+    user_ids.each { |user_id| Users::BustCacheWorker.perform_async(user_id) }
+  end
+
+  def affected_speaker_profile_user_ids
+    return Array(@destroyed_speaker_user_ids) if destroyed?
+    return speaker_profile_user_ids(include_children: false) if previously_new_record? && published?
+    return [] unless published? || previous_changes.dig("published", 0)
+
+    parent_changed = conference_display_changed?
+    return [] unless speaker_display_changed? || parent_changed
+
+    speaker_profile_user_ids(include_children: parent_changed)
+  end
+
+  def speaker_display_changed?
+    time_zone_changed = previous_changes["data"]&.then do |old_data, new_data|
+      old_data&.dig("time_zone") != new_data&.dig("time_zone")
+    end
+    time_zone_changed || (
+      previous_changes.keys & %w[published title start_time event_name_slug event_variation_slug]
+    ).any?
+  end
+
+  def conference_display_changed?
+    (conference? || previous_changes.dig("type_of", 0) == "conference") &&
+      (previous_changes.keys & %w[published title type_of]).any?
+  end
+
+  def speaker_profile_user_ids(include_children:)
+    direct = event_speakers.reorder(nil).where.not(user_id: nil).distinct.pluck(:user_id)
+    return direct unless include_children
+
+    child_ids = EventSpeaker.where(event_id: sub_events.published.select(:id))
+      .where.not(user_id: nil).distinct.pluck(:user_id)
+    (direct | child_ids)
   end
 
   def event_edge_cache_fallback_paths

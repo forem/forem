@@ -8,7 +8,7 @@ class OrganizationPolicy < ApplicationPolicy
   end
 
   def update?
-    user.any_admin? || user.org_admin?(record)
+    !user.spam_or_suspended? && (user.any_admin? || user.org_admin?(record))
   end
 
   def destroy?

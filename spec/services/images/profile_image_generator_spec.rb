@@ -48,10 +48,11 @@ RSpec.describe Images::ProfileImageGenerator, type: :service do
 
   describe ".backfill_missing!" do
     it "generates and saves profile images for users missing a profile_image" do
-      missing_user = create(:user)
-      missing_user.update_column(:profile_image, nil)
-      existing_user = create(:user)
+      missing_user = create(:user, :without_profile, profile_image: nil)
+      existing_user = create(:user, :without_profile)
       original_image = existing_user.attributes["profile_image"]
+
+      expect(missing_user.attributes["profile_image"]).to be_nil
 
       count = described_class.backfill_missing!
 

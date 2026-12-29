@@ -1,5 +1,8 @@
 import { h, render } from 'preact';
-import { initializeEditorPanels } from '../article-form/editorPanels';
+import {
+  activateEditorPanels,
+  initializeEditorPanels,
+} from '../article-form/editorPanels';
 import { ArticleForm } from '../article-form/articleForm';
 import { EditorLabels } from '../article-form/EditorLabels';
 import { Snackbar } from '../Snackbar';
@@ -16,6 +19,7 @@ HTMLDocument.prototype.ready = new Promise((resolve) => {
 
 function loadForm() {
   const root = document.querySelector('main[data-article][data-version]');
+  activateEditorPanels(root);
   if (!root) {
     return;
   }

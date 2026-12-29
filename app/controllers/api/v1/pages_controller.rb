@@ -67,6 +67,8 @@ module Api
         end
 
         if @page.embed_html?
+          raise Pundit::NotAuthorizedError if !page_admin? && @user.limited?
+
           assign_org_embed_page_updates
         else
           assign_org_page_updates
@@ -138,6 +140,7 @@ module Api
           raise ActionController::ParameterMissing, :organization_id unless @organization
         else
           authorize_org_admin!(@organization)
+          raise Pundit::NotAuthorizedError if @user.limited?
         end
 
         prevent_caching
@@ -247,6 +250,7 @@ module Api
       end
 
       def org_page_access(organization, allow_page_management: true)
+        return if @user.spam_or_suspended?
         return unless organization.present? && FeatureFlag.enabled?(:org_readme, FeatureFlag::Actor[organization])
         return :org_admin if @user.org_admin?(organization)
 

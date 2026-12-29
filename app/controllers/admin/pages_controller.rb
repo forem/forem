@@ -48,7 +48,10 @@ module Admin
         prepopulate_new_form(slug)
       elsif params[:page]
         original_page = Page.find_by(id: params[:page])
-        if original_page
+        if original_page&.embed_html?
+          flash[:error] = I18n.t("admin.pages_controller.cannot_fork_embed_html")
+          redirect_to admin_pages_path
+        elsif original_page
           @page = original_page.dup
           # If forking a template-based page, preserve the template relationship
           if original_page.page_template.present?

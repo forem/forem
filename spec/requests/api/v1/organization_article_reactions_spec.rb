@@ -1,12 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::OrganizationArticleReactions" do
-  let(:organization) { create(:organization) }
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:other_organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:third_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:trusted_user, refind: true) { create(:user, :without_profile, :trusted, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:article, refind: true) do
+    create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
+  end
+
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
   let(:path) { "/api/organizations/#{organization.id}/article_reactions" }
-  let(:article) { create(:article, organization: organization) }
 
   before { FeatureFlag.enable(:org_article_reactions, FeatureFlag::Actor[organization]) }
 
@@ -16,18 +27,8 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
       return super(:user, :without_profile, *traits, profile_image: nil, **options)
     when :article
       options = { user: user, with_tags: false, with_main_image: false }.merge(options)
-    when :reaction, :reading_reaction
-      options[:user] ||= create(:user) unless options.key?(:user_id)
     when :comment
       options[:user] ||= user unless options.key?(:user_id)
-    end
-
-    super
-  end
-
-  def create_list(name, amount, *traits, **options)
-    if %i[user article reaction].include?(name)
-      return Array.new(amount) { create(name, *traits, **options) }
     end
 
     super
@@ -68,7 +69,7 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
     it "rejects admins and super admins when the organization is not enabled", :aggregate_failures do
       create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
       FeatureFlag.disable(:org_article_reactions, FeatureFlag::Actor[organization])
-      FeatureFlag.enable(:org_article_reactions, FeatureFlag::Actor[create(:organization)])
+      FeatureFlag.enable(:org_article_reactions, FeatureFlag::Actor[other_organization])
 
       get path, headers: headers
       expect(response).to have_http_status(:unauthorized)
@@ -80,11 +81,13 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
   end
 
   context "when the caller is an organization admin" do
-    before { create(:organization_membership, organization: organization, user: user, type_of_user: "admin") }
+    let_it_be(:admin_membership) do
+      create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
+    end
 
     it "returns public reactions with public user fields via API key or session auth", :aggregate_failures do
-      reactor = create(:user, github_username: "reactor-gh", twitter_username: "reactor_tw")
-      reaction = create(:reaction, reactable: article, user: reactor, category: "unicorn")
+      second_user.update!(github_username: "reactor-gh", twitter_username: "reactor_tw")
+      reaction = create(:reaction, reactable: article, user: second_user, category: "unicorn")
 
       get path, headers: headers
 
@@ -94,9 +97,9 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
                                            "category" => "unicorn",
                                            "created_at" => reaction.created_at.as_json,
                                            "user" => {
-                                             "user_id" => reactor.id,
-                                             "username" => reactor.username,
-                                             "name" => reactor.name,
+                                             "user_id" => second_user.id,
+                                             "username" => second_user.username,
+                                             "name" => second_user.name,
                                              "github_username" => "reactor-gh",
                                              "twitter_username" => "reactor_tw"
                                            }
@@ -114,14 +117,12 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
     it "excludes reading list saves, privileged reactions, non-matching articles, and comments",
        :aggregate_failures do
       create(:subforem, domain: "forem.test")
-      reactor = create(:user)
-      like = create(:reaction, reactable: article, user: reactor)
+      like = create(:reaction, reactable: article, user: second_user)
       create(:reading_reaction, reactable: article, user: user)
-      trusted = create(:user, :trusted)
-      create(:reaction, reactable: article, user: trusted, category: "thumbsup")
-      create(:thumbsdown_reaction, reactable: article, user: trusted)
-      create(:vomit_reaction, reactable: article, user: trusted)
-      create(:reaction, reactable: create(:article, organization: create(:organization)), user: user)
+      create(:reaction, reactable: article, user: trusted_user, category: "thumbsup")
+      create(:thumbsdown_reaction, reactable: article, user: trusted_user)
+      create(:vomit_reaction, reactable: article, user: trusted_user)
+      create(:reaction, reactable: create(:article, organization: other_organization), user: user)
       unpublished = create(:article, organization: organization)
       create(:reaction, reactable: unpublished, user: user)
       unpublished.update_columns(published: false)
@@ -139,8 +140,8 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
        :aggregate_failures do
       kept = create(:reaction, reactable: article, user: user)
       create(:reaction, reactable: article, user: user, category: "unicorn").destroy!
-      create(:reaction, reactable: article).user.destroy!
-      orphaned = create(:reaction, reactable: article)
+      create(:reaction, reactable: article, user: second_user).user.destroy!
+      orphaned = create(:reaction, reactable: article, user: third_user)
       deleted = false
       delete_user = lambda do |*, payload|
         next if deleted || payload[:sql].exclude?('ORDER BY "reactions"."created_at" DESC')
@@ -160,7 +161,7 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
        :aggregate_failures do
       other_article = create(:article, organization: organization)
       create(:reaction, reactable: article, user: user)
-      wanted = create(:reaction, reactable: other_article)
+      wanted = create(:reaction, reactable: other_article, user: second_user)
       outside = create(:article)
       create(:reaction, reactable: outside, user: user)
 
@@ -188,7 +189,7 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
       cutoff = 1.day.ago.change(usec: 0)
       before_cutoff = create(:reaction, reactable: article, user: user)
       before_cutoff.update_columns(created_at: cutoff - 1.hour)
-      after_cutoff = create(:reaction, reactable: article)
+      after_cutoff = create(:reaction, reactable: article, user: second_user)
       after_cutoff.update_columns(created_at: cutoff + 1.hour)
 
       get path, params: { since: cutoff.iso8601 }, headers: headers
@@ -210,7 +211,8 @@ RSpec.describe "Api::V1::OrganizationArticleReactions" do
     it "orders newest first with id tie-breaker and enforces pagination bounds and defaults",
        :aggregate_failures do
       first = create(:reaction, reactable: article, user: user)
-      second, third = create_list(:reaction, 2, reactable: article)
+      second = create(:reaction, reactable: article, user: second_user)
+      third = create(:reaction, reactable: article, user: third_user)
       first.update_columns(created_at: 2.days.ago)
       second.update_columns(created_at: 1.day.ago)
       third.update_columns(created_at: second.created_at)

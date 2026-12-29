@@ -4,6 +4,21 @@ module ApplicationHelper
 
   LARGE_USERBASE_THRESHOLD = 1000
 
+  # Edge-cached HTML is shared by every visitor in the same logged-in/logged-out bucket,
+  # so it must never embed a per-session CSRF token. Client code gets the token from
+  # /async_info/base_data instead.
+  def token_tag(token = nil, form_options: {})
+    return "" if RequestStore.store[:edge_caching_in_place]
+
+    super
+  end
+
+  def csrf_meta_tags
+    return if RequestStore.store[:edge_caching_in_place]
+
+    super
+  end
+
   # @return [Hash<String, String>] the key is the timeframe name and the corresponding is the
   #         translated label.
   def subtitles

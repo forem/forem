@@ -57,7 +57,21 @@ RSpec.describe FastlyConfig::Snippets, type: :service do
           content: satisfy do |vcl|
             vcl.include?('set beresp.http.Surrogate-Control = "max-age=30";') &&
               vcl.include?("beresp.status != 429") &&
-              vcl.include?("(private|no-store)")
+              vcl.include?("(private|no-store)") &&
+              vcl.include?('beresp.http.Surrogate-Control !~ "(?i)no-store"')
+          end,
+        ),
+      )
+      expect(fastly).to have_received(:create).with(
+        Fastly::Snippet,
+        hash_including(
+          name: "Uncacheable responses",
+          content: satisfy do |vcl|
+            vcl.include?('beresp.http.Cache-Control !~ "(?i)private"') &&
+              vcl.include?('beresp.http.Cache-Control ~ "(?i)no-store"') &&
+              vcl.include?('beresp.http.Surrogate-Control ~ "(?i)no-store"') &&
+              vcl.include?("set beresp.ttl = 0s;") &&
+              vcl.include?("set beresp.cacheable = false;")
           end,
         ),
       )

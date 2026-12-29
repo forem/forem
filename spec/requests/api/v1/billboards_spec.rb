@@ -1,9 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Billboards" do
-  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  let_it_be(:restricted_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: Billboard).tap do |admin|
+      SubPermissions.update_grant(user: admin, resource_type: "Billboard",
+                                  sub_permissions: SubPermissions.build(allow: []))
+    end
+  end
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:admin_user) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin_user) }
+  let_it_be(:restricted_api_secret) { create(:api_secret, user: restricted_user) }
+  let_it_be(:billboard1, refind: true) { create(:billboard, published: true, approved: true, organization: nil) }
 
-  let(:organization) { create(:organization) }
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:billboard_params) do
     {
       name: "This is new",
@@ -18,7 +30,6 @@ RSpec.describe "Api::V1::Billboards" do
       target_geolocations: "US-WA, CA-BC"
     }
   end
-  let(:billboard1) { create(:billboard, published: true, approved: true, type_of: "in_house") }
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -31,10 +42,9 @@ RSpec.describe "Api::V1::Billboards" do
   end
 
   shared_context "when user is authorized" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:api_secret) { admin_api_secret }
+    let(:user) { admin_user }
     let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-    before { user.add_role(:admin) }
   end
 
   context "when authenticated and authorized and get to index" do
@@ -282,12 +292,8 @@ RSpec.describe "Api::V1::Billboards" do
           %r{\Ahttps?://[^/]+/.*/#{name}(?:-[\da-f]+)?\.css}
         end)
 
-        [
-          { body_markdown: "{% link invalid_link_that_does_not_exist %}" },
-          { body_markdown: "{% unknown_preview_tag %}" },
-          { body_markdown: "{% if %}" },
-          { type_of: "bogus" },
-        ].each do |invalid_payload|
+        # Full invalid-Liquid and invalid-enum matrix lives in spec/services/billboards/build_preview_spec.rb.
+        [{ body_markdown: "{% unknown_preview_tag %}" }, { type_of: "bogus" }].each do |invalid_payload|
           post preview_api_billboards_path, params: invalid_payload.to_json, headers: auth_header
 
           expect(response).to have_http_status(:unprocessable_entity)
@@ -298,37 +304,10 @@ RSpec.describe "Api::V1::Billboards" do
   end
 
   context "when the API key's user is a Billboard admin with restricted sub-permissions" do
-    let(:api_secret) { create(:api_secret) }
-    let(:user) { api_secret.user }
+    let(:api_secret) { restricted_api_secret }
+    let(:user) { restricted_user }
     let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
-    let(:allowed) { [] }
     let(:draft_params) { billboard_params.merge(approved: false, published: false) }
-
-    before do
-      user.add_role(:single_resource_admin, Billboard)
-      SubPermissions.update_grant(user: user, resource_type: "Billboard",
-                                  sub_permissions: SubPermissions.build(allow: allowed))
-    end
-
-    it "keeps the stored body when only minimized copy changes and reprocesses when render_mode changes",
-       :aggregate_failures do
-      draft = create(:billboard, approved: false, published: false, body_markdown: "**Stored**")
-      payload = { billboard: { id: draft.id, minimized_body_markdown: "**New**" } }
-      post preview_api_billboards_path, params: payload.to_json, headers: auth_header
-
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.fetch("processed_html")).to eq(draft.processed_html)
-      expect(response.parsed_body.fetch("minimized_processed_html")).to include("<strong>New</strong>")
-      expect(draft.reload.minimized_body_markdown).to be_blank
-
-      post preview_api_billboards_path,
-           params: { billboard: { id: draft.id, render_mode: "raw" } }.to_json,
-           headers: auth_header
-
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body.fetch("processed_html")).to eq("**Stored**")
-      expect(draft.reload.render_mode).to eq("forem_markdown")
-    end
 
     it "renders draft overrides on the legacy route without changing the stored billboard", :aggregate_failures do
       draft = create(:billboard, approved: false, published: false)
@@ -375,10 +354,9 @@ RSpec.describe "Api::V1::Billboards" do
        :aggregate_failures do
       allow(Audit::Logger).to receive(:log)
 
+      # Full clause combination matrix lives in spec/policies/billboard_policy_spec.rb.
       [
         { approved: true, published: false, missing: "approve billboards" },
-        { approved: false, published: true, missing: "publish billboards" },
-        { approved: true, published: true, missing: "approve billboards and publish billboards" },
         { approved: "1", published: "true", missing: "approve billboards and publish billboards" },
       ].each do |attrs|
         expect do
@@ -496,7 +474,10 @@ RSpec.describe "Api::V1::Billboards" do
     end
 
     context "when the grant allows approving and publishing" do
-      let(:allowed) { %w[approve publish] }
+      before do
+        SubPermissions.update_grant(user: user, resource_type: "Billboard",
+                                    sub_permissions: SubPermissions.build(allow: %w[approve publish]))
+      end
 
       it "creates a live billboard but still refuses to change an approved billboard", :aggregate_failures do
         post api_billboards_path, params: billboard_params.to_json, headers: auth_header

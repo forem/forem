@@ -149,10 +149,23 @@ describe('Analytics loading and recovery', () => {
     );
     expect(options.tooltip.y.formatter(16, { seriesIndex: 1 })).toBe('16s');
     summary.classList.remove('dashboard-analytics');
+    MockApexCharts.mockClear();
     initCharts({ articleId: 123 });
     await flushMicrotasks();
     expect(readers().textContent).toBe('2,111,111,111');
     expect(readers().childElementCount).toBe(0);
+    const [, articleOptions] = MockApexCharts.mock.calls.find(
+      ([el]) => el.id === 'readers-chart',
+    );
+    expect(articleOptions.yaxis[0].labels.formatter(2_111_111_111)).toBe(
+      2_111_111_111,
+    );
+    expect(
+      articleOptions.tooltip.y.formatter(2_111_111_111, { seriesIndex: 0 }),
+    ).toBe('2,111,111,111');
+    expect(articleOptions.tooltip.y.formatter(16, { seriesIndex: 1 })).toBe(
+      '16s',
+    );
   });
 
   it('uses exact counts for contributor labels even when a number is abbreviated', async () => {
@@ -276,6 +289,7 @@ describe('Analytics loading and recovery', () => {
     finish();
     await flushMicrotasks();
     expect(document.querySelector('[id^="brush-"]')).toBeNull();
+    expect(document.querySelector('[data-chart-table-for]')).toBeNull();
     expect(mockDestroy).toHaveBeenCalledTimes(4);
   });
 

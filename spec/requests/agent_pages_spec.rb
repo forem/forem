@@ -1,12 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Agent Pages end-to-end delivery" do
-  let(:user) { create(:user) }
-  let(:tag) { create(:tag, name: "javascript", short_summary: "JS community tag") }
-  let(:article) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:tag) { create(:tag, name: "javascript", short_summary: "JS community tag") }
+  let_it_be(:article) do
     create(
       :article,
       user: user,
+      with_main_image: false,
       body_markdown: <<~MD,
         ---
         title: Building Fast Edge Routers

@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
   let(:worker) { described_class.new }
@@ -6,9 +7,8 @@ RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
   let(:mailer_double) { instance_double(SurveyMailer, pulse_survey: mail_delivery) }
 
   def create_eligible_user(email: generate(:email), last_presence_at: 1.month.ago)
-    create(:user, email: email, last_presence_at: last_presence_at).tap do |user|
-      user.notification_setting.update!(email_newsletter: true)
-    end
+    create(:user, :without_profile, :with_newsletters, profile_image: nil,
+                                                       email: email, last_presence_at: last_presence_at)
   end
 
   before do
@@ -35,11 +35,12 @@ RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
     eligible_user1 = create_eligible_user(last_presence_at: 1.month.ago)
     eligible_user2 = create_eligible_user(last_presence_at: 1.day.ago)
 
-    create(:user, last_presence_at: 1.month.ago).tap { |u| u.add_role(:suspended) }
-    create(:user, last_presence_at: 1.month.ago).tap { |u| u.add_role(:spam) }
-    create(:user, last_presence_at: 1.month.ago).tap { |u| u.notification_setting.update(email_newsletter: false) }
-    create(:user, email: nil, last_presence_at: 1.month.ago)
-    create(:user, last_presence_at: 4.months.ago)
+    attrs = { profile_image: nil, last_presence_at: 1.month.ago }
+    create(:user, :without_profile, :suspended, **attrs)
+    create(:user, :without_profile, :spam, **attrs)
+    create(:user, :without_profile, :without_newsletters, **attrs)
+    create(:user, :without_profile, **attrs, email: nil)
+    create(:user, :without_profile, profile_image: nil, last_presence_at: 4.months.ago)
 
     worker.perform
 
@@ -133,24 +134,28 @@ RSpec.describe Emails::SurveyDailyEmailWorker, type: :worker do
     end
 
     context "when sending hourly portion of daily rate" do
-      let!(:survey) { create(:survey, active: true, daily_email_distributions: 24, allow_resubmission: true) }
+      let_it_be(:survey, refind: true) do
+        RequestStore.clear!
+        create(:survey, active: true, daily_email_distributions: 24, allow_resubmission: true)
+      end
+      let_it_be(:eligible_user) do
+        create(:user, :without_profile, :with_newsletters, profile_image: nil, last_presence_at: 1.month.ago)
+      end
 
       it "sends exactly 1 email at hour 0" do
-        2.times { create_eligible_user }
+        create_eligible_user
         allow(Time).to receive(:current).and_return(Time.zone.now.beginning_of_day) # hour 0
         worker.perform
         expect(SurveyMailer).to have_received(:with).once
       end
 
       it "sends exactly 1 email at hour 12" do
-        create_eligible_user
         allow(Time).to receive(:current).and_return(Time.zone.now.beginning_of_day + 12.hours) # hour 12
         worker.perform
         expect(SurveyMailer).to have_received(:with).once
       end
 
       it "does not send any emails if hourly count is 0" do
-        create_eligible_user
         # 10 daily distributions, hour 0 -> (1 * 10) / 24 - 0 = 0
         survey.update!(daily_email_distributions: 10)
         allow(Time).to receive(:current).and_return(Time.zone.now.beginning_of_day) # hour 0

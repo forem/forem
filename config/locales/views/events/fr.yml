@@ -2,6 +2,13 @@
 fr:
   views:
     events:
+      speakers:
+        heading: "Intervenants"
+        roster: "Intervenants de %{community} à cet événement"
+        talks:
+          one: "%{count} présentation"
+          other: "%{count} présentations"
+        conference_talks: "Présentations en conférence"
       interest:
         join: Ça m’intéresse
         joined: Intérêt confirmé
@@ -204,6 +211,6 @@ fr:
         badge: Fil de l'événement
         subtitle: Mises à jour et articles publiés spécifiquement pour cet événement.
       community_articles:
-        heading_with_tag: "Ce que la communauté %{tag_name} publie"
+        heading_with_tag: "Derniers articles #%{tag_name}"
         heading: "Ce que la communauté publie"
         explore_tag: "Voir tous les articles #%{tag_name}"

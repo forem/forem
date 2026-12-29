@@ -61,5 +61,44 @@ RSpec.describe SyncWebpageReferencesWorker do
         subject.perform("Article", -1)
       }.not_to change(WebpageReference, :count)
     end
+
+    it "resolves existing and duplicate hosts in bulk without redundant inserts" do
+      article_id = article.id
+      existing = LinkedDomain.create!(host: "example.com")
+      urls = ["https://example.com/a", "https://EXAMPLE.COM/b", "https://example.com/c"]
+      allow(WebpageExtractor).to receive(:extract).and_return(urls)
+
+      queries = []
+      callback = lambda do |_name, _start, _finish, _id, payload|
+        queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].include?('"linked_domains"')
+      end
+
+      expect do
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          described_class.new.perform("Article", article_id)
+        end
+      end.not_to change(LinkedDomain, :count)
+
+      expect(queries.size).to eq(1)
+      expect(queries.first).to start_with("SELECT")
+      expect(article.webpage_references.pluck(:linked_domain_id, :url)).to match_array(
+        urls.map { |url| [existing.id, url] },
+      )
+      expect(LinkedDomains::UpdateScoreWorker).to have_received(:perform_async).with(existing.id).once
+    end
+
+    it "resolves hosts created concurrently when insert_all skips a conflict" do
+      allow(WebpageExtractor).to receive(:extract).and_return(["https://raced.example.com/page"])
+      raced_domain = nil
+      allow(LinkedDomain).to receive(:insert_all) do |_rows, **_kwargs|
+        raced_domain = LinkedDomain.create!(host: "raced.example.com")
+        ActiveRecord::Result.empty
+      end
+
+      described_class.new.perform("Article", article.id)
+
+      expect(article.webpage_references.pluck(:linked_domain_id)).to eq([raced_domain.id])
+      expect(LinkedDomains::UpdateScoreWorker).to have_received(:perform_async).with(raced_domain.id)
+    end
   end
 end

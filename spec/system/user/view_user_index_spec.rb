@@ -1,11 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "User index" do
-  let!(:user) { create(:user) }
-  let!(:article) { create(:article, user: user) }
-  let!(:other_article) { create(:article) }
-  let!(:comment) { create(:comment, user: user, commentable: other_article, created_at: 2.days.ago) }
-  let!(:comment2) { create(:comment, user: user, commentable: other_article, created_at: 1.day.ago) }
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:other_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:other_article) { create(:article, user: other_author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment) { create(:comment, user: user, commentable: other_article, created_at: 2.days.ago) }
+  let_it_be(:comment2, refind: true) { create(:comment, user: user, commentable: other_article, created_at: 1.day.ago) }
   let(:organization) { create(:organization) }
 
   context "when user is unauthorized" do
@@ -40,13 +42,16 @@ RSpec.describe "User index" do
     end
 
     context "when user visits a profile" do
-      it "shows comments and timestamps, header, articles, and hides locked cta", :aggregate_failures, :js do
-        visit "/#{user.username}"
-        expect(page).to have_css("body[data-loaded='true']", wait: 30)
+      around { |example| Timecop.freeze { example.run } }
 
+      it "shows comments and timestamps, header, articles, and hides locked cta", :aggregate_failures do
+        visit "/#{user.username}"
+
+        expect(page).to have_css("body[data-user-status='logged-in']")
         within("h1.crayons-title") { expect(page).to have_content(user.name) }
         within(".profile-header__actions") do
-          expect(page).to have_button(I18n.t("core.edit_profile"))
+          follow_button = find("button#user-follow-butt.follow-action-button.follow-user")
+          expect(JSON.parse(follow_button["data-info"])).to include("id" => user.id, "className" => "User")
         end
         within(".crayons-story") do
           expect(page).to have_content(article.title)
@@ -64,18 +69,11 @@ RSpec.describe "User index" do
         end
 
         within("#substories .profile-comment-card .profile-comment-row:first-of-type") do
-          possible_dates = [
-            comment2.readable_publish_date,
-            I18n.l(comment2.created_at.utc, format: :short),
-            I18n.l(Time.current, format: :short),
-            I18n.l(Time.current.utc, format: :short),
-            I18n.l(2.days.ago, format: :short),
-            I18n.l(2.days.ago.utc, format: :short),
-          ].map { |d| d.gsub("  ", " ") }.uniq
-          expect(page).to have_css(".comment-date", text: Regexp.union(possible_dates))
+          expect(page).to have_css(".comment-date", text: comment2.readable_publish_date.gsub("  ", " "))
 
-          iso8601_date_time = /^((\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z)$/
+          iso8601_date_time = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
           timestamp = page.find(".comment-date time")[:datetime]
+          expect(timestamp).to eq(comment2.decorate.published_timestamp)
           expect(timestamp).to match(iso8601_date_time)
         end
       end

@@ -1,16 +1,31 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesAdminMarkAsSpam" do
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author) }
-  let(:super_admin) { create(:user, :super_admin) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:super_admin, refind: true) do
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
 
   describe "PATCH /articles/:id/admin_mark_as_spam" do
     context "when signed in as an admin" do
       before { sign_in super_admin }
 
-      it "unpublishes a frontmatter article and marks it as spam" do
-        patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id }
+      it "unpublishes a frontmatter article, marks it as spam, audits, notes the author, and removes notifications",
+         :aggregate_failures do
+        create(:notification, user: super_admin, notifiable: article, action: "Published")
+        Audit::Subscribe.listen(:moderator)
+
+        expect do
+          patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id, title: "unrelated" }
+        end.to change { Note.where(noteable: author, reason: "mark_article_as_spam").count }.by(1)
+          .and change(Notification, :count).by(-1)
 
         expect(response).to have_http_status(:ok)
         article.reload
@@ -18,6 +33,11 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
         expect(article.body_markdown).to include("published: false")
         expect(article).to be_marked_as_spam
         expect(article.skip_indexing_reason).to eq("marked_as_spam")
+
+        log = AuditLog.find_by(slug: "admin_mark_as_spam")
+        expect(log.data).to eq("controller" => "articles", "action" => "admin_mark_as_spam", "article_id" => article.id)
+      ensure
+        Audit::Subscribe.forget(:moderator)
       end
 
       it "unpublishes an article written without frontmatter" do
@@ -28,30 +48,6 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
         article.reload
         expect(article.published).to be false
         expect(article).to be_marked_as_spam
-      end
-
-      it "records the moderator action against the article" do
-        Audit::Subscribe.listen(:moderator)
-        patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id, title: "unrelated" }
-
-        log = AuditLog.find_by(slug: "admin_mark_as_spam")
-        expect(log.data).to eq("controller" => "articles", "action" => "admin_mark_as_spam", "article_id" => article.id)
-      ensure
-        Audit::Subscribe.forget(:moderator)
-      end
-
-      it "leaves a note on the author" do
-        expect do
-          patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id }
-        end.to change { Note.where(noteable: author, reason: "mark_article_as_spam").count }.by(1)
-      end
-
-      it "removes the published notifications" do
-        create(:notification, notifiable: article, action: "Published")
-
-        expect do
-          patch "/articles/#{article.id}/admin_mark_as_spam", params: { id: article.id }
-        end.to change(Notification, :count).by(-1)
       end
     end
 
@@ -118,16 +114,7 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
   describe "unpublished preview page moderation button" do
     before { Articles::MarkAsSpam.call(super_admin, article) }
 
-    it "shows the mod actions button to admins on the unpublished preview page" do
-      sign_in super_admin
-
-      get article.reload.current_state_path
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("mod-actions-menu-btn")
-    end
-
-    it "does not show the mod actions button to the author or signed-out viewers", :aggregate_failures do
+    it "shows the mod actions button only to admins on the unpublished preview page", :aggregate_failures do
       preview_path = article.reload.current_state_path
 
       get preview_path
@@ -138,6 +125,12 @@ RSpec.describe "ArticlesAdminMarkAsSpam" do
       get preview_path
       expect(response).to have_http_status(:ok)
       expect(response.body).not_to include("mod-actions-menu-btn")
+
+      sign_out author
+      sign_in super_admin
+      get preview_path
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("mod-actions-menu-btn")
     end
   end
 end

@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticlesFeed" do
-  let!(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: shared_user, with_tags: false, with_main_image: false)
+  end
 
   it "returns an rss feed with published articles" do
     get "/feed"
@@ -44,9 +50,11 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with a user feed" do
-    let(:user) { article.user }
+    let_it_be(:tagged_article, refind: true) do
+      create(:article, user: shared_user, tags: "ruby, rails", with_main_image: false)
+    end
 
-    before { create(:article, user: user, tags: "ruby, rails") }
+    let(:user) { shared_user }
 
     [nil, "rss-avatar.png"].each do |profile_image|
       it "preserves the channel and cache tags with a narrow user lookup (image: #{profile_image.inspect})" do
@@ -73,13 +81,13 @@ RSpec.describe "ArticlesFeed" do
       end
     end
 
-    def article_and_tagging_queries
+    def article_and_tagging_queries(&block)
       queries = []
       callback = lambda do |*, payload|
         sql = payload[:sql]
         queries << sql if sql.match?(/FROM "(articles|taggings|tags)"/) && !payload[:cached]
       end
-      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record", &block)
       queries
     end
 
@@ -100,7 +108,7 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with an organization feed" do
-    let(:organization) { create(:organization) }
+    let_it_be(:organization, refind: true) { create(:organization) }
 
     before { article.update!(organization: organization) }
 
@@ -134,9 +142,11 @@ RSpec.describe "ArticlesFeed" do
   end
 
   context "with home and tag feeds" do
-    let(:tag) { create(:tag, name: "rssperf") }
-
-    before { create(:article, user: article.user, tags: tag.name, score: 10) }
+    let_it_be(:tag) { create(:tag, name: "rssperf") }
+    let_it_be(:tagged_article, refind: true) do
+      create(:article, user: shared_user, tags: tag.name, score: 10, with_main_image: false)
+    end
+    let_it_be(:organization, refind: true) { create(:organization) }
 
     it "renders dc:creator from cached_user_name without querying users on the home feed" do
       user_queries = []
@@ -167,7 +177,7 @@ RSpec.describe "ArticlesFeed" do
     end
 
     it "produces byte-for-byte identical XML between ForemNative and Builder across feed types", :aggregate_failures do
-      organization = create(:organization, name: "Forem & <Friends>")
+      organization.update!(name: "Forem & <Friends>")
       article.user.update!(name: "Alice & <Co.>")
       article.update!(
         title: "Rust & Ruby <3 \"Quotes\" \u0093CP1252\u0094 🚀",
@@ -239,6 +249,38 @@ RSpec.describe "ArticlesFeed" do
       # One native sanitize per feed item (two articles here), not a second pass in the template.
       expect(ForemNative).to have_received(:sanitize_feed_html).twice
       expect(Rails.cache).not_to have_received(:fetch_multi)
+    end
+
+    it "uses ForemNative XML serialization when Rack supplies ASCII-8BIT request URLs", :aggregate_failures do
+      article.update!(organization: organization, score: 10)
+      puma_env = {
+        "rack.url_scheme" => "http".b,
+        "HTTP_HOST" => host.b,
+        "PATH_INFO" => "/feed".b,
+        "QUERY_STRING" => "page=1".b,
+        "REQUEST_URI" => "/feed?page=1".b,
+        "SCRIPT_NAME" => "".b
+      }
+
+      [puma_env, puma_env.merge("forem.custom_domain_org" => organization)].each do |env|
+        native_results = []
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_wrap_original do |method, *args|
+          method.call(*args).tap { |res| native_results << res }
+        end
+
+        get "/feed?page=1", env: env
+        expect(response).to have_http_status(:ok)
+        expect(request.original_url.encoding).to eq(Encoding::ASCII_8BIT)
+        expect(request.base_url.encoding).to eq(Encoding::ASCII_8BIT)
+        expect(native_results.length).to eq(1)
+        expect(native_results.first).to be_a(String)
+        native_body = response.body
+
+        allow(ForemNative).to receive(:serialize_rss_feed_xml).and_return(nil)
+        get "/feed?page=1", env: env
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to eq(native_body)
+      end
     end
 
     it "does not bypass format negotiation for non-RSS requests" do

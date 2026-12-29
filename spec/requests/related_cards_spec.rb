@@ -1,12 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RelatedCards" do
-  let(:article) { create(:published_article) }
-  let(:organization) { create(:organization) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:published_article, user: author) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:organization_reference) do
+    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
+  end
+  let_it_be(:reader, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   before do
     FeatureFlag.enable(Billboards::RelatedCardSelector::FEATURE_FLAG)
-    ArticleOrganizationReference.create!(article: article, organization: organization, source: :mention)
   end
 
   it "renders the selected billboard, edge-cached and without cookies", :aggregate_failures do
@@ -27,8 +35,7 @@ RSpec.describe "RelatedCards" do
   it "edge-caches signed-in requests without setting cookies or querying users", :aggregate_failures do
     create(:billboard, placement_area: Billboard::RELATED_PLACEMENT, organization: organization,
                        approved: true, published: true, body_markdown: "Related to the post")
-    user = create(:user)
-    login_as(user, scope: :user, run_callbacks: false)
+    login_as(reader, scope: :user, run_callbacks: false)
     cookies["remember_user_token"] = "token"
 
     user_queries = 0
@@ -50,8 +57,7 @@ RSpec.describe "RelatedCards" do
   it "never edge-caches a response that sets cookies", :aggregate_failures do
     create(:billboard, placement_area: Billboard::RELATED_PLACEMENT, organization: organization,
                        approved: true, published: true, body_markdown: "Related to the post")
-    user = create(:user)
-    login_as(user, scope: :user, event: :authentication)
+    login_as(reader, scope: :user, event: :authentication)
 
     get related_card_path(article.id)
 

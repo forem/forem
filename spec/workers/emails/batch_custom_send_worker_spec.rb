@@ -1,19 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
   describe "#perform" do
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+    let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:email_record, refind: true) { create(:email) }
+
     let(:worker) { described_class.new }
-    let(:user) { create(:user) }
-    let(:user2) { create(:user) }
-    let(:email_record) { create(:email) } # If you have an Email model or factory
     let(:user_ids) { [user.id, user2.id] }
     let(:subject_line) { "Regular Subject" }
     let(:content) { "Email body content" }
     let(:type_of) { "newsletter" }
     let(:email_id) { email_record.id }
+    let(:message_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
+    let(:mailer) { instance_double(CustomMailer, custom_email: message_delivery) }
 
     before do
-      allow(CustomMailer).to receive_message_chain(:with, :custom_email, :deliver_now)
+      allow(CustomMailer).to receive(:with).and_return(mailer)
       allow(Rails.logger).to receive(:error)
     end
 
@@ -102,9 +109,11 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
     context "when testing the async call" do
       it "queues the job with the correct arguments regardless of user ID order" do
         # Stub the class method perform_async
-        allow(described_class).to receive(:perform_async).with(match_array(user_ids), subject_line, content, type_of, email_id)
+        allow(described_class).to receive(:perform_async)
+          .with(match_array(user_ids), subject_line, content, type_of, email_id)
         described_class.perform_async(user_ids, subject_line, content, type_of, email_id)
-        expect(described_class).to have_received(:perform_async).with(match_array(user_ids), subject_line, content, type_of, email_id)
+        expect(described_class).to have_received(:perform_async)
+          .with(match_array(user_ids), subject_line, content, type_of, email_id)
       end
     end
 
@@ -133,15 +142,16 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
       end
 
       it "does not wrap email delivery in a synchronous_commit_off transaction" do
-        expect(ApplicationRecord).not_to receive(:with_synchronous_commit_off)
+        allow(ApplicationRecord).to receive(:with_synchronous_commit_off)
         worker.perform(user_ids, subject_line, content, type_of, email_id)
+        expect(ApplicationRecord).not_to have_received(:with_synchronous_commit_off)
       end
 
-      it "logs an error and continues if one user raises an exception" do
-        allow(CustomMailer).to receive(:with).with(hash_including(user: user)).and_call_original
+      it "logs an error and continues if one user raises an exception", :aggregate_failures do
         allow(CustomMailer).to receive(:with).with(hash_including(user: user2)).and_raise(StandardError.new("Boom!"))
 
-        worker.perform(user_ids, subject_line, content, type_of, email_id)
+        worker.perform([user2.id, user.id], subject_line, content, type_of, email_id)
+        expect(message_delivery).to have_received(:deliver_now).once
         expect(Rails.logger).to have_received(:error).with(/Error sending email to user with id: #{user2.id}.*/)
       end
     end
@@ -161,7 +171,7 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
       it "sends the email regardless of prior email history" do
         user.email_messages.create!(
           email_id: email_id,
-          subject: "Older subject"
+          subject: "Older subject",
         )
 
         worker.perform([user.id], subject_line, content, type_of, email_id)
@@ -169,21 +179,22 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
       end
     end
 
+    # rubocop:disable RSpec/NestedGroups
     context "when subject does NOT start with [TEST]" do
       let(:subject_line) { "Live Subject" }
 
-      context "and the user has no email messages" do
+      context "when the user has no email messages" do
         it "checks for last email subject and finds none, so sends the email" do
           worker.perform([user.id], subject_line, content, type_of, email_id)
           expect(CustomMailer).to have_received(:with).once
         end
       end
 
-      context "and the user has a last email message with [TEST]" do
+      context "when the user has a last email message with [TEST]" do
         before do
           user.email_messages.create!(
             email_id: email_id,
-            subject: "[TEST] Old subject"
+            subject: "[TEST] Old subject",
           )
         end
 
@@ -193,11 +204,11 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
         end
       end
 
-      context "and the user has a last email message WITHOUT [TEST]" do
+      context "when the user has a last email message WITHOUT [TEST]" do
         before do
           user.email_messages.create!(
             email_id: email_id,
-            subject: "Prior production subject"
+            subject: "Prior production subject",
           )
         end
 
@@ -212,11 +223,11 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
           # Create multiple email messages - the most recent one should be checked
           user.email_messages.create!(
             email_id: email_id,
-            subject: "[TEST] Old test subject"
+            subject: "[TEST] Old test subject",
           )
           user.email_messages.create!(
             email_id: email_id,
-            subject: "Most recent production subject"
+            subject: "Most recent production subject",
           )
         end
 
@@ -231,11 +242,11 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
           # Create multiple email messages - the most recent one should be checked
           user.email_messages.create!(
             email_id: email_id,
-            subject: "Old production subject"
+            subject: "Old production subject",
           )
           user.email_messages.create!(
             email_id: email_id,
-            subject: "[TEST] Most recent test subject"
+            subject: "[TEST] Most recent test subject",
           )
         end
 
@@ -245,6 +256,7 @@ RSpec.describe Emails::BatchCustomSendWorker, type: :worker do
         end
       end
     end
+    # rubocop:enable RSpec/NestedGroups
 
     context "when email record has footer override settings" do
       let(:email_with_override) do

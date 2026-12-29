@@ -1,8 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Moderator::MergeUser, type: :service do
-  let(:keep_user) { create(:user) }
-  let(:delete_user) { create(:user) }
+  let_it_be(:keep_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:delete_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:third_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:fourth_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: third_user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:secondary_article, refind: true) do
+    create(:article, user: third_user, with_tags: false, with_main_image: false)
+  end
   let(:delete_user_id) { delete_user.id }
   let(:admin) { build_stubbed(:user, :without_profile, profile_image: nil) }
 
@@ -22,7 +34,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
     let(:article) { create(:article, user: delete_user) }
     let(:comment) { create(:comment, user: delete_user, commentable: article) }
     let(:reaction) { create(:reaction, user: delete_user, reactable: article, category: "readinglist") }
-    let(:article_reaction) { create(:reaction, user: create(:user), reactable: article, category: "readinglist") }
+    let(:article_reaction) { create(:reaction, user: third_user, reactable: article, category: "readinglist") }
     let(:related_records) { [article, comment, reaction, article_reaction] }
 
     it "moves content to keep_user, busts keep_user profile keys, and deletes delete_user in the background as a merge",
@@ -99,13 +111,13 @@ RSpec.describe Moderator::MergeUser, type: :service do
     describe "deduplicating conflicting records" do
       it "deduplicates overlapping reactions, repairs reactable counters, and schedules cache refresh",
          :aggregate_failures do
-        target_article = create(:article)
+        target_article = shared_article
         target_comment = create(:comment, user: keep_user, commentable: target_article)
         keep_like = create(:reaction, user: keep_user, reactable: target_comment, category: "like")
         duplicate_like = create(:reaction, user: delete_user, reactable: target_comment, category: "like")
         create(:reaction, user: keep_user, reactable: target_article, category: "readinglist")
         duplicate_bookmark = create(:reaction, user: delete_user, reactable: target_article, category: "readinglist")
-        unique_article = create(:article)
+        unique_article = secondary_article
         unique_reaction = create(:reaction, user: delete_user, reactable: unique_article, category: "like")
 
         expect(target_comment.reload.public_reactions_count).to eq(2)
@@ -139,8 +151,8 @@ RSpec.describe Moderator::MergeUser, type: :service do
       end
 
       it "deduplicates follows, drops self-follows, and updates follow counter caches", :aggregate_failures do
-        shared_user = create(:user)
-        delete_only_user = create(:user)
+        shared_user = third_user
+        delete_only_user = fourth_user
         mutual_follower = create(:user)
         delete_only_follower = create(:user)
         shared_tag = create(:tag)
@@ -186,8 +198,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
       end
 
       it "deduplicates overlapping mentions while moving unique ones", :aggregate_failures do
-        shared_article = create(:article)
-        other_article = create(:article)
+        other_article = secondary_article
         keep_mention = create(:mention, user: keep_user, mentionable: shared_article)
         duplicate_mention = create(:mention, user: delete_user, mentionable: shared_article)
         unique_mention = create(:mention, user: delete_user, mentionable: other_article)
@@ -202,8 +213,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
 
       it "reparents descendants of colliding duplicate replies, removes duplicates, and repairs commentable counts",
          :aggregate_failures do
-        target_article = create(:article)
-        third_user = create(:user)
+        target_article = shared_article
         parent_comment = create(:comment, user: third_user, commentable: target_article)
         keep_reply = create(:comment, user: keep_user, commentable: target_article,
                                       ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
@@ -255,9 +265,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
 
       it "resolves colliding third-party child replies, removes mention notifications, and preserves reactor counts",
          :aggregate_failures do
-        target_article = create(:article)
-        third_user = create(:user)
-        fourth_user = create(:user)
+        target_article = shared_article
         parent_comment = create(:comment, user: fourth_user, commentable: target_article)
         keep_reply = create(:comment, user: keep_user, commentable: target_article,
                                       ancestry: parent_comment.id.to_s, body_markdown: "Same reply")
@@ -476,7 +484,7 @@ RSpec.describe Moderator::MergeUser, type: :service do
       identity = create(:identity, user: delete_user, provider: "github")
       delete_user.update!(password: "password-123", password_confirmation: "password-123")
       create(:api_secret, user: delete_user)
-      target_article = create(:article)
+      target_article = shared_article
       create(:reaction, user: keep_user, reactable: target_article, category: "like")
       create(:reaction, user: delete_user, reactable: target_article, category: "like")
 

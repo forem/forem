@@ -1,23 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::NotifiableAction::Send, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:organization) { create(:organization) }
-  let(:subforem) { create(:subforem) }
-  let(:article) do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:subforem, refind: true) { create(:subforem) }
+  let_it_be(:article, refind: true) do
     create(:article, user: user, organization: organization, subforem: subforem,
                      with_tags: false, with_main_image: false)
   end
 
-  let(:user2) { create(:user, :without_profile, profile_image: nil) }
-  let(:user3) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   context "when a follower is also a co-author" do
-    let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
-
     before do
       user2.follow(user)
-      article.update_columns(co_author_ids: [user2.id])
+      article.update_columns(organization_id: nil, co_author_ids: [user2.id])
     end
 
     it "excludes co-authors from follower notifications and handles nil co_author_ids safely", :aggregate_failures do
@@ -103,7 +105,7 @@ RSpec.describe Notifications::NotifiableAction::Send, type: :service do
     it "deduplicates author+org followers and still caps at FOLLOWER_SEND_LIMIT" do
       stub_const("Notifications::NotifiableAction::FOLLOWER_SEND_LIMIT", 2)
       user2.follow(organization)
-      older_follower = create(:user)
+      older_follower = create(:user, :without_profile, profile_image: nil)
       older_follower.follow(user)
       older_follower.update_column(:updated_at, 1.day.ago)
 
@@ -117,7 +119,7 @@ RSpec.describe Notifications::NotifiableAction::Send, type: :service do
   context "when following a user or organization and being mentioned in an article" do
     it "suppresses article notifications for mentioned followers and non-followers while keeping mention notifications",
        :aggregate_failures do
-      non_follower = create(:user)
+      non_follower = create(:user, :without_profile, profile_image: nil)
       user2.follow(user)
       user3.follow(organization)
       mention = create(:mention, mentionable: article, user: user2)
@@ -156,26 +158,28 @@ RSpec.describe Notifications::NotifiableAction::Send, type: :service do
   end
 
   context "when publishing multiple articles in a day" do
-    let(:followers) { create_list(:user, 3, :without_profile, profile_image: nil) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:followers, refind: true) { create_list(:user, 3, :without_profile, profile_image: nil) }
 
     before do
       followers.each { |follower| follower.follow(user) }
     end
 
+    def create_past_article(**attrs)
+      create(:article, :past, user: user, with_tags: false, with_main_image: false, **attrs)
+    end
+
     it "does not throttle the 2nd non-status article in a day while ignoring status posts and later articles" do
-      create(:article, :past, user: user, past_published_at: 3.hours.ago, page_views_count: 0)
-      create(
-        :article,
-        :past,
-        user: user,
+      create_past_article(past_published_at: 3.hours.ago, page_views_count: 0)
+      create_past_article(
         past_published_at: 150.minutes.ago,
         type_of: "status",
         body_markdown: "",
         main_image: nil,
         page_views_count: 0,
       )
-      second_article = create(:article, :past, user: user, past_published_at: 2.hours.ago, page_views_count: 0)
-      create(:article, :past, user: user, past_published_at: 1.hour.ago, page_views_count: 0)
+      second_article = create_past_article(past_published_at: 2.hours.ago, page_views_count: 0)
+      create_past_article(past_published_at: 1.hour.ago, page_views_count: 0)
 
       expect do
         described_class.call(second_article, "Published")
@@ -188,11 +192,11 @@ RSpec.describe Notifications::NotifiableAction::Send, type: :service do
       followers[1].update_column(:updated_at, 1.hour.ago)
       followers[2].update_column(:updated_at, 30.minutes.ago)
 
-      create(:article, :past, user: user, past_published_at: 2.weeks.ago, page_views_count: 500)
-      week_article = create(:article, :past, user: user, past_published_at: 3.days.ago, page_views_count: 1)
-      first_article = create(:article, :past, user: user, past_published_at: 3.hours.ago, page_views_count: 1)
-      second_article = create(:article, :past, user: user, past_published_at: 2.hours.ago, page_views_count: 0)
-      third_article = create(:article, :past, user: user, past_published_at: 1.hour.ago, page_views_count: 0)
+      create_past_article(past_published_at: 2.weeks.ago, page_views_count: 500)
+      week_article = create_past_article(past_published_at: 3.days.ago, page_views_count: 1)
+      first_article = create_past_article(past_published_at: 3.hours.ago, page_views_count: 1)
+      second_article = create_past_article(past_published_at: 2.hours.ago, page_views_count: 0)
+      third_article = create_past_article(past_published_at: 1.hour.ago, page_views_count: 0)
 
       expect { described_class.call(third_article, "Published") }.to change(Notification, :count).by(2)
       notified_user_ids = Notification.where(notifiable: third_article, action: "Published").pluck(:user_id)

@@ -1,11 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::OrganizationArticleAnalytics" do
-  let(:organization) { create(:organization) }
-  let(:user) { create(:user) }
-  let(:api_secret) { create(:api_secret, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json", "api-key" => api_secret.secret } }
   let(:path) { "/api/organizations/#{organization.id}/article_analytics" }
+
+  def create(name, *traits, **options)
+    options = { user: user, with_tags: false, with_main_image: false }.merge(options) if name == :article
+    super
+  end
 
   before { FeatureFlag.enable(:org_article_analytics, FeatureFlag::Actor[organization]) }
 

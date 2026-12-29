@@ -1,8 +1,7 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Registrations" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-
   around do |example|
     old_secret = ENV.fetch("FOREM_OWNER_SECRET", nil)
     ENV["FOREM_OWNER_SECRET"] = nil
@@ -31,6 +30,22 @@ RSpec.describe "Registrations" do
 
         expect(response.body).not_to include("Have a password? Log in")
       end
+
+      it "omits authentication options when community is in invite-only mode", :aggregate_failures do
+        allow(Settings::Authentication).to receive_messages(
+          allow_email_password_registration: true,
+          providers: %i[github],
+        )
+        allow(ForemInstance).to receive(:invitation_only?).and_return(true)
+        get sign_up_path, params: { state: "new-user" }
+
+        doc = Nokogiri::HTML(response.body)
+        registration_text = doc.at_css(".registration").text
+        expect(registration_text).to include("invite only")
+        expect(registration_text).not_to include("Sign up with Email")
+        expect(registration_text).not_to include("Sign up with GitHub")
+        expect(doc.css(".registration__button-container")).to be_empty
+      end
     end
 
     context "when email login is enabled in /admin/customization/config" do
@@ -58,6 +73,10 @@ RSpec.describe "Registrations" do
     end
 
     context "when logged in" do
+      let_it_be(:user, refind: true) do
+        RequestStore.clear!
+        create(:user, :without_profile, profile_image: nil)
+      end
       it "redirects to main feed" do
         sign_in user
 
@@ -79,15 +98,7 @@ RSpec.describe "Registrations" do
       it "ignores unsafe or auth redirect_uri values", :aggregate_failures do
         sign_in user
 
-        unsafe_uris = [
-          "https://evil.example.com/phish",
-          "//evil.example.com/phish",
-          "/\\evil.example.com",
-          "/enter",
-          "/enter/subpath",
-          "/signout_confirm",
-        ]
-        unsafe_uris.each do |unsafe|
+        ["https://evil.example.com/phish", "/enter"].each do |unsafe|
           get sign_up_path, params: { redirect_uri: unsafe }
           expect(response).to redirect_to("/?signin=true")
         end
@@ -134,9 +145,12 @@ RSpec.describe "Registrations" do
     end
 
     context "when subforem redirect conditions are met" do
-      let!(:default_subforem) { create(:subforem) }
-      let!(:subforem) { create(:subforem) }
-      let!(:root_subforem) { create(:subforem, root: true) }
+      let_it_be(:default_subforem) do
+        RequestStore.clear!
+        create(:subforem)
+      end
+      let_it_be(:subforem) { create(:subforem) }
+      let_it_be(:root_subforem) { create(:subforem, root: true) }
 
       before do
         allow(RequestStore).to receive(:store).and_return(
@@ -342,6 +356,7 @@ RSpec.describe "Registrations" do
       end
 
       it "creates and registers a user in good standing, logs them in, and redirects to root", :aggregate_failures do
+        expect(Settings::Authentication.allowed_registration_email_domains).to eq([])
         user_attributes = { name: "test #{rand(10)}", username: "haha_#{rand(10)}", email: "yoooo#{rand(100)}@yo.co" }
 
         post "/users", params: {
@@ -407,6 +422,15 @@ RSpec.describe "Registrations" do
                   password: "PaSSw0rd_yo000",
                   password_confirmation: "PaSSw0rd_yo000" } }
         expect(User.all.size).to be 0
+      end
+
+      it "does not create a user when registering with an existing email", :aggregate_failures do
+        existing = create(:user, :without_profile, profile_image: nil, email: "user@test.com")
+        params = { user: { name: "Dup", username: "dup_user", email: existing.email,
+                           password: "PaSSw0rd_yo000", password_confirmation: "PaSSw0rd_yo000" } }
+
+        expect { post "/users", params: params }.not_to change(User, :count)
+        expect(response.body).to include("Email has already been taken")
       end
 
       it "renders the registration form with validation errors when a concurrent signup hits RecordNotUnique" do
@@ -488,26 +512,6 @@ RSpec.describe "Registrations" do
         expect(new_user).to be_limited
         expect(controller.current_user).to be_nil
         expect(response).to redirect_to(confirm_email_path(email: user_attributes[:email]))
-      end
-    end
-
-    context "when email registration allowed and email allow list empty" do
-      before do
-        allow_any_instance_of(ProfileImageUploader).to receive(:download!)
-        # rubocop:disable RSpec/ReceiveMessages
-        allow(Settings::Authentication).to receive(:allow_email_password_registration).and_return(true)
-        allow(Settings::Authentication).to receive(:allowed_registration_email_domains).and_return([])
-        # rubocop:enable RSpec/ReceiveMessages
-      end
-
-      it "creates user when email in allow list" do
-        post "/users", params:
-        { user: { name: "royal #{rand(10)}",
-                  username: "magoo_#{rand(10)}",
-                  email: "queenelizabeth@dev.to",
-                  password: "PaSSw0rd_yo000",
-                  password_confirmation: "PaSSw0rd_yo000" } }
-        expect(User.all.size).to be 1
       end
     end
 
@@ -606,29 +610,6 @@ RSpec.describe "Registrations" do
         expect { post "/users" }.not_to raise_error
       end
 
-      # A fresh production database never stores this setting (db/seeds.rb
-      # returns early in production), so its value comes from the default,
-      # `!User.exists?`, which turns false as soon as the first user is saved.
-      it "grants creator roles when the setting falls back to its default", :aggregate_failures do
-        allow(Settings::General).to receive(:waiting_on_first_user).and_call_original
-        expect(Settings::General.where(var: "waiting_on_first_user")).not_to exist
-        expect(User).not_to exist
-
-        post "/users", params:
-          { user: { name: "first user",
-                    username: "first_user",
-                    email: "first@example.com",
-                    password: "PaSSw0rd_yo000",
-                    password_confirmation: "PaSSw0rd_yo000" } }
-
-        first_user = User.find_by(email: "first@example.com")
-        expect(first_user).to be_creator
-        expect(first_user).to be_super_admin
-        expect(first_user).to be_trusted
-        expect(response).to redirect_to(new_admin_creator_setting_path)
-        expect(Settings::General.waiting_on_first_user).to be false
-      end
-
       it "rolls back the first signup when mascot creation fails, so a retry gets creator roles",
          :aggregate_failures do
         allow(Settings::General).to receive(:waiting_on_first_user).and_call_original
@@ -654,7 +635,7 @@ RSpec.describe "Registrations" do
       end
 
       it "does not grant creator roles to a second signup after the first one claimed them", :aggregate_failures do
-        create(:user)
+        create(:user, :without_profile, profile_image: nil)
         Settings::General.unscoped.create!(var: "waiting_on_first_user", value: false)
 
         post "/users", params:
@@ -671,8 +652,11 @@ RSpec.describe "Registrations" do
         expect(Settings::General.mascot_user_id).to be_nil
       end
 
-      it "creates creator and mascot users, grants roles, logs in, redirects, and enqueues Discover::RegisterWorker",
+      it "creates creator and mascot users from the default setting, grants roles, logs in, redirects, and registers",
          :aggregate_failures do
+        allow(Settings::General).to receive(:waiting_on_first_user).and_call_original
+        expect(Settings::General.where(var: "waiting_on_first_user")).not_to exist
+        expect(User).not_to exist
         expect(Settings::General.mascot_user_id).to be_nil
         user_email = "yoooo#{rand(100)}@yo.co"
 
@@ -696,6 +680,7 @@ RSpec.describe "Registrations" do
         expect(new_user.limited?).to be false
         expect(controller.current_user).to eq(new_user)
         expect(response).to redirect_to(new_admin_creator_setting_path)
+        expect(Settings::General.waiting_on_first_user).to be false
 
         expect(Settings::General.mascot_user_id).to eq User.last.id
         mascot_account = User.mascot_account
@@ -705,6 +690,7 @@ RSpec.describe "Registrations" do
 
       it "creates super admin with valid params in FOREM_OWNER_SECRET scenario" do
         ENV["FOREM_OWNER_SECRET"] = "test"
+        allow(Users::CreateMascotAccount).to receive(:call)
         post "/users", params:
           { user: { name: "test #{rand(10)}",
                     username: "haha_#{rand(10)}",

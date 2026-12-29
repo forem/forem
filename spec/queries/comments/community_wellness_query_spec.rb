@@ -1,15 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comments::CommunityWellnessQuery, type: :query do
   include ActionView::Helpers::DateHelper
 
-  let!(:articles) { create_list(:article, 4) }
-  let!(:mod) { create(:user, :trusted) }
-  let!(:user1) { create(:user) }
-  let!(:user2) { create(:user) }
-  let!(:user3) { create(:user) }
-  let!(:user4) { create(:user) }
-  let!(:user5) { create(:user) }
+  let_it_be(:mod) do
+    RequestStore.clear!
+    create(:user, :trusted, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user1) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user4) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user5) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:articles) do
+    Array.new(4) { create(:article, user: user1, with_tags: false, with_main_image: false) }
+  end
 
   # Pre-populate "filler users" that shouldn't appear in results because they
   # don't meet the query criteria: min 2 comments in a week within last 32 weeks

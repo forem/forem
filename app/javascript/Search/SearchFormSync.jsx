@@ -50,9 +50,8 @@ export function SearchFormSync() {
     const mscElementClone = mscElement ? mscElement.cloneNode(true) : null;
 
     if (mscElementClone) {
-      const mscElementParent = mscElement.parentElement;
       unmountComponentAtNode(mscElement);
-      mscElementParent.prepend(mscElementClone);
+      mscElement.replaceWith(mscElementClone);
     }
 
     setMobileSearchContainer(mscElementClone);

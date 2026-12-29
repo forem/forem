@@ -1,5 +1,5 @@
 <% helper = t("views.editor.ai_helper", deep_interpolation: true, community_name: Settings::Community.community_name) %>
-<div class="ai-chat-messages" id="ai-chat-messages" role="log" aria-labelledby="editor-ai-title">
+<div class="ai-chat-messages" id="ai-chat-messages" role="log" aria-labelledby="editor-ai-title" data-no-instant>
   <div class="editor-chat__welcome">
     <h3><%= helper[:title] %></h3>
     <p><%= helper[:greeting] %></p>

@@ -1060,4 +1060,137 @@ RSpec.describe Comment do
         .to have_received(:schedule_for_engagement).with(article.id).twice
     end
   end
+
+  describe "synchronous displayed_comments_count updates" do
+    it "recalculates article displayed_comments_count on create, soft-delete, and destroy", :aggregate_failures do
+      fresh_article = create(:article, user: user)
+      fresh_article.update_column(:displayed_comments_count, 0)
+
+      first_comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "First comment")
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
+
+      reply = create(:comment, commentable: fresh_article, user: user, parent: first_comment, body_markdown: "Reply")
+      expect(fresh_article.reload.displayed_comments_count).to eq(2)
+
+      # Soft-deleting a parent with children keeps it displayed as [deleted]
+      first_comment.update!(deleted: true)
+      expect(fresh_article.reload.displayed_comments_count).to eq(2)
+
+      # Hard-destroying the childless reply leaves a childless soft-deleted parent, so both disappear
+      reply.destroy!
+      expect(fresh_article.reload.displayed_comments_count).to eq(0)
+    end
+
+    it "does not prematurely increment displayed_comments_count for spam authors" do
+      fresh_article = create(:article, user: user)
+      fresh_article.update_column(:displayed_comments_count, 0)
+      spammer = create(:user)
+      spammer.add_role(:spam)
+
+      create(:comment, commentable: fresh_article, user: spammer, body_markdown: "Spam comment")
+
+      expect(fresh_article.reload.displayed_comments_count).to eq(0)
+    end
+
+    it "does not recalculate displayed_comments_count on body edits or touch_by_reaction", :aggregate_failures do
+      fresh_article = create(:article, user: user)
+      created_comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "Original text")
+
+      allow(Comments::Count).to receive(:call).and_call_original
+      created_comment.update!(body_markdown: "Updated text")
+      created_comment.touch_by_reaction
+
+      expect(Comments::Count).not_to have_received(:call)
+    end
+
+    it "uses cached_role_names fast path without querying user.spam? for non-spam authors" do
+      fresh_article = create(:article, user: user)
+      user.cached_role_names
+      allow(user).to receive(:spam?).and_call_original
+
+      create(:comment, commentable: fresh_article, user: user, body_markdown: "Normal comment")
+
+      expect(user).not_to have_received(:spam?)
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
+    end
+
+    it "purges the article only after the comment save commits and avoids duplicate purges on replies or touch",
+       :aggregate_failures do
+      fresh_article = create(:article, user: user)
+      fresh_article.update_column(:displayed_comments_count, 0)
+      baseline_transactions = described_class.connection.open_transactions
+      purge_events = []
+
+      allow(EdgeCache::PurgeByKey).to receive(:call) do |key, **|
+        if key == fresh_article.record_key
+          purge_events << {
+            open_transactions: described_class.connection.open_transactions,
+            displayed_comments_count: fresh_article.reload.displayed_comments_count
+          }
+        end
+      end
+
+      described_class.transaction(requires_new: true) do
+        create(:comment, commentable: fresh_article, user: user, body_markdown: "Rolled back comment")
+        raise ActiveRecord::Rollback
+      end
+      expect(purge_events).to be_empty
+      expect(fresh_article.reload.displayed_comments_count).to eq(0)
+
+      created_comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "Committed comment")
+      expect(purge_events).to eq([{ open_transactions: baseline_transactions, displayed_comments_count: 1 }])
+
+      # Creating a reply touches the root comment via expire_root_fragment; article must still purge only once
+      purge_events.clear
+      create(:comment, commentable: fresh_article, user: user, parent: created_comment, body_markdown: "Reply")
+      expect(purge_events).to eq([{ open_transactions: baseline_transactions, displayed_comments_count: 2 }])
+
+      # Plain touch must not trigger an article purge
+      purge_events.clear
+      created_comment.touch
+      expect(purge_events).to be_empty
+
+      purge_events.clear
+      created_comment.touch_by_reaction
+      expect(purge_events).to eq([{ open_transactions: baseline_transactions, displayed_comments_count: 2 }])
+    end
+
+    it "purges the article after hard destroy commits only when displayed_comments_count changes",
+       :aggregate_failures do
+      fresh_article = create(:article, user: user)
+      created_comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "Visible comment")
+      hidden_comment = create(:comment, commentable: fresh_article, user: user, body_markdown: "Hidden comment")
+      hidden_comment.update_column(:score, described_class::HIDE_THRESHOLD - 1)
+      Comments::Count.call(fresh_article, recalculate: true)
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
+
+      bust_worker = instance_double(Comments::BustCacheWorker, perform: nil)
+      allow(Comments::BustCacheWorker).to receive(:new).and_return(bust_worker)
+
+      baseline_transactions = described_class.connection.open_transactions
+      purge_events = []
+      allow(EdgeCache::PurgeByKey).to receive(:call) do |key, **|
+        if key == fresh_article.record_key
+          purge_events << {
+            open_transactions: described_class.connection.open_transactions,
+            displayed_comments_count: fresh_article.reload.displayed_comments_count
+          }
+        end
+      end
+
+      described_class.transaction(requires_new: true) do
+        created_comment.destroy!
+        raise ActiveRecord::Rollback
+      end
+      expect(purge_events).to be_empty
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
+
+      hidden_comment.destroy!
+      expect(purge_events).to be_empty
+      expect(fresh_article.reload.displayed_comments_count).to eq(1)
+
+      described_class.find(created_comment.id).destroy!
+      expect(purge_events).to eq([{ open_transactions: baseline_transactions, displayed_comments_count: 0 }])
+    end
+  end
 end

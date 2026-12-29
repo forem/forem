@@ -129,20 +129,14 @@ export const getLastIndexOfCharacter = ({
   character,
   breakOnCharacters = [],
 }) => {
-  const currentCharacter = content.charAt(selectionIndex);
-  const previousCharacter = content.charAt(selectionIndex - 1);
+  for (let index = selectionIndex; index >= 0; index--) {
+    if (content.charAt(index) === character) {
+      return index;
+    }
 
-  if (currentCharacter === character) {
-    return selectionIndex;
-  }
-
-  if (selectionIndex !== 0 && !breakOnCharacters.includes(previousCharacter)) {
-    return getLastIndexOfCharacter({
-      content,
-      selectionIndex: selectionIndex - 1,
-      character,
-      breakOnCharacters,
-    });
+    if (breakOnCharacters.includes(content.charAt(index - 1))) {
+      break;
+    }
   }
 
   return -1;
@@ -164,23 +158,14 @@ export const getNextIndexOfCharacter = ({
   character,
   breakOnCharacters = [],
 }) => {
-  const currentCharacter = content.charAt(selectionIndex);
-  const nextCharacter = content.charAt(selectionIndex + 1);
+  for (let index = selectionIndex; index <= content.length; index++) {
+    if (content.charAt(index) === character) {
+      return index;
+    }
 
-  if (currentCharacter === character) {
-    return selectionIndex;
-  }
-
-  if (
-    selectionIndex <= content.length &&
-    !breakOnCharacters.includes(nextCharacter)
-  ) {
-    return getNextIndexOfCharacter({
-      content,
-      selectionIndex: selectionIndex + 1,
-      character,
-      breakOnCharacters,
-    });
+    if (breakOnCharacters.includes(content.charAt(index + 1))) {
+      break;
+    }
   }
 
   return -1;

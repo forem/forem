@@ -18,6 +18,7 @@ fr:
           other: Événement
           takeover: Takeover
       organization:
+        related: Associée
         label: Organisation associée
         latest_from: Dernières publications de %{name}
         open_source_project: Projet open source

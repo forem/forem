@@ -1,10 +1,19 @@
-import { initCharts } from '../dashboard';
+import { destroyCharts, initCharts } from '../dashboard';
 
 // Mock locale utility
 jest.mock('@utilities/locale', () => ({
   locale: jest.fn((key, opts = {}) => {
     if (key === 'core.dashboard_analytics_avg_read_time') return `avg. read time ${opts.seconds}s`;
     if (key === 'core.dashboard_analytics_unique_reactors') return `${opts.count} unique reactors`;
+    if (key === 'core.dashboard_analytics_chart_aria_label') {
+      return `${opts.title} chart from ${opts.start} to ${opts.end}`;
+    }
+    if (key === 'core.dashboard_analytics_chart_aria_label_single') {
+      return `${opts.title} chart for ${opts.date}`;
+    }
+    if (key === 'core.dashboard_analytics_chart_range_aria_label') {
+      return `${opts.title} date range selector`;
+    }
     return key.split('.').pop();
   }),
 }));
@@ -488,9 +497,18 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     expect(reactionsChartCall).toBeDefined();
     const seriesNames = reactionsChartCall[1].series.map((s) => s.name);
     expect(seriesNames).toEqual([
-      'Total', 'Likes', 'Unicorns', 'Exploding Heads', 'Raised Hands', 'Fire', 'Gems', 'Bookmarks',
+      'dashboard_analytics_series_total',
+      'dashboard_analytics_series_likes',
+      'dashboard_analytics_series_unicorns',
+      'dashboard_analytics_series_exploding_heads',
+      'dashboard_analytics_series_raised_hands',
+      'dashboard_analytics_series_fire',
+      'dashboard_analytics_series_gems',
+      'dashboard_analytics_bookmarks',
     ]);
-    const gemsSeries = reactionsChartCall[1].series.find((s) => s.name === 'Gems');
+    const gemsSeries = reactionsChartCall[1].series.find(
+      (s) => s.name === 'dashboard_analytics_series_gems',
+    );
     expect(gemsSeries.data).toEqual([2]);
 
     const topContribContainer = document.getElementById('top-contributors-container');
@@ -512,5 +530,367 @@ describe('Analytics Dashboard – Bundled Endpoint Rendering', () => {
     expect(() => initCharts({ articleId: '11' })).not.toThrow();
     expect(mockDestroy).toHaveBeenCalled();
     expect(callDashboardAPI).not.toHaveBeenCalled();
+  });
+});
+
+describe('Analytics Dashboard – Accessible Chart Data Tables', () => {
+  const { callDashboardAPI } = require('../client');
+
+  const sampleHistorical = {
+    '2026-12-18': {
+      comments: { total: 2 },
+      reactions: {
+        total: 10,
+        like: 5,
+        readinglist: 2,
+        unicorn: 1,
+        exploding_head: 0,
+        raised_hands: 1,
+        fire: 0,
+        gem: 1,
+      },
+      page_views: { total: 1200, average_read_time_in_seconds: 42.4 },
+      follows: { total: 3 },
+    },
+    '2026-12-19': {
+      comments: { total: 0 },
+      reactions: {
+        total: 4,
+        like: 3,
+        readinglist: 1,
+        unicorn: 0,
+        exploding_head: 0,
+        raised_hands: 0,
+        fire: 0,
+        gem: 0,
+      },
+      page_views: { total: 85, average_read_time_in_seconds: 15 },
+      follows: { total: 2 },
+    },
+  };
+
+  function mockApexWithSvg() {
+    MockApexCharts.mockImplementation((el, opts) => ({
+      render: jest.fn().mockImplementation(() => {
+        if (opts?.chart?.toolbar?.show) {
+          const toolbar = document.createElement('div');
+          toolbar.className = 'apexcharts-toolbar';
+          const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          iconSvg.setAttribute('aria-label', 'Zoom In');
+          toolbar.appendChild(iconSvg);
+          el.appendChild(toolbar);
+        }
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'apexcharts-svg');
+        svg.setAttribute('role', 'application');
+        svg.setAttribute('aria-label', 'line chart with 2 data series');
+        el.appendChild(svg);
+        return Promise.resolve();
+      }),
+      destroy: mockDestroy,
+    }));
+  }
+
+  beforeEach(() => {
+    setupDOM();
+    MockApexCharts.mockClear();
+    mockRender.mockClear();
+    mockDestroy.mockClear();
+    mockApexWithSvg();
+    callDashboardAPI.mockResolvedValue(bundle({ historical: sampleHistorical }));
+  });
+
+  afterEach(() => {
+    destroyCharts();
+    MockApexCharts.mockImplementation(() => ({
+      render: mockRender,
+      destroy: mockDestroy,
+    }));
+  });
+
+  test('renders a collapsed accessible data table for all four charts with formatted values', async () => {
+    initCharts({});
+    await flushPromises();
+
+    ['readers-chart', 'reactions-chart', 'comments-chart', 'followers-chart'].forEach((id) => {
+      const details = document.querySelector(`details[data-chart-table-for="${id}"]`);
+      expect(details).not.toBeNull();
+      expect(details.open).toBe(false);
+
+      const summary = details.querySelector('summary');
+      expect(summary.id).toBe(`${id}-table-summary`);
+      expect(summary.textContent).toContain('dashboard_analytics_view_as_table');
+
+      const region = details.querySelector('[role="region"]');
+      expect(region.tabIndex).toBe(0);
+      expect(region.getAttribute('aria-labelledby')).toBe(`${id}-table-caption`);
+
+      const caption = details.querySelector(`#${id}-table-caption`);
+      expect(caption).not.toBeNull();
+      expect(caption.textContent.trim().length).toBeGreaterThan(0);
+    });
+
+    const readersTable = document.getElementById('readers-chart-table');
+    const readersHeaders = Array.from(readersTable.querySelectorAll('thead th')).map((th) => th.textContent);
+    expect(readersHeaders).toEqual([
+      'dashboard_analytics_date',
+      'dashboard_analytics_series_reads',
+      'dashboard_analytics_series_avg_read_time',
+    ]);
+
+    const reactionsTable = document.getElementById('reactions-chart-table');
+    const reactionsHeaders = Array.from(
+      reactionsTable.querySelectorAll('thead th'),
+    ).map((th) => th.textContent);
+    expect(reactionsHeaders).toEqual([
+      'dashboard_analytics_date',
+      'dashboard_analytics_series_total',
+      'dashboard_analytics_series_likes',
+      'dashboard_analytics_series_unicorns',
+      'dashboard_analytics_series_exploding_heads',
+      'dashboard_analytics_series_raised_hands',
+      'dashboard_analytics_series_fire',
+      'dashboard_analytics_series_gems',
+      'dashboard_analytics_bookmarks',
+    ]);
+
+    const commentsHeaders = Array.from(
+      document.querySelectorAll('#comments-chart-table thead th'),
+    ).map((th) => th.textContent);
+    expect(commentsHeaders).toEqual([
+      'dashboard_analytics_date',
+      'dashboard_analytics_comments',
+    ]);
+
+    const followersHeaders = Array.from(
+      document.querySelectorAll('#followers-chart-table thead th'),
+    ).map((th) => th.textContent);
+    expect(followersHeaders).toEqual([
+      'dashboard_analytics_date',
+      'dashboard_analytics_series_total_followers',
+    ]);
+
+    const readersRows = Array.from(readersTable.querySelectorAll('tbody tr')).map((row) => [
+      row.querySelector('th[scope="row"]').textContent,
+      ...Array.from(row.querySelectorAll('td')).map((td) => td.textContent),
+    ]);
+    expect(readersRows).toEqual([
+      ['2026-12-18', '1,200', '42s'],
+      ['2026-12-19', '85', '15s'],
+    ]);
+
+    const reactionsFirstRow = Array.from(
+      reactionsTable.querySelectorAll('tbody tr:first-child td'),
+    ).map((td) => td.textContent);
+    // Total excludes bookmarks (10 - 2 = 8); Gems (1) and Bookmarks (2) are both represented
+    expect(reactionsFirstRow).toEqual(['8', '5', '1', '0', '1', '0', '1', '2']);
+
+    const followersTable = document.getElementById('followers-chart-table');
+    const followersRows = Array.from(followersTable.querySelectorAll('tbody tr td')).map(
+      (td) => td.textContent,
+    );
+    // Cumulative followers: 3 then 3 + 2 = 5
+    expect(followersRows).toEqual(['3', '5']);
+  });
+
+  test('replaces generic ApexCharts aria-label and links svg via aria-describedby', async () => {
+    initCharts({});
+    await flushPromises();
+
+    const readersSvg = document.querySelector('#readers-chart svg.apexcharts-svg');
+    expect(readersSvg.getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers chart from 2026-12-18 to 2026-12-19',
+    );
+    expect(readersSvg.getAttribute('aria-describedby')).toBe('readers-chart-table-summary');
+
+    const mainCalls = MockApexCharts.mock.calls.filter(
+      ([, opts]) => opts.chart.type !== 'donut',
+    );
+    expect(mainCalls).toHaveLength(4);
+    mainCalls.forEach(([, opts]) => {
+      expect(opts.chart.redrawOnParentResize).toBe(false);
+    });
+    const readersCall = mainCalls.find(([el]) => el.id === 'readers-chart');
+    expect(readersCall[1].chart.accessibility).toEqual({
+      description: 'dashboard_analytics_readers chart from 2026-12-18 to 2026-12-19',
+    });
+
+    const commentsSvg = document.querySelector('#comments-chart svg.apexcharts-svg');
+    expect(commentsSvg.getAttribute('aria-label')).toBe(
+      'dashboard_analytics_comments chart from 2026-12-18 to 2026-12-19',
+    );
+    expect(commentsSvg.getAttribute('aria-describedby')).toBe('comments-chart-table-summary');
+  });
+
+  test('uses singular date aria-label when historical data has a single day', async () => {
+    callDashboardAPI.mockResolvedValue(
+      bundle({ historical: { '2026-12-18': sampleHistorical['2026-12-18'] } }),
+    );
+
+    initCharts({});
+    await flushPromises();
+
+    const readersSvg = document.querySelector('#readers-chart svg');
+    expect(readersSvg.getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers chart for 2026-12-18',
+    );
+  });
+
+  test('escapes date labels using textContent without injecting HTML', async () => {
+    const label = '<img src=x onerror=alert(1)>';
+    callDashboardAPI.mockResolvedValue(
+      bundle({ historical: { [label]: sampleHistorical['2026-12-18'] } }),
+    );
+
+    initCharts({});
+    await flushPromises();
+
+    const dateCell = document.querySelector('#readers-chart-table tbody th[scope="row"]');
+    expect(dateCell.textContent).toBe(label);
+    expect(dateCell.querySelector('img')).toBeNull();
+  });
+
+  test('places data table after brush chart in infinity mode and labels the brush svg', async () => {
+    initCharts({});
+    await flushPromises();
+
+    document.getElementById('infinity-button').click();
+    await flushPromises();
+
+    const readersChart = document.getElementById('readers-chart');
+    const brush = document.getElementById('brush-readers-chart');
+    const details = document.querySelector('details[data-chart-table-for="readers-chart"]');
+
+    expect(readersChart.nextElementSibling).toBe(brush);
+    expect(brush.nextElementSibling).toBe(details);
+    expect(readersChart.querySelector('.apexcharts-toolbar svg').getAttribute('aria-label')).toBe(
+      'Zoom In',
+    );
+    expect(readersChart.querySelector('svg.apexcharts-svg').getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers chart from 2026-12-18 to 2026-12-19',
+    );
+    expect(brush.querySelector('svg.apexcharts-svg').getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers date range selector',
+    );
+
+    const brushCalls = MockApexCharts.mock.calls.filter(
+      ([, opts]) => opts.chart.brush && opts.chart.brush.enabled,
+    );
+    expect(brushCalls).toHaveLength(4);
+    brushCalls.forEach(([, opts]) => {
+      expect(opts.chart.redrawOnParentResize).toBe(false);
+    });
+    const readersBrushCall = brushCalls.find(
+      ([el]) => el && el.id === 'brush-readers-chart',
+    );
+    expect(readersBrushCall[1].chart.accessibility).toEqual({
+      description: 'dashboard_analytics_readers date range selector',
+    });
+
+    // Switching back to week removes brush and replaces table without duplicating
+    document.getElementById('week-button').click();
+    await flushPromises();
+
+    expect(document.querySelectorAll('details[data-chart-table-for="readers-chart"]')).toHaveLength(1);
+    expect(document.getElementById('brush-readers-chart')).toBeNull();
+  });
+
+  test('removes chart data tables on empty data and destroyCharts', async () => {
+    initCharts({});
+    await flushPromises();
+    expect(document.querySelectorAll('details[data-chart-table-for]')).toHaveLength(4);
+
+    callDashboardAPI.mockResolvedValue(bundle({ historical: {} }));
+    document.getElementById('month-button').click();
+    await flushPromises();
+    expect(document.querySelectorAll('details[data-chart-table-for]')).toHaveLength(0);
+
+    callDashboardAPI.mockResolvedValue(bundle({ historical: sampleHistorical }));
+    document.getElementById('week-button').click();
+    await flushPromises();
+    expect(document.querySelectorAll('details[data-chart-table-for]')).toHaveLength(4);
+
+    destroyCharts();
+    expect(document.querySelectorAll('details[data-chart-table-for]')).toHaveLength(0);
+  });
+
+  test('restores svg accessibility attributes after ApexCharts redraws without duplicating tables', async () => {
+    initCharts({});
+    await flushPromises();
+    MockApexCharts.mockClear();
+
+    document.getElementById('infinity-button').click();
+    await flushPromises();
+
+    const mainCall = MockApexCharts.mock.calls.find(
+      ([el]) => el && el.id === 'readers-chart',
+    );
+    const brushCall = MockApexCharts.mock.calls.find(
+      ([el]) => el && el.id === 'brush-readers-chart',
+    );
+    const [mainEl, mainOpts] = mainCall;
+    const [brushEl, brushOpts] = brushCall;
+
+    // Simulate ApexCharts recreating the SVG DOM on resize/update
+    mainEl.replaceChildren();
+    const replacedMainSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    replacedMainSvg.setAttribute('class', 'apexcharts-svg');
+    replacedMainSvg.setAttribute('aria-label', 'line chart with 2 data series');
+    mainEl.appendChild(replacedMainSvg);
+    mainOpts.chart.events.updated();
+
+    expect(replacedMainSvg.getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers chart from 2026-12-18 to 2026-12-19',
+    );
+    expect(replacedMainSvg.getAttribute('aria-describedby')).toBe(
+      'readers-chart-table-summary',
+    );
+    expect(
+      document.querySelectorAll('details[data-chart-table-for="readers-chart"]'),
+    ).toHaveLength(1);
+
+    brushEl.replaceChildren();
+    const replacedBrushSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    replacedBrushSvg.setAttribute('class', 'apexcharts-svg');
+    replacedBrushSvg.setAttribute('aria-label', 'area chart with 1 data series');
+    brushEl.appendChild(replacedBrushSvg);
+    brushOpts.chart.events.updated();
+
+    expect(replacedBrushSvg.getAttribute('aria-label')).toBe(
+      'dashboard_analytics_readers date range selector',
+    );
+
+    // Toolbar icon SVGs remain untouched if svg.apexcharts-svg is momentarily absent
+    mainEl.replaceChildren();
+    const toolbar = document.createElement('div');
+    toolbar.className = 'apexcharts-toolbar';
+    const toolbarIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    toolbarIcon.setAttribute('aria-label', 'Zoom In');
+    toolbar.appendChild(toolbarIcon);
+    mainEl.appendChild(toolbar);
+    mainOpts.chart.events.updated();
+    expect(toolbarIcon.getAttribute('aria-label')).toBe('Zoom In');
+    expect(toolbarIcon.getAttribute('aria-describedby')).toBeNull();
+
+    destroyCharts();
+    mainEl.replaceChildren();
+    const staleSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    staleSvg.setAttribute('class', 'apexcharts-svg');
+    staleSvg.setAttribute('aria-label', 'line chart with 2 data series');
+    mainEl.appendChild(staleSvg);
+    mainOpts.chart.events.updated();
+    expect(staleSvg.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  test('applies tooltip value formatter on article stats pages without .dashboard-analytics', async () => {
+    initCharts({ articleId: 42 });
+    await flushPromises();
+
+    const readersCall = MockApexCharts.mock.calls.find(
+      ([el]) => el && el.id === 'readers-chart',
+    );
+    const [, opts] = readersCall;
+    expect(opts.tooltip.y.formatter(1200, { seriesIndex: 0 })).toBe('1,200');
+    expect(opts.tooltip.y.formatter(42.4, { seriesIndex: 1 })).toBe('42s');
   });
 });

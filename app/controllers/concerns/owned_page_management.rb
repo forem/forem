@@ -29,6 +29,7 @@ module OwnedPageManagement
 
   def render_page_preview(source:)
     if params.key?(:body_html)
+      current_user&.rate_limiter&.consume!(:embed_page_preview)
       result = Pages::EmbedHtmlWrapper.preview_result(params[:body_html])
       render json: result[:json], status: result[:status]
       return
@@ -37,6 +38,8 @@ module OwnedPageManagement
     renderer = ContentRenderer.new(params[:body_markdown].to_s, source: source, user: current_user)
     result = renderer.process
     render json: { processed_html: result.processed_html }
+  rescue RateLimitChecker::LimitReached => e
+    render json: { error: e.message }, status: :too_many_requests
   rescue ContentRenderer::ContentParsingError => e
     render json: { error: e.message }, status: :unprocessable_entity
   end

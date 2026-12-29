@@ -251,6 +251,72 @@ RSpec.describe Pages::EmbedHtmlWrapper do
       expect(rendered).to include("<p>Original</p>")
       expect(rendered).not_to include("<p>Mutated</p>")
     end
+
+    it "enforces an inline and first-party-only CSP with zero external scripts, styles, or network egress",
+       :aggregate_failures do
+      allow(Settings::General).to receive(:app_domain).and_return("dev.to")
+      allow(Subforem).to receive(:cached_all_domains).and_return(["dev.to", "sub.dev.to"])
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("CLOUDFLARE_IMAGES_DOMAIN").and_return("media2.dev.to")
+      allow(ApplicationConfig).to receive(:[]).with("PRIOR_CLOUDFLARE_IMAGES_DOMAIN").and_return("media.dev.to")
+      allow(ApplicationConfig).to receive(:[]).with("CARRIERWAVE_ASSET_HOST")
+        .and_return("https://dev-to-uploads.s3.amazonaws.com")
+      allow(ApplicationConfig).to receive(:[]).with("AWS_BUCKET_NAME").and_return("dev-to-uploads")
+      allow(ApplicationConfig).to receive(:[]).with("AWS_UPLOAD_REGION").and_return("us-east-1")
+      allow(ApplicationConfig).to receive(:[]).with("FASTLY_CDN_URL").and_return("https://assets.dev.to")
+
+      csp = described_class.meta_csp_content(local_http: false)
+      http_csp = described_class.http_csp_header(frame_ancestors: "https://dev.to", local_http: false)
+
+      expect(described_class::SANDBOX_DIRECTIVE.split).not_to include("allow-forms")
+      expect(csp).to include("default-src 'none'")
+      expect(csp).to include("script-src 'unsafe-inline';")
+      expect(csp).to include("style-src 'unsafe-inline' data: blob:;")
+      expect(csp).to include("connect-src 'none'")
+      expect(csp).to include("https://dev.to/uploads/")
+      expect(csp).to include("https://dev.to/assets/")
+      expect(csp).to include("https://dev-to-uploads.s3.amazonaws.com/uploads/")
+      expect(csp).to include("https://assets.dev.to/assets/")
+      expect(csp).not_to include("https: ")
+      expect(csp).not_to include("https:;")
+      expect(csp).not_to include("wss:")
+      expect(csp).not_to include("media2.dev.to")
+      expect(csp).not_to include("media.dev.to")
+      expect(http_csp).to include("upgrade-insecure-requests")
+
+      wrapped = described_class.call("<p>Locked</p>", blocked_hosts: ["dev.to"], local_http: false)
+      expect(wrapped).to include('"allowExternalNetwork":false')
+      expect(wrapped).to include('"lockdown":true')
+    end
+
+    it "never permits Cloudflare image proxy hosts even if misconfigured as an asset host" do
+      allow(ApplicationConfig).to receive(:[]).and_call_original
+      allow(ApplicationConfig).to receive(:[]).with("CLOUDFLARE_IMAGES_DOMAIN").and_return("media2.dev.to")
+      allow(ApplicationConfig).to receive(:[]).with("CARRIERWAVE_ASSET_HOST").and_return("https://media2.dev.to")
+      allow(ApplicationConfig).to receive(:[]).with("FASTLY_CDN_URL").and_return("https://media2.dev.to")
+
+      csp = described_class.meta_csp_content(local_http: false)
+      expect(csp).not_to include("media2.dev.to")
+    end
+
+    it "sanitizes SVG xlink:href links to strip dangerous schemes and enforce target and rel", :aggregate_failures do
+      input = <<~HTML
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+          <a id="svg-bad" xlink:href="javascript:alert(1)"><text>Bad</text></a>
+          <a id="svg-good" xlink:href="https://example.com/ok"><text>Good</text></a>
+        </svg>
+      HTML
+
+      wrapped = described_class.call(input, blocked_hosts: ["dev.to"], local_http: false)
+      doc = Nokogiri::HTML5.parse(wrapped)
+
+      bad_link = doc.at_css("#svg-bad")
+      expect(bad_link.attribute_nodes.map(&:name)).not_to include("href")
+
+      good_link = doc.at_css("#svg-good")
+      expect(good_link["target"]).to eq("_blank")
+      expect(good_link["rel"].split).to include("noopener", "noreferrer")
+    end
   end
 
   describe ".preview_result" do

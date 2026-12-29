@@ -1,5 +1,6 @@
 module Admin
   class ApplicationController < ApplicationController
+    before_action :preload_current_user_roles
     before_action :authorize_admin
     before_action :assign_help_url
     after_action :verify_authorized
@@ -24,6 +25,14 @@ module Admin
     }.freeze
 
     protected
+
+    # Preload current_user's roles once on read-only requests so Authorizer
+    # checks reuse has_cached_role?, while mutations keep live DB role checks.
+    def preload_current_user_roles
+      return unless request.get? || request.head?
+
+      current_user&.roles&.load
+    end
 
     def authorization_resource
       self.class.name.sub("Admin::", "").sub("Controller", "").singularize.constantize

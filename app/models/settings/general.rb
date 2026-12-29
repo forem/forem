@@ -243,6 +243,7 @@ module Settings
     # an admin explicitly enables individual user agents in Admin Config.
     GLOBAL_AGENT_PAGE_SETTINGS = {
       agent_pages_enabled: :boolean,
+      public_markdown_enabled: :boolean,
       agent_pages_preview_enabled: :boolean,
       agent_pages_enabled_user_agents: :array,
       agent_pages_custom_user_agents: :array,
@@ -257,6 +258,7 @@ module Settings
     }.freeze
 
     setting :agent_pages_enabled, type: :boolean, default: false
+    setting :public_markdown_enabled, type: :boolean, default: false
     setting :agent_pages_preview_enabled, type: :boolean, default: true
     setting :agent_pages_enabled_user_agents, type: :array, default: %w[]
     setting :agent_pages_custom_user_agents, type: :array, default: %w[]

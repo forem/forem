@@ -9,14 +9,17 @@ import { AiDisclosureModal } from '../AiDisclosureModal';
 function renderDisclosure(onChange, onClose = jest.fn()) {
   const Editor = () => {
     const [value, setValue] = useState('not_disclosed');
+    const [answered, setAnswered] = useState(false);
     return (
       <AiDisclosureModal
         isOpen
+        answered={answered}
         currentValue={value}
         onClose={onClose}
         onChange={(event) => {
           onChange(event);
           setValue(event.target.value);
+          setAnswered(true);
         }}
       />
     );
@@ -30,7 +33,7 @@ describe('<AiDisclosureModal />', () => {
     const { container, getAllByRole, getByRole, getByText } =
       renderDisclosure(onChange);
 
-    expect(getAllByRole('radio')).toHaveLength(3);
+    expect(getAllByRole('radio')).toHaveLength(4);
     expect(await axe(container)).toHaveNoViolations();
     await userEvent.click(getByText('Assisted'));
     const choice = getByRole('radio', { name: 'Some AI (AI-assisted)' });
@@ -43,7 +46,7 @@ describe('<AiDisclosureModal />', () => {
     });
   });
 
-  it('supports Enter and clearing a selection without closing the dialog', async () => {
+  it('supports Enter and choosing not to disclose without closing the dialog', async () => {
     const onChange = jest.fn();
     const onClose = jest.fn();
     const { getByRole } = renderDisclosure(onChange, onClose);
@@ -51,8 +54,9 @@ describe('<AiDisclosureModal />', () => {
     choice.focus();
     await userEvent.keyboard('{Enter}');
     expect(choice).toBeChecked();
-    await userEvent.click(getByRole('button', { name: 'Clear selection' }));
+    await userEvent.click(getByRole('radio', { name: 'Not disclosed' }));
     expect(choice).not.toBeChecked();
+    expect(getByRole('radio', { name: 'Not disclosed' })).toBeChecked();
     expect(onChange.mock.calls[1][0].target.value).toBe('not_disclosed');
     expect(onClose).not.toHaveBeenCalled();
     await userEvent.click(getByRole('button', { name: 'Done' }));

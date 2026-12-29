@@ -1,19 +1,23 @@
 require "rails_helper"
 require "sidekiq/testing"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notification do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:user)            { create(:user, :without_profile, profile_image: nil) }
-  let(:user2)           { create(:user, :without_profile, profile_image: nil) }
-  let(:user3)           { create(:user, :without_profile, profile_image: nil) }
-  let(:organization)    { create(:organization) }
-  let(:article) do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true)        { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true)        { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:article, refind: true) do
     create(:article, user: user, with_tags: false, with_main_image: false,
                      page_views_count: 4000, public_reactions_count: 70)
   end
+  let_it_be(:comment, refind: true) { create(:comment, user: user2, commentable: article) }
   let(:user_follows_user2) { user.follow(user2) }
-  let(:comment) { create(:comment, user: user2, commentable: article) }
   let(:badge_achievement) { build_stubbed(:badge_achievement) }
 
   describe "factory" do
@@ -154,11 +158,9 @@ RSpec.describe Notification do
   end
 
   describe "#send_new_comment_notifications_without_delay" do
-    let(:article) do
-      create(:article, :with_notification_subscription, user: user, with_tags: false, with_main_image: false,
-                                                        page_views_count: 4000, public_reactions_count: 70)
-    end
-    let(:child_comment) { create(:comment, user: user3, commentable: article, parent: comment) }
+    let_it_be(:child_comment, refind: true) { create(:comment, user: user3, commentable: article, parent: comment) }
+
+    before { create(:notification_subscription, user: user, notifiable: article) }
 
     context "when all commenters are subscribed" do
       it "notifies article author and organization for eligible comments and skips self-comments",
@@ -178,7 +180,8 @@ RSpec.describe Notification do
         end.to change(user.notifications, :count).by(1)
 
         create(:organization_membership, user: user, organization: organization)
-        article.update(organization: organization)
+        article.update!(organization: organization)
+        comment.reload
         expect do
           described_class.send_new_comment_notifications_without_delay(comment)
         end.to change(organization.notifications, :count).by(1)
@@ -406,7 +409,7 @@ RSpec.describe Notification do
     end
 
     context "when the notifiable is an article from an organization" do
-      let(:org_article) do
+      let_it_be(:org_article, refind: true) do
         create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
       end
 

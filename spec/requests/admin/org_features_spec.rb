@@ -42,12 +42,15 @@ RSpec.describe "/admin/customization/org_features" do
       expect(flash[:notice]).to include("enabled")
     end
 
-    it "disables a feature globally" do
+    it "disables a feature globally and purges embed wrapper cache for org_readme", :aggregate_failures do
       FeatureFlag.enable(:org_readme)
+      allow(EdgeCache::PurgeByKey).to receive(:call)
 
       patch toggle_global_admin_org_features_path, params: { feature: "org_readme", enabled: "false" }
 
       expect(Flipper.feature(:org_readme).state).not_to eq(:on)
+      expect(EdgeCache::PurgeByKey).to have_received(:call)
+        .with("embed-html-wrapper-#{Pages::EmbedHtmlWrapper.wrapper_digest}")
       expect(response).to redirect_to(admin_org_features_path)
     end
 

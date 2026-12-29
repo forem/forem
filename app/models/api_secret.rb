@@ -20,12 +20,18 @@ class ApiSecret < ApplicationRecord
   end
 
   def clear_rack_attack_cache
-    admin_api_secret = User.joins(:roles)
-      .exists?(roles: { name: Rack::Attack::ADMIN_ROLES }, users: { id: user_id })
-    return unless admin_api_secret
+    role_names = UserRole.joins(:role)
+      .where(user_id: user_id, roles: { name: Rack::Attack::ADMIN_ROLES + [SubPermissions::ROLE_NAME] })
+      .distinct
+      .pluck("roles.name")
 
     # ApiSecret that belongs to an admin should clear the Rack::Attack
     # cache so they can bypass API throttling immediately
-    Rails.cache.delete(Rack::Attack::ADMIN_API_CACHE_KEY)
+    if (role_names & Rack::Attack::ADMIN_ROLES).any?
+      Rails.cache.delete(Rack::Attack::ADMIN_API_CACHE_KEY)
+    end
+    return unless role_names.include?(SubPermissions::ROLE_NAME)
+
+    Rack::Attack.clear_single_resource_admin_api_cache!
   end
 end

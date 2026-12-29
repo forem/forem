@@ -75,7 +75,7 @@ module FlagAppeals
     def restricted_auto_approvable?(appeal)
       lock_vomit_reactions(appeal)
       lock_appealed_article(appeal)
-      return false unless Appeals::Resolver.auto_approvable?(appeal)
+      return false unless Appeals::Resolver.auto_approvable?(appeal, check_repeat_cap: false)
       return false if moderator_flagged_articles?(appeal.user)
       return false if moderator_spam_marked_articles?(appeal)
 

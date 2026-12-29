@@ -228,4 +228,52 @@ RSpec.describe Trackers::CustomerioCdp do
   it "inherits from Trackers::Base" do
     expect(described_class.ancestors).to include(Trackers::Base)
   end
+
+  describe "challenge schedule delivery" do
+    let(:properties) do
+      {
+        "challenge_id" => 123,
+        "start_time" => "2026-12-19T12:00:00.000000Z",
+        "end_time" => "2026-12-20T12:00:00.000000Z",
+        "schedule_version" => "2026-12-18T14:01:02.345678Z"
+      }
+    end
+
+    before { stub_write_key("test_cdp_key") }
+
+    it "sends an anonymous Segment track message without resolving a user or identity" do
+      allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_CDP_HOST").and_return("cdp.example.test")
+      allow(ApplicationConfig).to receive(:[]).with("APP_NAME").and_return("my_forem")
+      allow(User).to receive(:where).and_call_original
+      allow(Identity).to receive(:where).and_call_original
+      request = stub_request(:post, "https://cdp.example.test/v1/batch")
+        .with(basic_auth: ["test_cdp_key", ""]) do |http_request|
+          message = JSON.parse(http_request.body).fetch("batch").sole
+          message.slice("type", "event", "anonymousId", "properties") == {
+            "type" => "track",
+            "event" => "my_forem_challenge_schedule_updated",
+            "anonymousId" => "dev:challenge:123",
+            "properties" => properties
+          } && message["messageId"].present? && !message.key?("userId")
+        end
+        .to_return(status: 200, body: "{}")
+
+      adapter.track(event_name: "challenge_schedule_updated", user_ids: [], properties: properties,
+                    timestamp: Time.iso8601(properties.fetch("schedule_version")))
+
+      expect(request).to have_been_requested.once
+      expect(User).not_to have_received(:where)
+      expect(Identity).not_to have_received(:where)
+    end
+
+    it "raises on CDP failure so the dispatch worker can retry the snapshot" do
+      allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_CDP_HOST").and_return(nil)
+      request = stub_request(:post, "https://cdp.customer.io/v1/batch").to_return(status: 503, body: "{}")
+
+      expect do
+        adapter.track(event_name: "challenge_schedule_updated", user_ids: [], properties: properties)
+      end.to raise_error(described_class::DeliveryError, /status 503/)
+      expect(request).to have_been_requested.once
+    end
+  end
 end

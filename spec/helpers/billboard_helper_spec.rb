@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 describe BillboardHelper do
   describe ".billboards_placement_area_options_array" do
@@ -35,10 +36,10 @@ describe BillboardHelper do
     subject(:options) { helper.single_audience_segment_option(billboard) }
 
     let(:target_segment) { create(:audience_segment, type_of: "manual") }
-    let!(:different_segment) { create(:audience_segment, type_of: "manual") }
     let(:billboard) { build(:billboard, name: "Manual Test", audience_segment: target_segment) }
 
     it "returns a single option with the billboard's audience segment" do
+      different_segment = create(:audience_segment, type_of: "manual")
       expect(options).to include(["Managed elsewhere", target_segment.id])
       expect(options).not_to include(["Managed elsewhere", different_segment.id])
     end
@@ -53,7 +54,7 @@ describe BillboardHelper do
   end
 
   describe "#billboard_audience_options" do
-    let!(:automatic) { create(:audience_segment, type_of: :trusted) }
+    let_it_be(:automatic) { create(:audience_segment, type_of: :trusted) }
 
     it "groups automatic and approved options and tolerates nil approved_options", :aggregate_failures do
       billboard = build(:billboard)
@@ -82,7 +83,13 @@ describe BillboardHelper do
   end
 
   describe "#billboard_async_path" do
-    let(:article) { create(:article) }
+    let_it_be(:author, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+    let_it_be(:article, refind: true) do
+      create(:article, user: author, with_tags: false, with_main_image: false)
+    end
     let(:article_path) do
       article_billboard_path(username: article.username, slug: article.slug, placement_area: :post_comments)
     end

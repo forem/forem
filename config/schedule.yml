@@ -173,6 +173,10 @@ billboard_event_rollup:
   description: "Compact rows in the display_ad_events table"
   cron: "5 3 * * *"
   class: "BillboardEventRollupWorker"
+agent_page_read_rollup:
+  description: "Compact rows in the agent_page_reads table"
+  cron: "35 3 * * *"
+  class: "AgentPageReadRollupWorker"
 audience_segment_refresh:
   description: "Refresh audience segmentation for all segments"
   cron: "10 3 * * *"

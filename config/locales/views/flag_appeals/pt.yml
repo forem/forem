@@ -15,11 +15,23 @@ pt:
       errors_heading:
         one: "1 erro impediu o envio deste recurso:"
         other: "%{count} erros impediram o envio deste recurso:"
+      spam_appeal:
+        heading: Solicitar revisão da conta
+        intro: Desculpe pela interrupção. Nossas verificações automáticas contra spam às vezes sinalizam contas legítimas por engano enquanto protegem a comunidade contra bots e spam. Compartilhe um pouco de contexto abaixo — falsos positivos claros costumam ser restaurados automaticamente em cerca de um minuto, e casos que precisem de análise detalhada vão para nossa equipe de moderação.
+        reason_label: No que você está trabalhando ou o que pretende compartilhar aqui?
+        reason_placeholder: Compartilhe uma ou duas frases sobre sua atividade, projeto ou conteúdo (um link de repositório ou projeto ajuda)...
+        reason_help: Máximo de 3.000 caracteres. Uma nota concisa com contexto já é suficiente.
+        submit: Enviar solicitação de revisão
+        submitted_heading: Obrigado — estamos analisando sua solicitação
+        submitted_description: Nossa verificação automática analisa falsos positivos claros imediatamente, geralmente em menos de um minuto. Se precisar de uma análise mais detalhada, nossa equipe de moderação fará a revisão na fila.
+        home_link: Voltar para %{community}
       suspended_notice:
         heading: Conta suspensa
         description: Sua conta foi suspensa e tem acesso limitado. Sua capacidade de publicar e comentar pode estar limitada.
         contact_or_appeal_html: "Para mais informações, você pode enviar uma mensagem para %{contact} ou %{appeal_link}."
         appeal_link: enviar um recurso
       spam_notice:
-        heading: Conta sinalizada
-        description: Sua conta foi sinalizada e está temporariamente somente leitura. Você pode ver seu painel e as estatísticas das suas publicações, mas não pode publicar, editar ou comentar até que a sinalização seja analisada.
+        heading: Verificação rápida contra spam necessária
+        description: Desculpe pela interrupção — nossa proteção automática contra spam pausou temporariamente publicações, edições e comentários na sua conta para manter o spam fora da comunidade. Você ainda pode ver seu painel e estatísticas.
+        contact_or_appeal_html: "Se sinalizamos você por engano, %{appeal_link} (a maioria das contas legítimas é liberada rapidamente) ou envie uma mensagem para %{contact}."
+        appeal_link: solicite uma revisão rápida

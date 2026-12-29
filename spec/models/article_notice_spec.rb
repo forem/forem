@@ -1,7 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticleNotice do
-  let(:article) { create(:article, with_tags: false, with_main_image: false) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:organization, refind: true) { create(:organization) }
   let(:notice) do
     article.article_notices.build(
       body_markdown: "This guide covers **version one**. See the [migration guide](https://example.org/migrate).",
@@ -122,8 +130,7 @@ RSpec.describe ArticleNotice do
 
   describe "multi-notice support, polymorphic ownership, and ordering" do
     it "allows multiple notices per article across site, organization, and user owners", :aggregate_failures do
-      organization = create(:organization)
-      owner_user = create(:user, :without_profile, profile_image: nil)
+      owner_user = author
 
       user_notice = article.article_notices.create!(
         owner: owner_user,
@@ -192,7 +199,6 @@ RSpec.describe ArticleNotice do
 
     it "clears organization-owned notices when an article leaves that organization while keeping site notices",
        :aggregate_failures do
-      organization = create(:organization)
       article.update!(organization: organization)
       org_notice = article.article_notices.create!(owner: organization, body_markdown: "Org note.", placement: "body")
       site_notice = article.article_notices.create!(owner: nil, body_markdown: "Site note.", placement: "body")
@@ -206,7 +212,7 @@ RSpec.describe ArticleNotice do
     end
 
     it "clears notices left by any earlier organization on transfer", :aggregate_failures do
-      article.update!(organization: create(:organization))
+      article.update!(organization: organization)
       stale = article.article_notices.create!(owner: create(:organization), body_markdown: "Old.", placement: "body")
       new_organization = create(:organization)
       article.update!(organization: new_organization)
@@ -220,7 +226,7 @@ RSpec.describe ArticleNotice do
     it "marks links as user-generated for organization and user notices but not site notices", :aggregate_failures do
       body = "See [the guide](https://example.com/guide)."
       site = article.article_notices.create!(body_markdown: body, placement: "body")
-      owned = article.article_notices.create!(owner: create(:organization), body_markdown: body, placement: "body")
+      owned = article.article_notices.create!(owner: organization, body_markdown: body, placement: "body")
 
       expect(Nokogiri::HTML5.fragment(site.processed_html).at_css("a")["rel"].to_s.split).not_to include("ugc")
       expect(Nokogiri::HTML5.fragment(owned.processed_html).at_css("a")["rel"].split).to include("nofollow", "ugc")
@@ -228,7 +234,6 @@ RSpec.describe ArticleNotice do
 
     it "destroys organization-owned notices and decrements counter cache when the organization is destroyed",
        :aggregate_failures do
-      organization = create(:organization)
       article.update!(organization: organization)
       article.article_notices.create!(owner: organization, body_markdown: "Org note.", placement: "body")
       expect(article.reload.article_notices_count).to eq(1)
@@ -251,13 +256,13 @@ RSpec.describe ArticleNotice do
     end
 
     it "transfers user-owned notices and enqueues cache purge during Moderator::MergeUser", :aggregate_failures do
-      admin = create(:user, :super_admin, profile_image: nil)
+      author.add_role(:super_admin)
       keep_user = create(:user, profile_image: nil)
       delete_user = create(:user, profile_image: nil)
       user_notice = article.article_notices.create!(owner: delete_user, body_markdown: "User note.", placement: "body")
       allow(EdgeCache::PurgeByKeyWorker).to receive(:perform_in)
 
-      Moderator::MergeUser.call(admin: admin, keep_user: keep_user, delete_user_id: delete_user.id)
+      Moderator::MergeUser.call(admin: author, keep_user: keep_user, delete_user_id: delete_user.id)
 
       expect(user_notice.reload.owner).to eq(keep_user)
       expect(article.reload.article_notices_count).to eq(1)

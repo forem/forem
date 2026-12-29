@@ -32,7 +32,7 @@
                 <p class="fs-s"><%= collection.description.presence || "-" %></p>
               </td>
               <td>
-                <%= collection.articles.count %>
+                <%= @collection_articles_counts ? @collection_articles_counts.fetch(collection.id, 0) : collection.articles.count %>
               </td>
               <td class="whitespace-nowrap"><%= l(collection.created_at, format: :short_with_yy) rescue collection.created_at.to_s %></td>
             </tr>

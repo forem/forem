@@ -28,6 +28,9 @@ const sandboxLoader = createAssetBundleLoader({
 });
 
 export function initializePageEmbedSandboxLoader(root = document) {
+  if (!globalThis.__foremLoadSandboxedEmbeds) {
+    globalThis.__foremLoadSandboxedEmbeds = initializePageEmbedSandboxLoader;
+  }
   if (!root || (typeof root.querySelector !== 'function' && typeof root.matches !== 'function')) {
     return;
   }

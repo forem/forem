@@ -1,12 +1,37 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Dashboard loading" do
-  let(:user) { create(:user) }
-  let(:organization) { create(:organization) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  # Group setup runs before the per-example subforem reset. Re-fetch shared accounts
+  # and organizations after rollback so mutations, roles, and associations stay local.
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:other_user, refind: true) { create(:user) }
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let(:article) { create(:article, user: user) }
+  let(:document_cache) { {}.compare_by_identity }
+
+  # Dashboard loading views under test do not render user profiles/avatars or article tags/main images;
+  # omit them by default here unless a test explicitly passes those traits or options.
+  def create(name, *traits, **options)
+    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+
+    if name == :article
+      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
+      options[:with_main_image] = false unless options.key?(:with_main_image)
+    end
+    super
+  end
+
+  def create_list(name, amount, *traits, **options)
+    Array.new(amount) { create(name, *traits, **options) }
+  end
 
   def document
-    Nokogiri::HTML(response.body)
+    document_cache[response] ||= Nokogiri::HTML(response.body)
   end
 
   def dashboard_queries(&block)
@@ -19,6 +44,8 @@ RSpec.describe "Dashboard loading" do
   end
 
   describe "private dashboard data" do
+    let_it_be(:article, refind: true) { create(:article, user: user) }
+
     it "requires authentication for counts, totals, and additional batches", :aggregate_failures do
       get dashboard_path(format: :json)
       expect(response).to have_http_status(:unauthorized)
@@ -36,9 +63,8 @@ RSpec.describe "Dashboard loading" do
     end
 
     it "keeps the navigation personal when an administrator views another author's totals", :aggregate_failures do
-      admin = create(:user, :super_admin)
       article.update_columns(page_views_count: 820, comments_count: 6)
-      sign_in admin
+      sign_in super_admin
 
       get dashboard_show_user_path(user.username)
       expect(document.css("a[data-metric]")).to be_empty
@@ -53,7 +79,7 @@ RSpec.describe "Dashboard loading" do
 
     it "retains the author when an admin changes post type or archive state", :aggregate_failures do
       article.update_columns(archived: true)
-      sign_in create(:user, :super_admin)
+      sign_in super_admin
       get dashboard_show_user_path(user.username, q: "rails", sort: "views-desc")
       links = document.css(".dashboard-toolbar__link").map { |node| URI.parse(node["href"]) }
       expect(links.map(&:path).uniq).to eq([dashboard_show_user_path(user.username)])
@@ -65,7 +91,7 @@ RSpec.describe "Dashboard loading" do
 
     it "ignores a supplied username for an ordinary viewer", :aggregate_failures do
       article.update_columns(page_views_count: 730)
-      sign_in create(:user)
+      sign_in other_user
       get dashboard_show_user_path(user.username, format: :json)
       expect(response.parsed_body.dig("counts", "posts")).to eq(0)
       expect(response.parsed_body.dig("summary", "views")).to be_nil
@@ -89,15 +115,15 @@ RSpec.describe "Dashboard loading" do
       expect(response.parsed_body.dig("summary", "views")).to eq(501)
     end
 
-    {
-      "en" => ["76.5M", "76,543,210"],
-      "fr" => ["76,5 M", "76 543 210"],
-      "pt" => ["76,5 mi", "76.543.210"]
-    }.each do |locale, (short, exact)|
-      it "preserves the exact value of compact counts in #{locale}", :aggregate_failures do
-        article.update_columns(page_views_count: 76_543_210)
-        sign_in user
+    it "preserves the exact value of compact counts across supported locales", :aggregate_failures do
+      article.update_columns(page_views_count: 76_543_210)
+      sign_in user
 
+      {
+        "en" => ["76.5M", "76,543,210"],
+        "fr" => ["76,5\u202FM", "76\u202F543\u202F210"],
+        "pt" => ["76,5\u202Fmi", "76.543.210"]
+      }.each do |locale, (short, exact)|
         get dashboard_path(locale: locale)
         views = document.at_css('[data-stat="views"]')
         expect(views["data-value"]).to eq("76543210")
@@ -154,7 +180,7 @@ RSpec.describe "Dashboard loading" do
       article.update_columns(title: "Ruby at 100%_ready")
       create(:article, user: user, title: "Ruby at 100 percent ready")
       create(:article, user: user, title: "Old 100%_ready", archived: true)
-      create(:article, title: "Someone else's 100%_ready")
+      create(:article, user: other_user, title: "Someone else's 100%_ready")
 
       get dashboard_path(q: " 100%_READY ", sort: "comments-desc")
       expect(document.css(".dashboard-story h3 a").map { |link| link.text.strip }).to eq([article.title])
@@ -190,10 +216,14 @@ RSpec.describe "Dashboard loading" do
   end
 
   describe "follow batches" do
+    let_it_be(:third_user, refind: true) { create(:user) }
+
     it "uses a stable tie breaker, looks ahead once and returns only the requested fragment", :aggregate_failures do
       sign_in user
       timestamp = 1.day.ago
-      follows = Array.new(3) { create(:follow, follower: user, followable: create(:user), created_at: timestamp) }
+      follows = [other_user, super_admin, third_user].map do |followed_user|
+        create(:follow, follower: user, followable: followed_user, created_at: timestamp)
+      end
       get dashboard_following_users_path(per_page: 2, offset: -1)
       first_batch = follows.reverse.take(2).map { |follow| "follows-#{follow.id}" }
       expect(document.css("#following-wrapper > div").pluck("id")).to eq(first_batch)
@@ -209,7 +239,7 @@ RSpec.describe "Dashboard loading" do
     it "bounds oversized requests and ignores malformed batch sizes", :aggregate_failures do
       sign_in user
       stub_const("DashboardsController::LIMIT_PER_PAGE_MAX", 1)
-      2.times { create(:follow, follower: user, followable: create(:user)) }
+      [other_user, super_admin].each { |followed_user| create(:follow, follower: user, followable: followed_user) }
       get dashboard_following_users_path(per_page: 999)
       expect(document.css("#following-wrapper > div").size).to eq(1)
       get dashboard_following_users_path(per_page: "bad")

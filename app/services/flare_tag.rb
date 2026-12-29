@@ -1,6 +1,10 @@
 class FlareTag
   FLARE_TAG_IDS_HASH = Tag.where(name: Constants::Tags::FLARE_TAG_NAMES).pluck(:name, :id).to_h.freeze
   TAG_ATTRIBUTES = %i[name bg_color_hex text_color_hex].freeze
+  TAGS_CACHE_KEY_PREFIX = "flare_tags_by_id/v1".freeze
+  TAGS_MEMORY_TTL = 5.minutes
+  TAGS_REDIS_TTL = 1.hour
+  private_constant :TAGS_CACHE_KEY_PREFIX, :TAGS_MEMORY_TTL, :TAGS_REDIS_TTL
 
   # Resolves the flare tag of every article with a single tags query instead of
   # one per article. Returns { article_id => tag }, omitting articles without one.
@@ -28,14 +32,33 @@ class FlareTag
     end
   end
 
-  # Every flare tag, loaded once per request (or Sidekiq job) so story lists that call
-  # FlareTag.new(story).tag per story share one tags query instead of one per story.
-  # Keyed on the flare tag ids so a different id set never reads a stale entry.
+  # Every flare tag, cached across requests in MemoryFirstCache (bounded 13-tag global set)
+  # and memoized per request in RequestStore so story lists share zero-SQL L1 hits.
   def self.tags_by_id
-    RequestStore.fetch([:flare_tags_by_id, FLARE_TAG_IDS_HASH.values]) do
-      Tag.select(:id, *TAG_ATTRIBUTES).where(id: FLARE_TAG_IDS_HASH.values).index_by(&:id)
+    ids = FLARE_TAG_IDS_HASH.values
+    return {} if ids.empty?
+
+    RequestStore.fetch([:flare_tags_by_id, ids]) do
+      cached_tag_rows(ids).each_with_object({}) do |(id, name, bg, text), tags|
+        tags[id] = Tag.instantiate("id" => id, "name" => name, "bg_color_hex" => bg, "text_color_hex" => text)
+      end
     end
   end
+
+  def self.bust_tags_cache
+    ids = FLARE_TAG_IDS_HASH.values
+    RequestStore.store.delete([:flare_tags_by_id, ids])
+    MemoryFirstCache.delete("#{TAGS_CACHE_KEY_PREFIX}:#{ids.uniq.sort.join(',')}") if ids.any?
+  end
+
+  def self.cached_tag_rows(ids)
+    loader = -> { Tag.uncached { Tag.where(id: ids).pluck(:id, *TAG_ATTRIBUTES) } }
+    return loader.call if Rails.cache.is_a?(ActiveSupport::Cache::NullStore)
+
+    key = "#{TAGS_CACHE_KEY_PREFIX}:#{ids.uniq.sort.join(',')}"
+    MemoryFirstCache.fetch(key, memory_expires_in: TAGS_MEMORY_TTL, redis_expires_in: TAGS_REDIS_TTL, &loader)
+  end
+  private_class_method :cached_tag_rows
 
   def self.flare_tag_names_for(flare_map)
     if flare_map.equal?(@cached_flare_map)

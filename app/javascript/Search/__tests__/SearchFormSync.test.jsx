@@ -119,7 +119,10 @@ describe('<SearchFormSync />', () => {
   //   expect(mobileSearch.value).toEqual(searchTerm2);
   // });
 
-  it('ensure both mobile search form & desktop search form exists', async () => {
+  it('keeps one mobile search host in place when syncing forms repeatedly', async () => {
+    const originalHost = document.getElementById('mobile-search-container');
+    const precedingElement = document.createElement('div');
+    originalHost.before(precedingElement);
     const { getAllByRole } = render(<SearchFormSync />);
 
     setWindowLocation(`https://localhost:3000/search`);
@@ -139,5 +142,10 @@ describe('<SearchFormSync />', () => {
     });
 
     expect(forms.length).toEqual(2);
+    expect(document.querySelectorAll('#mobile-search-container')).toHaveLength(1);
+    expect(originalHost.isConnected).toBe(false);
+    expect(
+      document.getElementById('mobile-search-container').previousElementSibling,
+    ).toBe(precedingElement);
   });
 });

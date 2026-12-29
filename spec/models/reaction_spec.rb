@@ -1,8 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Reaction do
-  let(:user) { create(:user, registered_at: 20.days.ago) }
-  let(:article) { create(:article, user: user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil, registered_at: 20.days.ago)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:moderator, refind: true) { create(:user, :without_profile, :trusted, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: user) }
   let(:reaction) { build(:reaction, reactable: article, user: user) }
 
   def create(name, *traits, **options)
@@ -91,8 +98,12 @@ RSpec.describe Reaction do
   end
 
   describe "#skip_notification_for?" do
-    let(:receiver) { build(:user) }
-    let(:reaction) { build(:reaction, reactable: build(:article), user: nil) }
+    let(:receiver) { build_stubbed(:user) }
+    let(:reaction) do
+      build(:reaction, reactable: build_stubbed(:article, user: build_stubbed(:user),
+                                                          with_tags: false, with_main_image: false),
+                       user: nil)
+    end
 
     it "is normally false" do
       expect(reaction.skip_notification_for?(receiver)).to be(false)
@@ -183,7 +194,7 @@ RSpec.describe Reaction do
 
   context "when callbacks are called after create" do
     describe "field tests" do
-      let!(:user) { create(:user, :trusted) }
+      let(:user) { moderator }
 
       before do
         # making sure there are no other enqueued jobs from other tests
@@ -191,21 +202,18 @@ RSpec.describe Reaction do
       end
 
       it "enqueues a Users::RecordFieldTestEventWorker for giving a like to an article" do
-        article = create(:article, user: user)
         sidekiq_assert_enqueued_jobs(1, only: Users::RecordFieldTestEventWorker) do
           create(:reaction, reactable: article, user: user, category: "like")
         end
       end
 
       it "does not enqueue a Users::RecordFieldTestEventWorker for giving a privileged reaction to an article" do
-        article = create(:article, user: user)
         sidekiq_assert_enqueued_jobs(0, only: Users::RecordFieldTestEventWorker) do
           create(:reaction, reactable: article, user: user, category: "thumbsdown")
         end
       end
 
       it "does not enqueue a Users::RecordFieldTestEventWorker for giving a like to a comment" do
-        comment = create(:comment, user: user)
         sidekiq_assert_enqueued_jobs(0, only: Users::RecordFieldTestEventWorker) do
           create(:reaction, reactable: comment, user: user, category: "like")
         end
@@ -213,8 +221,7 @@ RSpec.describe Reaction do
     end
 
     describe "slack messages" do
-      let!(:user) { create(:user, :trusted) }
-      let!(:article) { create(:article, user: user) }
+      let(:user) { moderator }
 
       before do
         # making sure there are no other enqueued jobs from other tests
@@ -260,9 +267,9 @@ RSpec.describe Reaction do
 
     it "updates updated_at if the reactable is a comment" do
       updated_at = 1.day.ago
-      comment = create(:comment, commentable: article, updated_at: updated_at)
-      sidekiq_perform_enqueued_jobs do
-        reaction.update(reactable: comment)
+      comment.update_column(:updated_at, updated_at)
+      sidekiq_perform_enqueued_jobs(only: Reactions::UpdateRelevantScoresWorker) do
+        reaction.update!(reactable: comment)
       end
       expect(comment.reload.updated_at).to be > updated_at
     end
@@ -272,6 +279,7 @@ RSpec.describe Reaction do
     let!(:reaction) { create(:reaction, reactable: article, user: user) }
 
     it "enqueues ScoreCalcWorker, updates reactable, and busts reactable and article caches", :aggregate_failures do
+      allow(LiquidEmbedReference).to receive(:score_feed_target_for_article?).with(article.id).and_return(true)
       allow(Reactions::UpdateRelevantScoresWorker).to receive(:perform_async)
       allow(reaction).to receive(:bust_reactable_cache_without_delay).and_call_original
       allow(EdgeCache::BustArticle).to receive(:call)
@@ -286,7 +294,7 @@ RSpec.describe Reaction do
     end
 
     it "does not bust article if it is not the last public reaction" do
-      create(:reaction, reactable: article, user: create(:user))
+      create(:reaction, reactable: article, user: other_user)
       allow(EdgeCache::BustArticle).to receive(:call)
       reaction.destroy
       expect(EdgeCache::BustArticle).not_to have_received(:call)
@@ -294,17 +302,13 @@ RSpec.describe Reaction do
   end
 
   describe ".related_negative_reactions_for_user" do
-    let(:moderator) { create(:user, :trusted) }
-
     it "returns vomit reactions on user's articles" do
-      article = create(:article, user: user)
       reaction = create(:vomit_reaction, user: moderator, reactable: article)
 
       expect(described_class.related_negative_reactions_for_user(user).first.id).to eq(reaction.id)
     end
 
     it "returns vomit reactions on user's comments" do
-      comment = create(:comment, user: user)
       reaction = create(:vomit_reaction, user: moderator, reactable: comment)
 
       expect(described_class.related_negative_reactions_for_user(user).first.id).to eq(reaction.id)
@@ -318,10 +322,7 @@ RSpec.describe Reaction do
   end
 
   describe ".contradictory_mod_reactions" do
-    let(:moderator) { create(:user, :trusted) }
-
     it "returns the contradictary reactions related to the category passed in" do
-      article = create(:article, user: moderator)
       reaction = create(:vomit_reaction, user: moderator, reactable: article)
 
       expect(described_class.contradictory_mod_reactions(
@@ -335,14 +336,12 @@ RSpec.describe Reaction do
 
   describe ".readinglist_for_user finds reactions from given user" do
     before do
-      user.reactions.create(reactable: article, category: "readinglist")
-      comment = create(:comment)
-      user.reactions.create(reactable: comment, category: "readinglist")
+      user.reactions.create!(reactable: article, category: "readinglist")
+      user.reactions.create!(reactable: comment, category: "readinglist")
       article2 = create(:article)
-      user.reactions.create(reactable: article2, category: "like")
+      user.reactions.create!(reactable: article2, category: "like")
 
-      user2 = create(:user)
-      user2.reactions.create(reactable: article, category: "readinglist")
+      other_user.reactions.create!(reactable: article, category: "readinglist")
     end
 
     it "returns un-archived reactions on articles" do
@@ -351,17 +350,13 @@ RSpec.describe Reaction do
   end
 
   describe ".live_reactable" do
-    let(:moderator) { create(:user, :trusted) }
-
     it "returns reactions on articles where article is published" do
-      article = create(:article, published: true)
       reaction = create(:vomit_reaction, user: moderator, reactable: article)
 
       expect(described_class.live_reactable.to_a).to eq([reaction])
     end
 
     it "does not return reaction on articles where not published" do
-      article = create(:article)
       create(:vomit_reaction, user: moderator, reactable: article)
       article.update_column(:published, false)
 
@@ -369,22 +364,20 @@ RSpec.describe Reaction do
     end
 
     it "returns reactions on comments" do
-      comment = create(:comment)
       reaction = create(:vomit_reaction, user: moderator, reactable: comment)
 
       expect(described_class.live_reactable).to eq([reaction])
     end
 
     it "returns reactions to users" do
-      user = create(:user)
-      reaction = create(:vomit_reaction, user: moderator, reactable: user)
+      reaction = create(:vomit_reaction, user: moderator, reactable: other_user)
 
       expect(described_class.live_reactable.to_a).to eq([reaction])
     end
 
     it "does not return reactions to users who are deemed spam already" do
-      user = create(:user, username: "spam_400")
-      create(:vomit_reaction, user: moderator, reactable: user)
+      other_user.update_column(:username, "spam_400")
+      create(:vomit_reaction, user: moderator, reactable: other_user)
 
       expect(described_class.live_reactable.to_a).to eq([])
     end
@@ -439,7 +432,6 @@ RSpec.describe Reaction do
     end
 
     it "does not enqueue when reactable is not an Article" do
-      comment = create(:comment, commentable: article, user: user)
       allow(Articles::UpdateArticleActivityWorker).to receive(:perform_async)
       create(:reaction, reactable: comment, user: user, category: "like")
       expect(Articles::UpdateArticleActivityWorker).not_to have_received(:perform_async)
@@ -460,7 +452,6 @@ RSpec.describe Reaction do
     end
 
     it "does not enqueue the worker for non-article reactables" do
-      comment = create(:comment, commentable: article, user: user)
       allow(UpdateUserInterestEmbeddingWorker).to receive(:perform_async)
       create(:reaction, reactable: comment, user: user, category: "like")
       expect(UpdateUserInterestEmbeddingWorker).not_to have_received(:perform_async)
@@ -509,7 +500,6 @@ RSpec.describe Reaction do
     end
 
     it "does not enqueue the worker for non-article reactables" do
-      comment = create(:comment, commentable: article, user: user)
       allow(Users::UpdateUserReadingListActivityWorker).to receive(:perform_async)
       create(:reaction, reactable: comment, user: user, category: "readinglist")
       expect(Users::UpdateUserReadingListActivityWorker).not_to have_received(:perform_async)
@@ -517,7 +507,7 @@ RSpec.describe Reaction do
   end
 
   describe "when destroyed via reactable association" do
-    let(:reactor) { create(:user) }
+    let(:reactor) { other_user }
 
     before do
       create(:reaction, reactable: article, user: reactor, category: "like")

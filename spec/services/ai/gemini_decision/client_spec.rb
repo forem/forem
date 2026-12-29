@@ -164,7 +164,7 @@ RSpec.describe Ai::GeminiDecision::Client do
 
     audit = AiAudit.last
     expect(audit).to have_attributes(
-      ai_model: "google/gemini-decision-1",
+      ai_model: "google/gemini-decision-2",
       wrapper_object_class: "Ai::ArticleCheck",
       wrapper_object_version: Ai::ArticleCheck::VERSION,
       prompt_token_count: 300,
@@ -246,6 +246,23 @@ RSpec.describe Ai::GeminiDecision::Client do
     expect { client.evaluate(state: state, questions: {}) }.to raise_error(ArgumentError)
   end
 
+  it "sends OpenRouter multimodal image_url state parts when images are provided and omits data from AiAudit",
+     :aggregate_failures do
+    stub_success
+    image_part = { type: "image", data: "ZmFrZWJ5dGVz", mime_type: "image/jpeg", resolution: "low" }
+
+    client.evaluate(state: state, questions: questions, images: [image_part])
+
+    request = a_request(:post, endpoint).with do |req|
+      body = JSON.parse(req.body)
+      body["state"].is_a?(Array) &&
+        body["state"][0] == state.to_json &&
+        body["state"][1] == { "type" => "image_url", "image_url" => { "url" => "data:image/jpeg;base64,ZmFrZWJ5dGVz" } }
+    end
+    expect(request).to have_been_made.once
+    expect(AiAudit.last.request_body["state"][1]["image_url"]["url"]).to eq("[omitted]")
+  end
+
   context "with only GEMINI_API_KEY (Google's API directly)" do
     let(:google_endpoint) { "https://generativelanguage.googleapis.com/v1beta/decisions" }
 
@@ -272,6 +289,26 @@ RSpec.describe Ai::GeminiDecision::Client do
 
       expect { client.evaluate(state: state, questions: questions) }
         .to raise_error(Ai::Base::ProhibitedContentError)
+    end
+
+    it "normalizes Google image parts even if type is omitted and omits base64 data from AiAudit",
+       :aggregate_failures do
+      stub_request(:post, google_endpoint)
+        .to_return(status: 200, body: success_body, headers: { "Content-Type" => "application/json" })
+      image_part = { data: "ZmFrZWJ5dGVz", mime_type: "image/jpeg", resolution: "low" }
+
+      client.evaluate(state: state, questions: questions, images: [image_part])
+
+      request = a_request(:post, google_endpoint).with do |req|
+        body = JSON.parse(req.body)
+        body["input"].is_a?(Array) &&
+          body["input"][0] == { "type" => "text", "text" => state.to_json } &&
+          body["input"][1]["type"] == "image" &&
+          body["input"][1]["data"] == "ZmFrZWJ5dGVz"
+      end
+      expect(request).to have_been_made.once
+      expect(AiAudit.last.request_body["input"][1]["type"]).to eq("image")
+      expect(AiAudit.last.request_body["input"][1]["data"]).to eq("[omitted]")
     end
   end
 end

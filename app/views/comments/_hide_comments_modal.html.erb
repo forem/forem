@@ -1,5 +1,5 @@
 <div id="hide-comments-modal" class="hidden">
-  <%= form_with url: "/comments/hide", class: "hide-comments-modal__form", id: "hide-comments-modal__form", method: :patch, remote: true, html: { "data-type": "json" } do |f| %>
+  <%= form_with url: "/comments/hide", class: "hide-comments-modal__form", id: "hide-comments-modal__form", method: :patch, remote: true, authenticity_token: false, html: { "data-type": "json" } do |f| %>
     <div class="hide-comments-modal__content">
       <p class="pb-2">
         <%= t("views.comments.hider.description_html", permalink: link_to(t("views.comments.hider.permalink"), "#", id: "hide-comments-modal__comment-permalink")) %>

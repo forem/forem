@@ -168,11 +168,12 @@
     }
   }
 
-  // ApexCharts adds a 15px parent offset below the plot. Keep the same
+  // ApexCharts adds a 15px parent offset below the plot, and each chart card
+  // appends a collapsed data-table toggle (2.5rem + 1px border). Keep the same
   // space for a freshly mounted chart and for a subsequent period change.
   .charts-container {
     min-width: 0;
-    min-height: calc(335px + var(--su-2));
+    min-height: calc(335px + var(--su-2) + 2.5rem + 1px);
     overflow-x: clip;
     .analytics-loading { height: 335px !important; }
 
@@ -183,7 +184,7 @@
   }
 
   &:has(#infinity-button[aria-current]) .charts-container {
-    min-height: calc(335px + 115px + var(--su-2));
+    min-height: calc(335px + 115px + var(--su-2) + 2.5rem + 1px);
   }
 
   // Both lists already scroll independently. Reserve the same space for a
@@ -265,6 +266,26 @@
     border-radius: var(--dashboard-radius);
   }
   .crayons-table { overflow-wrap: anywhere; }
+
+  .analytics-chart-table {
+    border-top-color: var(--dashboard-line);
+
+    &__summary:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &__scroll {
+      border-color: var(--dashboard-line);
+    }
+
+    .crayons-table.analytics-chart-table__table {
+      overflow-wrap: normal;
+
+      :is(th, td):nth-child(2) {
+        width: auto;
+      }
+    }
+  }
 }
 
 .dashboard-heatmap {

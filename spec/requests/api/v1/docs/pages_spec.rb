@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "swagger_helper"
 
 # rubocop:disable RSpec/EmptyExampleGroup
@@ -6,14 +7,12 @@ require "swagger_helper"
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "api/v1/pages" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let!(:existing_page) { create(:page) }
-  let(:user) { api_secret.user }
+  before_all { RequestStore.clear! }
 
-  before do
-    user.add_role(:admin)
-  end
+  let_it_be(:user, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:existing_page, refind: true) { create(:page) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   path "/api/pages" do
     describe "get to view all pages" do

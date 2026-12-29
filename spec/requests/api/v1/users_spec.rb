@@ -1,14 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Users" do
-  let(:api_secret_user) { create(:user, :without_profile, profile_image: nil) }
-  let(:api_secret) { create(:api_secret, user: api_secret_user) }
+  let_it_be(:api_secret_user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: api_secret_user) }
+  let_it_be(:super_admin_user, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin_secret) { create(:api_secret, user: super_admin_user) }
   let(:headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
   let(:auth_headers) { headers.merge({ "api-key" => api_secret.secret }) }
   let(:listener) { :admin_api }
 
   describe "GET /api/users/:id" do
-    let(:user) do
+    let_it_be(:user, refind: true) do
       create(:user,
              profile_image: "",
              _skip_creating_profile: true,
@@ -135,8 +141,6 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "GET /api/users/me" do
-    let(:api_secret_user) { create(:user, profile_image: nil) }
-
     context "when unauthenticated or unauthorized" do
       it "returns unauthorized for missing, invalid, or malformed api keys", :aggregate_failures do
         get me_api_users_path, headers: headers
@@ -275,7 +279,7 @@ RSpec.describe "Api::V1::Users" do
       it "ignores Bearer headers when an api-key is present and rejects Bearer-only requests", :aggregate_failures do
         get me_api_users_path, headers: auth_headers.merge("Authorization" => "Bearer some.jwt.token")
         expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["id"]).to eq(api_secret.user.id)
+        expect(response.parsed_body["id"]).to eq(api_secret_user.id)
 
         get me_api_users_path, headers: auth_headers.merge("Authorization" => "Basic ignored, Bearer invalid")
         expect(response).to have_http_status(:ok)
@@ -286,14 +290,14 @@ RSpec.describe "Api::V1::Users" do
     end
 
     context "when request is authenticated" do
-      let(:user) { api_secret.user }
+      let(:user) { api_secret_user }
 
       it "returns the user payload with email, badges, non-spam followers, private access, and native parity",
          :aggregate_failures do
         user.update!(name: "Ada <Me> & Co.", created_at: Time.utc(2026, 1, 5, 8, 30, 0))
         user.setting.update_column(:display_email_on_profile, false)
         create(:badge_achievement, user: user)
-        create(:follow, followable: user, follower: create(:user, :without_profile, profile_image: nil))
+        create(:follow, followable: user, follower: super_admin_user)
         spam_follower = create(:user, :spam, :without_profile, profile_image: nil)
         create(:follow, followable: user, follower: spam_follower)
 
@@ -341,7 +345,7 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "GET /api/users/search", :aggregate_failures do
-    let(:user) { create(:user, profile_image: nil) }
+    let(:user) { api_secret_user }
 
     context "when unauthenticated or unauthorized" do
       it "returns unauthorized for missing, invalid, or non-admin api keys" do
@@ -358,7 +362,7 @@ RSpec.describe "Api::V1::Users" do
     end
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
+      let(:auth_headers) { headers.merge({ "api-key" => super_admin_secret.secret }) }
 
       it "finds a user by email without extra queries, returns 404 when missing, and matches Jbuilder natively" do
         get api_users_search_path, headers: auth_headers
@@ -417,11 +421,12 @@ RSpec.describe "Api::V1::Users" do
   end
 
   describe "PUT /api/users/:id/unpublish", :aggregate_failures do
-    let(:target_user) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:target_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    # Multi-record unpublish and notification cleanup live in spec/services/moderator/unpublish_all_articles_spec.rb.
     let(:target_articles) do
-      create_list(:article, 2, user: target_user, published: true, with_tags: false, with_main_image: false)
+      [create(:article, user: target_user, published: true, with_tags: false, with_main_image: false)]
     end
-    let(:target_comments) { create_list(:comment, 2, user: target_user, commentable: target_articles.first) }
+    let(:target_comments) { [create(:comment, user: target_user, commentable: target_articles.first)] }
 
     before { Audit::Subscribe.listen listener }
 
@@ -441,11 +446,11 @@ RSpec.describe "Api::V1::Users" do
     end
 
     context "when request is authenticated" do
-      before { api_secret.user.add_role(:super_admin) }
+      let(:auth_headers) { headers.merge({ "api-key" => super_admin_secret.secret }) }
 
       it "unpublishes articles and comments and records an audit log excluding prior inactive records" do
-        expect(target_articles.map(&:published?)).to contain_exactly(true, true)
-        expect(target_comments.map(&:deleted)).to contain_exactly(false, false)
+        expect(target_articles.map(&:published?)).to eq([true])
+        expect(target_comments.map(&:deleted)).to eq([false])
 
         # Pre-existing unpublished/deleted resources must not be included in the AuditLog trail.
         create(:article, user: target_user, published: false, with_tags: false, with_main_image: false)
@@ -456,13 +461,13 @@ RSpec.describe "Api::V1::Users" do
         end
 
         expect(response).to have_http_status(:no_content)
-        expect(target_articles.map { |a| a.reload.published? }).to contain_exactly(false, false)
-        expect(target_comments.map { |c| c.reload.deleted }).to contain_exactly(true, true)
+        expect(target_articles.map { |a| a.reload.published? }).to eq([false])
+        expect(target_comments.map { |c| c.reload.deleted }).to eq([true])
 
         log = AuditLog.last
         expect(log.category).to eq(AuditLog::ADMIN_API_AUDIT_LOG_CATEGORY)
         expect(log.data["action"]).to eq("api_user_unpublish")
-        expect(log.user_id).to eq(api_secret.user.id)
+        expect(log.user_id).to eq(super_admin_user.id)
         expect(log.data["target_article_ids"]).to match_array(target_articles.map(&:id))
         expect(log.data["target_comment_ids"]).to match_array(target_comments.map(&:id))
       end
@@ -479,7 +484,7 @@ RSpec.describe "Api::V1::Users" do
           put api_user_unpublish_path(id: target_user.id), headers: auth_headers
         end.to change(Note, :count).by(1)
         default_note = target_user.notes.last
-        expect(default_note.content).to eq("#{api_secret.user.username} requested unpublish all articles via API")
+        expect(default_note.content).to eq("#{super_admin_user.username} requested unpublish all articles via API")
         expect(default_note.reason).to eq("unpublish_all_articles")
       end
     end

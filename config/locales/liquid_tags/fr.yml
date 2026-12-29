@@ -81,6 +81,7 @@ fr:
       invalid_slug: Le nom de l'organisation n'est pas valide
       invalid_url: URL de l'organisation non valide
     page_tag:
+      embed_html_invalid_context: Les pages HTML intégrées ne peuvent pas être intégrées dans ce contexte
       invalid_page: URL ou chemin de page non valide ou inexistant
     parler_tag:
       invalid_parler_url: URL non valide de Parler

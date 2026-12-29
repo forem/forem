@@ -1,14 +1,16 @@
 import { h } from 'preact';
-import { render } from '@testing-library/preact';
+import { fireEvent, render, within } from '@testing-library/preact';
 import { axe } from 'jest-axe';
 import fetch from 'jest-fetch-mock';
 import { ReadingList } from '../readingList';
 
 describe('<ReadingList />', () => {
-  beforeAll(() => {
+  let csrfMeta;
+
+  beforeEach(() => {
     global.window.matchMedia = jest.fn((query) => {
       return {
-        matches: false,
+        matches: query.includes('min-width'),
         media: query,
         addListener: jest.fn(),
         removeListener: jest.fn(),
@@ -31,6 +33,7 @@ describe('<ReadingList />', () => {
             path: '/bobbytables/what-s-in-your-database-2d3f',
             readable_publish_date_string: 'Jun 22',
             reading_time: 0,
+            tag_list: ['css', 'discuss'],
             tags: [
               {
                 name: 'css',
@@ -58,11 +61,18 @@ describe('<ReadingList />', () => {
   beforeEach(() => {
     global.fetch = fetch;
     global.getCsrfToken = jest.fn(() => 'this-is-a-csrf-token');
+    csrfMeta = document.createElement('meta');
+    csrfMeta.name = 'csrf-token';
+    csrfMeta.content = 'this-is-a-csrf-token';
+    document.head.appendChild(csrfMeta);
+    window.history.replaceState(null, null, '/readinglist');
   });
 
   afterEach(() => {
     delete global.fetch;
     delete global.getCsrfToken;
+    csrfMeta.remove();
+    window.history.replaceState(null, null, '/');
   });
 
   it('should have no a11y violations', async () => {
@@ -72,5 +82,44 @@ describe('<ReadingList />', () => {
     const results = await axe(container);
 
     expect(results).toHaveNoViolations();
+  });
+
+  it('keeps the archive path when selecting and clearing a tag', async () => {
+    window.history.replaceState(null, null, '/readinglist/archive');
+    fetch.mockResponse(getMockResponse());
+    const { getByRole, findByText } = render(
+      <ReadingList availableTags={[]} statusView="archived" />,
+    );
+    const filters = within(getByRole('navigation', { name: 'Filter by tag' }));
+
+    fireEvent.click(await filters.findByRole('link', { name: '#discuss' }));
+    expect(window.location.pathname).toBe('/readinglist/archive');
+    expect(window.location.search).toBe('?selectedTag=discuss');
+
+    await findByText("What's in your database?");
+    fireEvent.click(filters.getByRole('link', { name: 'All tags' }));
+    expect(window.location.pathname).toBe('/readinglist/archive');
+    expect(window.location.search).toBe('');
+    await findByText("What's in your database?");
+  });
+
+  it('keeps the selected tag in the URL when switching views', async () => {
+    fetch.mockResponse(getMockResponse());
+    const { getByRole, findByText } = render(<ReadingList availableTags={[]} />);
+    const filters = within(getByRole('navigation', { name: 'Filter by tag' }));
+
+    fireEvent.click(await filters.findByRole('link', { name: '#discuss' }));
+    expect(window.location.search).toBe('?selectedTag=discuss');
+    await findByText("What's in your database?");
+
+    fireEvent.click(getByRole('link', { name: 'View archive' }));
+    expect(window.location.pathname).toBe('/readinglist/archive');
+    expect(window.location.search).toBe('?selectedTag=discuss');
+    await findByText("What's in your database?");
+
+    fireEvent.click(getByRole('link', { name: 'View reading list' }));
+    expect(window.location.pathname).toBe('/readinglist');
+    expect(window.location.search).toBe('?selectedTag=discuss');
+    await findByText("What's in your database?");
   });
 });

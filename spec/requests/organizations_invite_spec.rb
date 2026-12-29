@@ -1,9 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organizations Invite" do
-  let(:admin_user) { create(:user, :without_profile, profile_image: nil) }
-  let(:organization) { create(:organization) }
-  let(:invited_user) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:admin_user, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |user|
+      create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+    end
+  end
+  let_it_be(:invited_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def seed_pending_invitations(count, base_time:, step: 1.minute)
     now = Time.current
@@ -34,7 +42,6 @@ RSpec.describe "Organizations Invite" do
     let(:invitations_settings_path) { organization_settings_path(organization.slug, anchor: "section-invitations") }
 
     def sign_in_org_admin
-      create(:organization_membership, user: admin_user, organization: organization, type_of_user: "admin")
       sign_in admin_user
     end
 
@@ -130,7 +137,7 @@ RSpec.describe "Organizations Invite" do
     end
 
     context "when user is not authorized" do
-      let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+      let(:regular_user) { other_user }
 
       before do
         sign_in regular_user
@@ -201,7 +208,6 @@ RSpec.describe "Organizations Invite" do
         expect(response).to redirect_to(root_path)
         expect(flash[:error]).to include("Invalid")
 
-        other_user = create(:user, :without_profile, profile_image: nil)
         sign_in other_user
         get organization_confirm_invitation_path(token: pending_membership.invitation_token)
         expect(response).to redirect_to(root_path)

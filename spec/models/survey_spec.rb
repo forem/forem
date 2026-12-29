@@ -1,11 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe Survey, type: :model do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey, allow_resubmission: true) }
-  let(:poll1) { create(:poll, survey: survey, type_of: :single_choice) }
-  let(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
-  let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
+# rubocop:disable RSpec/NestedGroups
+RSpec.describe Survey do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:survey, refind: true) { create(:survey, allow_resubmission: true) }
+  let_it_be(:poll1, refind: true) { create(:poll, survey: survey, type_of: :single_choice) }
+  let_it_be(:poll2, refind: true) { create(:poll, survey: survey, type_of: :text_input) }
+  let_it_be(:option1, refind: true) { create(:poll_option, poll: poll1, markdown: "Option 1") }
 
   describe "private drafts" do
     include ActiveSupport::Testing::TimeHelpers
@@ -111,7 +116,6 @@ RSpec.describe Survey, type: :model do
 
   describe "#to_param" do
     it "returns id" do
-      survey = create(:survey)
       expect(survey.to_param).to eq(survey.id.to_s)
     end
   end
@@ -129,9 +133,6 @@ RSpec.describe Survey, type: :model do
 
     context "when user has responded to some polls but not all" do
       before do
-        # Ensure polls are created
-        expect(poll1).to be_persisted
-        expect(poll2).to be_persisted
         create(:poll_vote, user: user, poll: poll1, poll_option: option1, session_start: 1)
       end
 
@@ -188,8 +189,6 @@ RSpec.describe Survey, type: :model do
 
   describe "#can_user_submit?" do
     context "when allow_resubmission is true" do
-      let(:survey) { create(:survey, allow_resubmission: true) }
-
       it "always returns true" do
         expect(survey.can_user_submit?(user)).to be true
       end
@@ -203,7 +202,7 @@ RSpec.describe Survey, type: :model do
     end
 
     context "when allow_resubmission is false" do
-      let(:survey) { create(:survey, allow_resubmission: false) }
+      before { survey.update!(allow_resubmission: false) }
 
       context "when user has not completed the survey" do
         it "returns true" do
@@ -438,3 +437,4 @@ RSpec.describe Survey, type: :model do
     end
   end
 end
+# rubocop:enable RSpec/NestedGroups
