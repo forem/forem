@@ -1,14 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe ScheduledAutomation, type: :model do
-  let(:bot) { create(:user, type_of: :community_bot) }
+RSpec.describe ScheduledAutomation do
+  let_it_be(:bot) do
+    RequestStore.clear!
+    create(:user, type_of: :community_bot)
+  end
+
+  def build_automation(**attrs)
+    build(:scheduled_automation, user: bot, **attrs)
+  end
 
   describe "associations" do
     it { is_expected.to belong_to(:user) }
   end
 
   describe "validations" do
-    subject { build(:scheduled_automation, user: bot) }
+    subject(:automation) { build(:scheduled_automation, user: bot) }
 
     it { is_expected.to validate_presence_of(:frequency) }
     it { is_expected.to validate_presence_of(:action) }
@@ -16,12 +24,16 @@ RSpec.describe ScheduledAutomation, type: :model do
     it { is_expected.to validate_presence_of(:state) }
 
     it { is_expected.to validate_inclusion_of(:frequency).in_array(%w[daily weekly hourly custom_interval]) }
-    it { is_expected.to validate_inclusion_of(:action).in_array(%w[create_draft publish_article award_first_org_post_badge]) }
     it { is_expected.to validate_inclusion_of(:state).in_array(%w[active running completed failed]) }
 
+    it "validates inclusion of action" do
+      expect(automation).to validate_inclusion_of(:action)
+        .in_array(%w[create_draft publish_article award_first_org_post_badge])
+    end
+
     context "when user is not a community bot or admin" do
-      let(:regular_user) { create(:user, type_of: :member) }
-      
+      let(:regular_user) { build_stubbed(:user, type_of: :member) }
+
       it "is invalid" do
         automation = build(:scheduled_automation, user: regular_user)
         expect(automation).not_to be_valid
@@ -31,7 +43,7 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     context "when user is an admin" do
       let(:admin_user) { create(:user, :super_admin) }
-      
+
       it "is valid" do
         automation = build(:scheduled_automation, user: admin_user)
         expect(automation).to be_valid
@@ -48,20 +60,15 @@ RSpec.describe ScheduledAutomation, type: :model do
 
   describe "frequency_config normalization" do
     it "converts string values to integers before validation" do
-      automation = build(:scheduled_automation,
-                        user: bot,
-                        frequency: "daily",
-                        frequency_config: { "hour" => "9", "minute" => "30" })
+      automation = build_automation(frequency: "daily", frequency_config: { "hour" => "9", "minute" => "30" })
       expect(automation).to be_valid
       expect(automation.frequency_config["hour"]).to eq(9)
       expect(automation.frequency_config["minute"]).to eq(30)
     end
 
     it "keeps integer values as integers" do
-      automation = build(:scheduled_automation,
-                        user: bot,
-                        frequency: "weekly",
-                        frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 0 })
+      automation = build_automation(frequency: "weekly",
+                                    frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 0 })
       expect(automation).to be_valid
       expect(automation.frequency_config["day_of_week"]).to eq(5)
       expect(automation.frequency_config["hour"]).to eq(9)
@@ -77,10 +84,8 @@ RSpec.describe ScheduledAutomation, type: :model do
     end
 
     it "handles mixed integer and string values" do
-      automation = build(:scheduled_automation,
-                        user: bot,
-                        frequency: "weekly",
-                        frequency_config: { "day_of_week" => "5", "hour" => 9, "minute" => "0" })
+      automation = build_automation(frequency: "weekly",
+                                    frequency_config: { "day_of_week" => "5", "hour" => 9, "minute" => "0" })
       expect(automation).to be_valid
       expect(automation.frequency_config["day_of_week"]).to eq(5)
       expect(automation.frequency_config["hour"]).to eq(9)
@@ -91,27 +96,18 @@ RSpec.describe ScheduledAutomation, type: :model do
   describe "frequency_config validations" do
     context "with hourly frequency" do
       it "is valid with correct minute" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "hourly", 
-                          frequency_config: { "minute" => 30 })
+        automation = build_automation(frequency: "hourly", frequency_config: { "minute" => 30 })
         expect(automation).to be_valid
       end
 
       it "is invalid without minute" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "hourly", 
-                          frequency_config: {})
+        automation = build_automation(frequency: "hourly", frequency_config: {})
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("must include 'minute' for hourly frequency")
       end
 
       it "is invalid with minute out of range" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "hourly", 
-                          frequency_config: { "minute" => 60 })
+        automation = build_automation(frequency: "hourly", frequency_config: { "minute" => 60 })
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("minute must be an integer between 0 and 59")
       end
@@ -119,27 +115,18 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     context "with daily frequency" do
       it "is valid with correct hour and minute" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "daily", 
-                          frequency_config: { "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "daily", frequency_config: { "hour" => 9, "minute" => 30 })
         expect(automation).to be_valid
       end
 
       it "is invalid without hour" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "daily", 
-                          frequency_config: { "minute" => 30 })
+        automation = build_automation(frequency: "daily", frequency_config: { "minute" => 30 })
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("must include 'hour' for daily frequency")
       end
 
       it "is invalid with hour out of range" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "daily", 
-                          frequency_config: { "hour" => 24, "minute" => 30 })
+        automation = build_automation(frequency: "daily", frequency_config: { "hour" => 24, "minute" => 30 })
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("hour must be an integer between 0 and 23")
       end
@@ -147,55 +134,43 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     context "with weekly frequency" do
       it "is valid with correct day_of_week, hour, and minute" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "weekly", 
-                          frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "weekly",
+                                      frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 30 })
         expect(automation).to be_valid
       end
 
       it "is invalid without day_of_week" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "weekly", 
-                          frequency_config: { "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "weekly", frequency_config: { "hour" => 9, "minute" => 30 })
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("must include 'day_of_week' for weekly frequency")
       end
 
       it "is invalid with day_of_week out of range" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "weekly", 
-                          frequency_config: { "day_of_week" => 7, "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "weekly",
+                                      frequency_config: { "day_of_week" => 7, "hour" => 9, "minute" => 30 })
         expect(automation).not_to be_valid
-        expect(automation.errors[:frequency_config]).to include("day_of_week must be an integer between 0 (Sunday) and 6 (Saturday)")
+        expect(automation.errors[:frequency_config])
+          .to include("day_of_week must be an integer between 0 (Sunday) and 6 (Saturday)")
       end
     end
 
     context "with custom_interval frequency" do
       it "is valid with correct interval_days, hour, and minute" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "custom_interval", 
-                          frequency_config: { "interval_days" => 7, "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "custom_interval",
+                                      frequency_config: { "interval_days" => 7, "hour" => 9, "minute" => 30 })
         expect(automation).to be_valid
       end
 
       it "is invalid without interval_days" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "custom_interval", 
-                          frequency_config: { "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "custom_interval", frequency_config: { "hour" => 9, "minute" => 30 })
         expect(automation).not_to be_valid
-        expect(automation.errors[:frequency_config]).to include("must include 'interval_days' for custom_interval frequency")
+        expect(automation.errors[:frequency_config])
+          .to include("must include 'interval_days' for custom_interval frequency")
       end
 
       it "is invalid with interval_days less than 1" do
-        automation = build(:scheduled_automation, 
-                          user: bot, 
-                          frequency: "custom_interval", 
-                          frequency_config: { "interval_days" => 0, "hour" => 9, "minute" => 30 })
+        automation = build_automation(frequency: "custom_interval",
+                                      frequency_config: { "interval_days" => 0, "hour" => 9, "minute" => 30 })
         expect(automation).not_to be_valid
         expect(automation.errors[:frequency_config]).to include("interval_days must be a positive integer")
       end
@@ -203,12 +178,12 @@ RSpec.describe ScheduledAutomation, type: :model do
   end
 
   describe "scopes" do
-    let!(:enabled_automation) { create(:scheduled_automation, user: bot, enabled: true) }
-    let!(:disabled_automation) { create(:scheduled_automation, user: bot, enabled: false) }
-    let!(:active_automation) { create(:scheduled_automation, user: bot, state: "active") }
-    let!(:running_automation) { create(:scheduled_automation, user: bot, state: "running") }
-    let!(:due_automation) { create(:scheduled_automation, user: bot, next_run_at: 5.minutes.ago) }
-    let!(:future_automation) { create(:scheduled_automation, user: bot, next_run_at: 5.minutes.from_now) }
+    let_it_be(:enabled_automation) { create(:scheduled_automation, user: bot, enabled: true) }
+    let_it_be(:disabled_automation) { create(:scheduled_automation, user: bot, enabled: false) }
+    let_it_be(:active_automation) { create(:scheduled_automation, user: bot, state: "active") }
+    let_it_be(:running_automation) { create(:scheduled_automation, user: bot, state: "running") }
+    let_it_be(:due_automation) { create(:scheduled_automation, user: bot, next_run_at: 5.minutes.ago) }
+    let_it_be(:future_automation) { create(:scheduled_automation, user: bot, next_run_at: 5.minutes.from_now) }
 
     describe ".enabled" do
       it "returns only enabled automations" do
@@ -238,12 +213,7 @@ RSpec.describe ScheduledAutomation, type: :model do
     let(:base_time) { Time.zone.parse("2024-01-15 10:30:00") }
 
     context "with hourly frequency" do
-      let(:automation) do
-        build(:scheduled_automation, 
-              user: bot, 
-              frequency: "hourly", 
-              frequency_config: { "minute" => 15 })
-      end
+      let(:automation) { build_automation(frequency: "hourly", frequency_config: { "minute" => 15 }) }
 
       it "calculates next run at the specified minute of the current hour" do
         next_run = automation.calculate_next_run_time(base_time)
@@ -258,12 +228,7 @@ RSpec.describe ScheduledAutomation, type: :model do
     end
 
     context "with daily frequency" do
-      let(:automation) do
-        build(:scheduled_automation, 
-              user: bot, 
-              frequency: "daily", 
-              frequency_config: { "hour" => 9, "minute" => 0 })
-      end
+      let(:automation) { build_automation(frequency: "daily", frequency_config: { "hour" => 9, "minute" => 0 }) }
 
       it "calculates next run at the specified time today" do
         base_time = Time.zone.parse("2024-01-15 08:00:00")
@@ -280,10 +245,8 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     context "with weekly frequency" do
       let(:automation) do
-        build(:scheduled_automation, 
-              user: bot, 
-              frequency: "weekly", 
-              frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 0 }) # Friday
+        # Friday
+        build_automation(frequency: "weekly", frequency_config: { "day_of_week" => 5, "hour" => 9, "minute" => 0 })
       end
 
       it "calculates next run on the specified day of week" do
@@ -305,10 +268,8 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     context "with custom_interval frequency" do
       let(:automation) do
-        build(:scheduled_automation, 
-              user: bot, 
-              frequency: "custom_interval", 
-              frequency_config: { "interval_days" => 7, "hour" => 9, "minute" => 0 })
+        build_automation(frequency: "custom_interval",
+                         frequency_config: { "interval_days" => 7, "hour" => 9, "minute" => 0 })
       end
 
       it "calculates next run based on interval from last run" do
@@ -338,7 +299,7 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     it "updates state to running" do
       expect { automation.mark_as_running! }
-        .to change { automation.state }.from("active").to("running")
+        .to change(automation, :state).from("active").to("running")
     end
   end
 
@@ -348,9 +309,9 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     it "updates state to active and sets next run time" do
       expect { automation.mark_as_completed!(next_run_time) }
-        .to change { automation.state }.from("running").to("active")
-        .and change { automation.last_run_at }.from(nil)
-        .and change { automation.next_run_at }
+        .to change(automation, :state).from("running").to("active")
+        .and change(automation, :last_run_at).from(nil)
+        .and change(automation, :next_run_at)
 
       expect(automation.next_run_at).to be_within(1.second).of(next_run_time)
     end
@@ -361,17 +322,13 @@ RSpec.describe ScheduledAutomation, type: :model do
 
     it "updates state to failed" do
       expect { automation.mark_as_failed! }
-        .to change { automation.state }.from("running").to("failed")
+        .to change(automation, :state).from("running").to("failed")
     end
   end
 
   describe "#set_next_run_time!" do
     let(:automation) do
-      build(:scheduled_automation, 
-            user: bot, 
-            frequency: "daily", 
-            frequency_config: { "hour" => 9, "minute" => 0 },
-            next_run_at: nil)
+      build_automation(frequency: "daily", frequency_config: { "hour" => 9, "minute" => 0 }, next_run_at: nil)
     end
 
     it "sets the next run time if not already set" do
@@ -385,10 +342,9 @@ RSpec.describe ScheduledAutomation, type: :model do
       automation.next_run_at = 1.day.from_now
       automation.save!
       original_time = automation.next_run_at
-      
+
       automation.set_next_run_time!
       expect(automation.next_run_at).to eq(original_time)
     end
   end
 end
-

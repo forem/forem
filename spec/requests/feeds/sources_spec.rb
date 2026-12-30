@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Feeds::Sources" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:other_user) { create(:user) }
 
   before do
     allow(Feeds::ValidateUrl).to receive(:call).and_return(true)
@@ -64,7 +69,7 @@ RSpec.describe "Feeds::Sources" do
   end
 
   describe "PATCH /feeds/sources/:id" do
-    let!(:source) { create(:feed_source, user: user, name: "Old Name") }
+    let(:source) { create(:feed_source, user: user, name: "Old Name") }
 
     it "updates the feed source" do
       patch feeds_source_path(source), params: { feeds_source: { name: "New Name" } }
@@ -75,7 +80,7 @@ RSpec.describe "Feeds::Sources" do
     end
 
     it "prevents updating another user's source" do
-      other_source = create(:feed_source, user: create(:user))
+      other_source = create(:feed_source, user: other_user)
 
       expect do
         patch feeds_source_path(other_source), params: { feeds_source: { name: "Hacked" } }
@@ -84,9 +89,9 @@ RSpec.describe "Feeds::Sources" do
   end
 
   describe "DELETE /feeds/sources/:id" do
-    let!(:source) { create(:feed_source, user: user) }
-
     it "deletes the feed source" do
+      source = create(:feed_source, user: user)
+
       expect do
         delete feeds_source_path(source)
       end.to change(user.feed_sources, :count).by(-1)
@@ -96,7 +101,7 @@ RSpec.describe "Feeds::Sources" do
     end
 
     it "prevents deleting another user's source" do
-      other_source = create(:feed_source, user: create(:user))
+      other_source = create(:feed_source, user: other_user)
 
       expect do
         delete feeds_source_path(other_source)
