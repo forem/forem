@@ -1,20 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ForemTag do
   subject(:forem_tag) { described_class }
 
-  let(:article) { create(:article) }
-  let(:comment) do
-    create(:comment, commentable: article, user: user, body_markdown: "TheComment")
-  end
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment) { create(:comment, commentable: article, user: user, body_markdown: "TheComment") }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:podcast, refind: true) { create(:podcast) }
+  let_it_be(:podcast_episode) { create(:podcast_episode, podcast: podcast) }
+  let_it_be(:tag) { create(:tag) }
   let(:parse_context) { { source: article, user: user } }
-  let(:podcast) { create(:podcast) }
-  let(:podcast_episode) do
-    create(:podcast_episode, podcast_id: podcast.id)
-  end
-  let(:tag) { create(:tag) }
-  let(:user) { create(:user) }
 
   it "returns StandardError for Forem link that lacks a LiquidTag" do
     invalid_link = "#{URL.url}/terms-of-service"
@@ -37,7 +36,6 @@ RSpec.describe ForemTag do
       expect(described_class.determine_klass(link_url)).to eq(LinkTag)
     end
 
-
     it "returns OrganizationTag if organization profile link" do
       org_url = "#{URL.url}/#{organization.slug}"
 
@@ -51,9 +49,8 @@ RSpec.describe ForemTag do
     end
 
     it "returns LinkTag rather than PodcastTag for an unpublished podcast" do
-      unpublished_podcast = create(:podcast, published: false)
-      episode = create(:podcast_episode, podcast: unpublished_podcast)
-      episode_url = "#{URL.url}/#{unpublished_podcast.slug}/#{episode.slug}"
+      podcast.update_columns(published: false)
+      episode_url = "#{URL.url}/#{podcast.slug}/#{podcast_episode.slug}"
 
       expect(described_class.determine_klass(episode_url)).to eq(LinkTag)
     end

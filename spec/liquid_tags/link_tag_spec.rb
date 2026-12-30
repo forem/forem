@@ -1,22 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe LinkTag, type: :liquid_tag do
-  let(:user) { create(:user, username: "username45", name: "Chase Danger", profile_image: nil) }
-  let(:article) do
-    create(:article, user_id: user.id, title: "test this please", tags: "html, rss, css")
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, username: "username45", name: "Chase Danger", profile_image: nil)
   end
-  let(:org) { create(:organization) }
-  let(:org_user) do
-    user = create(:user)
-    build_stubbed(:organization_membership, user: user, organization: org)
-    user
+  let_it_be(:article, refind: true) do
+    create(:article, user_id: user.id, title: "test this please", tags: "html, rss, css", with_main_image: false)
   end
-  let(:org_article) do
+  let_it_be(:org) { create(:organization) }
+  let_it_be(:org_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:org_article, refind: true) do
     create(:article, user_id: org_user.id, title: "test this please", tags: "html, ruby, js",
-                     organization_id: org.id)
-  end
-  let(:escaped_article) do
-    create(:article, user_id: user.id, title: "Hello & Hi <3 <script>", tags: "tag")
+                     organization_id: org.id, with_main_image: false)
   end
 
   def generate_new_liquid(slug:)
@@ -114,15 +112,15 @@ RSpec.describe LinkTag, type: :liquid_tag do
   end
 
   it "escapes title" do
+    escaped_article = article.tap { |a| a.update_columns(title: "Hello & Hi <3 <script>") }
     liquid = generate_new_liquid(slug: "/#{user.username}/#{escaped_article.slug}/")
     assert_link_tag_renders(liquid.render, escaped_article)
   end
 
   context "when the article author is a community leader" do
-    let(:leader) { create(:user, :community_leader_level_2) }
-    let(:leader_article) { create(:article, user: leader) }
-
     before do
+      user.add_role(:community_leader_level_2)
+      article.save!
       FeatureFlag.add(:community_favorites)
       FeatureFlag.enable(:community_favorites)
     end
@@ -132,14 +130,14 @@ RSpec.describe LinkTag, type: :liquid_tag do
     end
 
     it "renders the community leader icon" do
-      liquid = generate_new_liquid(slug: "/#{leader.username}/#{leader_article.slug}")
+      liquid = generate_new_liquid(slug: "/#{user.username}/#{article.slug}")
       expect(liquid.render).to include(%(class="community-leader-icon"))
     end
   end
 
   context "when the article is not published" do
     it "renders the missing message for an unpublished user article" do
-      draft = create(:article, user_id: user.id, title: "Draft User Article", published: false)
+      draft = article.tap { |a| a.update_columns(title: "Draft User Article", published: false) }
       rendered = generate_new_liquid(slug: "#{user.username}/#{draft.slug}").render
 
       expect(rendered).to include("Post not found or has been removed.")
@@ -147,8 +145,7 @@ RSpec.describe LinkTag, type: :liquid_tag do
     end
 
     it "renders the missing message for a scheduled user article" do
-      scheduled = create(:article, user_id: user.id, title: "Scheduled Article", published: true,
-                                   published_at: 2.days.from_now)
+      scheduled = article.tap { |a| a.update_columns(title: "Scheduled Article", published_at: 2.days.from_now) }
       rendered = generate_new_liquid(slug: "#{user.username}/#{scheduled.slug}").render
 
       expect(rendered).to include("Post not found or has been removed.")
@@ -156,8 +153,7 @@ RSpec.describe LinkTag, type: :liquid_tag do
     end
 
     it "renders the missing message for an unpublished organization article" do
-      org_draft = create(:article, user_id: org_user.id, organization_id: org.id,
-                                   title: "Draft Org Article", published: false)
+      org_draft = org_article.tap { |a| a.update_columns(title: "Draft Org Article", published: false) }
       rendered = generate_new_liquid(slug: "#{org.slug}/#{org_draft.slug}").render
 
       expect(rendered).to include("Post not found or has been removed.")
