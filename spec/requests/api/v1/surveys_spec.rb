@@ -2,6 +2,7 @@ require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Surveys" do
+  before_all { RequestStore.clear! }
   let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let_it_be(:api_secret) { create(:api_secret, user: user) }
   let_it_be(:voters) { create_list(:user, 3, :without_profile, profile_image: nil) }
@@ -231,7 +232,7 @@ RSpec.describe "Api::V1::Surveys" do
 
         get poll_votes_api_survey_path(survey.id), params: { per_page: 2 }, headers: auth_headers
         expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.size).to eq(2)
+        expect(response.parsed_body.pluck("id")).to eq([first_vote.id, second_vote.id])
 
         get poll_votes_api_survey_path(survey.id),
             params: { after: first_vote.id },
@@ -297,7 +298,7 @@ RSpec.describe "Api::V1::Surveys" do
 
         get poll_text_responses_api_survey_path(survey.id), params: { per_page: 2 }, headers: auth_headers
         expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.size).to eq(2)
+        expect(response.parsed_body.pluck("id")).to eq([first_response.id, second_response.id])
 
         get poll_text_responses_api_survey_path(survey.id),
             params: { after: first_response.id },

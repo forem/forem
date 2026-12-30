@@ -1,12 +1,12 @@
 require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
 
-# Shared empty-state/404 read cases for Api::SurveysController live in spec/requests/api/v1/surveys_spec.rb.
+# Shared read/filter/pagination/404 matrices live in api/v1/surveys_spec.rb; V0 covers routing, Warning, and writes.
 RSpec.describe "Api::V0::Surveys" do
+  before_all { RequestStore.clear! }
   let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let_it_be(:api_secret) { create(:api_secret, user: user) }
   let_it_be(:voter) { create(:user, :without_profile, profile_image: nil) }
-  let_it_be(:other_voter) { create(:user, :without_profile, profile_image: nil) }
   let(:auth_headers) { { "api-key" => api_secret.secret } }
 
   describe "GET /api/surveys" do
@@ -27,27 +27,17 @@ RSpec.describe "Api::V0::Surveys" do
     context "when authenticated" do
       before { user.add_role(:admin) }
 
-      it "returns surveys with expected fields, filters by active status, and paginates", :aggregate_failures do
-        create(:survey, active: true, title: "Active Survey")
-        create(:survey, active: false, title: "Inactive Survey")
+      it "dispatches V0 read endpoints with deprecation headers and V0 Jbuilder views", :aggregate_failures do
+        survey = create(:survey, active: true, title: "Active Survey")
+        poll = create(:poll, survey: survey, article: nil)
+        text_poll = create(:poll, :text_input, survey: survey, article: nil, position: 1)
+        create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voter)
+        create(:poll_text_response, poll: text_poll, user: voter, text_content: "Great survey!")
 
         get api_surveys_path, headers: auth_headers
         expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response.size).to eq(2)
-
-        get api_surveys_path, params: { active: true }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.pluck("title")).to eq(["Active Survey"])
-
-        get api_surveys_path, params: { active: false }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.pluck("title")).to eq(["Inactive Survey"])
-
-        get api_surveys_path, params: { per_page: 1 }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.size).to eq(1)
+        expect(controller).to be_a(Api::V0::SurveysController)
+        expect(response.headers["Warning"]).to include("V0 (beta) API")
 
         survey_json = response.parsed_body.first
         expect(survey_json).to include(
@@ -55,121 +45,26 @@ RSpec.describe "Api::V0::Surveys" do
           "display_title", "allow_resubmission",
           "survey_type_of", "created_at", "updated_at"
         )
-      end
-    end
-  end
-
-  describe "GET /api/surveys/:id_or_slug" do
-    context "when unauthenticated" do
-      it "returns unauthorized" do
-        get api_survey_path(1)
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated but not admin" do
-      it "returns unauthorized" do
-        get api_survey_path(1), headers: auth_headers
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated" do
-      before { user.add_role(:admin) }
-
-      let(:survey) { create(:survey, title: "Test Survey") }
-      let(:poll) do
-        create(:poll, survey: survey, article: nil, prompt_markdown: "What do you think?")
-      end
-
-      it "returns survey by slug, old_slug, and when inactive", :aggregate_failures do
-        get api_survey_path(survey.slug), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response["id"]).to eq(survey.id)
-
-        old_slug = survey.slug
-        survey.update!(slug: "new-slug-#{SecureRandom.hex(4)}")
-
-        get api_survey_path(old_slug), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["id"]).to eq(survey.id)
-
-        survey.update!(active: false)
 
         get api_survey_path(survey.id), headers: auth_headers
         expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response["id"]).to eq(survey.id)
-        expect(json_response["active"]).to be(false)
-      end
-
-      it "returns survey by id with nested polls and options and expected fields", :aggregate_failures do
-        poll
-        get api_survey_path(survey.id), headers: auth_headers
-        expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response["id"]).to eq(survey.id)
-        expect(json_response["title"]).to eq("Test Survey")
-        expect(json_response["polls"]).to be_an(Array)
-        expect(json_response["polls"].size).to eq(1)
-
-        option_json = response.parsed_body.dig("polls", 0, "poll_options", 0)
-        expect(option_json).to include(
-          "id", "markdown", "processed_html", "position",
-          "poll_votes_count", "supplementary_text"
-        )
-
-        poll_json = response.parsed_body["polls"].first
+        poll_json = response.parsed_body.fetch("polls").first
         expect(poll_json["id"]).to eq(poll.id)
-        expect(poll_json["prompt_markdown"]).to eq("What do you think?")
-        expect(poll_json["poll_options"]).to be_an(Array)
-        expect(poll_json["poll_options"].size).to eq(poll.poll_options.count)
         expect(poll_json).to include(
           "id", "prompt_markdown", "prompt_html", "type_of",
           "position", "poll_votes_count", "poll_skips_count",
           "poll_options_count", "scale_min", "scale_max",
           "poll_type_of", "created_at", "updated_at"
         )
-      end
-    end
-  end
-
-  describe "GET /api/surveys/:id_or_slug/poll_votes" do
-    context "when unauthenticated" do
-      it "returns unauthorized" do
-        get poll_votes_api_survey_path(1)
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated but not admin" do
-      it "returns unauthorized" do
-        get poll_votes_api_survey_path(1), headers: auth_headers
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated" do
-      let(:survey) { create(:survey) }
-      let(:poll) { create(:poll, survey: survey, article: nil) }
-
-      before { user.add_role(:admin) }
-
-      it "returns poll votes with expected fields, paginates, and filters by after", :aggregate_failures do
-        first_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: voter)
-        second_vote = create(:poll_vote, poll: poll, poll_option: poll.poll_options.first, user: other_voter)
+        option_json = poll_json.fetch("poll_options").first
+        expect(option_json["id"]).to eq(poll.poll_options.first.id)
+        expect(option_json).to include(
+          "type_of", "id", "markdown", "processed_html", "position",
+          "poll_votes_count", "supplementary_text"
+        )
 
         get poll_votes_api_survey_path(survey.id), headers: auth_headers
         expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response).to be_an(Array)
-        expect(json_response.size).to eq(2)
-
         vote_json = response.parsed_body.first
         expect(vote_json).to include(
           "type_of", "id", "poll_id", "poll_option_id", "user_id",
@@ -178,65 +73,14 @@ RSpec.describe "Api::V0::Surveys" do
         expect(vote_json["poll_id"]).to eq(poll.id)
         expect(vote_json["user_id"]).to eq(voter.id)
 
-        get poll_votes_api_survey_path(survey.id), params: { per_page: 1 }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.size).to eq(1)
-        expect(response.parsed_body.pluck("id")).to eq([first_vote.id])
-
-        get poll_votes_api_survey_path(survey.id), params: { after: first_vote.id }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.pluck("id")).to eq([second_vote.id])
-      end
-    end
-  end
-
-  describe "GET /api/surveys/:id_or_slug/poll_text_responses" do
-    context "when unauthenticated" do
-      it "returns unauthorized" do
-        get poll_text_responses_api_survey_path(1)
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated but not admin" do
-      it "returns unauthorized" do
-        get poll_text_responses_api_survey_path(1), headers: auth_headers
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context "when authenticated" do
-      let(:survey) { create(:survey) }
-      let(:text_poll) { create(:poll, :text_input, survey: survey, article: nil) }
-
-      before { user.add_role(:admin) }
-
-      it "returns text responses with expected fields, paginates, and filters by after", :aggregate_failures do
-        first_response = create(:poll_text_response, poll: text_poll, user: voter, text_content: "Great survey!")
-        second_response = create(:poll_text_response, poll: text_poll, user: other_voter, text_content: "Another")
-
         get poll_text_responses_api_survey_path(survey.id), headers: auth_headers
         expect(response).to have_http_status(:ok)
-
-        json_response = response.parsed_body
-        expect(json_response).to be_an(Array)
-        expect(json_response.size).to eq(2)
-
         text_json = response.parsed_body.first
         expect(text_json).to include(
           "type_of", "id", "poll_id", "user_id", "text_content",
           "user_email", "session_start", "created_at"
         )
         expect(text_json["text_content"]).to eq("Great survey!")
-
-        get poll_text_responses_api_survey_path(survey.id), params: { per_page: 1 }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.size).to eq(1)
-        expect(response.parsed_body.pluck("id")).to eq([first_response.id])
-
-        get poll_text_responses_api_survey_path(survey.id), params: { after: first_response.id }, headers: auth_headers
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body.pluck("id")).to eq([second_response.id])
       end
     end
   end

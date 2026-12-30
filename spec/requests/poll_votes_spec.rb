@@ -1,9 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "PollVotes", type: :request do
-  let(:user) { create(:user) }
-  let(:article) { create(:article) }
-  let(:poll) { create(:poll, article_id: article.id) }
+RSpec.describe "PollVotes" do
+  before_all { RequestStore.clear! }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:poll, refind: true) { create(:poll, article: nil) }
 
   before { sign_in user }
 
