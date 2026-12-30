@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Exporter::Articles, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let(:other_user) { create(:user) }
-  let(:other_user_article) { create(:article, user: other_user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let(:other_user_article) { create(:article, user: other_user, with_tags: false, with_main_image: false) }
 
   def valid_instance(user)
     described_class.new(user)
@@ -95,7 +98,7 @@ RSpec.describe Exporter::Articles, type: :service do
 
     context "when all articles are requested" do
       it "returns all the articles as json" do
-        exporter = valid_instance(article.user)
+        exporter = valid_instance(user)
         result = exporter.export
         articles = load_articles(result)
         user.reload
@@ -103,7 +106,7 @@ RSpec.describe Exporter::Articles, type: :service do
       end
 
       it "returns only expected fields for the article" do
-        exporter = valid_instance(article.user)
+        exporter = valid_instance(user)
         result = exporter.export
         articles = load_articles(result)
         expect(articles.first.keys).to match_array(expected_fields)

@@ -1,11 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "zip"
 
 RSpec.describe Exporter::Service, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let(:other_user) { create(:user) }
-  let(:other_user_article) { create(:article, user: other_user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   before do
     allow(ForemInstance).to receive(:smtp_enabled?).and_return(true)
@@ -50,15 +51,15 @@ RSpec.describe Exporter::Service, type: :service do
 
   describe "#export" do
     it "exports a zip file with files" do
-      service = valid_instance(article.user)
-      zipped_exports = service.export(article.user.email)
+      service = valid_instance(user)
+      zipped_exports = service.export(user.email)
       exports = extract_zipped_exports(zipped_exports)
       expect(exports.keys).to eq(["articles.json", "comments.json"])
     end
 
     it "writes a valid zip central directory readable via Zip::File", :aggregate_failures do
-      service = valid_instance(article.user)
-      zipped_exports = service.export(article.user.email)
+      service = valid_instance(user)
+      zipped_exports = service.export(user.email)
 
       Zip::File.open(zipped_exports.path) do |zip_file|
         expect(zip_file.map(&:name)).to eq(["articles.json", "comments.json"])
@@ -70,42 +71,34 @@ RSpec.describe Exporter::Service, type: :service do
     end
 
     it "passes configuration to an exporter" do
-      service = valid_instance(article.user)
-      zipped_exports = service.export(article.user.email, config: { articles: { slug: article.slug } })
+      service = valid_instance(user)
+      zipped_exports = service.export(user.email, config: { articles: { slug: article.slug } })
       exports = extract_zipped_exports(zipped_exports)
       expect(exports.length).to eq(described_class::EXPORTERS.size)
     end
 
     it "fetches the passed config" do
-      service = valid_instance(article.user)
+      service = valid_instance(user)
       config = double
       allow(config).to receive(:fetch).with(:articles, {}).and_return(slug: article.slug)
       allow(config).to receive(:fetch).with(:comments, {}).and_return({})
-      service.export(article.user.email, config: config)
+      service.export(user.email, config: config)
       expect(config).to have_received(:fetch).with(:articles, {})
     end
 
     context "when emailing the user" do
-      it "delivers one email" do
-        service = valid_instance(article.user)
+      it "delivers one email to the user's email with the export attachment", :aggregate_failures do
+        service = valid_instance(user)
         ApplicationMailer.deliveries.clear
-        service.export(article.user.email)
+        zipped_export = service.export(user.email)
+        mail = ActionMailer::Base.deliveries.last
+        attachment = mail.attachments[0].decoded
+
         expect(ActionMailer::Base.deliveries.count).to eq(1)
-      end
-
-      it "delivers one email to the user's email" do
-        service = valid_instance(article.user)
-        service.export(article.user.email)
-        expect(ActionMailer::Base.deliveries.last.to.first).to eq article.user.email
-      end
-
-      it "delivers an email with the export" do
-        service = valid_instance(article.user)
-        zipped_export = service.export(article.user.email)
-        attachment = ActionMailer::Base.deliveries.last.attachments[0].decoded
-
-        exports = extract_zipped_exports(zipped_export)
-        expect(exports).to eq(extract_zipped_exports(StringIO.new(attachment)))
+        expect(mail.to.first).to eq(user.email)
+        expect(extract_zipped_exports(zipped_export)).to eq(extract_zipped_exports(StringIO.new(attachment)))
+      ensure
+        zipped_export&.close!
       end
     end
 
@@ -113,22 +106,23 @@ RSpec.describe Exporter::Service, type: :service do
       it "delivers one email to the contact admin email" do
         admin_email = "admin@example.com"
         allow(ForemInstance).to receive(:email).and_return(admin_email)
-        service = valid_instance(article.user)
+        service = valid_instance(user)
         service.export(admin_email)
         expect(ActionMailer::Base.deliveries.last.to.first).to eq admin_email
       end
     end
 
     it "sets the requested flag as false" do
-      service = valid_instance(article.user)
-      service.export(article.user.email)
+      user.update!(export_requested: true)
+      service = valid_instance(user)
+      service.export(user.email)
       expect(user.export_requested).to be(false)
     end
 
     it "sets the exported at datetime as the current one" do
       Timecop.freeze(Time.current) do
-        service = valid_instance(article.user)
-        service.export(article.user.email)
+        service = valid_instance(user)
+        service.export(user.email)
         expect(user.exported_at).to eq(Time.current)
       end
     end
@@ -136,9 +130,11 @@ RSpec.describe Exporter::Service, type: :service do
     context "when include_images is true" do
       let(:png_bytes) { "\x89PNG\r\n\x1a\nPNGDATA".b }
       let(:image_url) { "https://img.example/post-pic.png" }
-      let!(:article_with_image) do
-        art = create(:article, user: user, main_image: nil)
-        art.update_column(:processed_html, "<p><img src='#{image_url}'></p>")
+
+      let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:article_with_image) do
+        art = create(:article, user: user, with_tags: false, with_main_image: false, main_image: nil)
+        art.update_column(:processed_html, "<p><img src='https://img.example/post-pic.png'></p>")
         art
       end
 
@@ -272,7 +268,7 @@ RSpec.describe Exporter::Service, type: :service do
 
     context "when include_images is false and the archive exceeds the email attachment threshold" do
       it "uploads to S3 and enqueues DeliverExportEmailWorker when S3 is enabled", :aggregate_failures do
-        s3_key = Exporter::S3Storage.generate_key(article.user.id, described_class.export_filename)
+        s3_key = Exporter::S3Storage.generate_key(user.id, described_class.export_filename)
         allow(Exporter::S3Storage).to receive_messages(
           enabled?: true,
           email_attachment_max_bytes: 1,
@@ -283,11 +279,11 @@ RSpec.describe Exporter::Service, type: :service do
         allow(Exporter::DeleteExportFileWorker).to receive(:perform_in)
         allow(Exporter::DeliverExportEmailWorker).to receive(:perform_async)
 
-        service = valid_instance(article.user)
-        zipped_exports = service.export(article.user.email)
+        service = valid_instance(user)
+        zipped_exports = service.export(user.email)
 
         expect(Exporter::DeliverExportEmailWorker).to have_received(:perform_async)
-          .with(article.user.email, s3_key, 7.days.to_i, nil)
+          .with(user.email, s3_key, 7.days.to_i, nil)
       ensure
         zipped_exports&.close!
       end
@@ -295,8 +291,8 @@ RSpec.describe Exporter::Service, type: :service do
       it "raises ArchiveTooLargeError instead of attaching when S3 is disabled" do
         allow(Exporter::S3Storage).to receive_messages(enabled?: false, email_attachment_max_bytes: 1)
 
-        service = valid_instance(article.user)
-        expect { service.export(article.user.email) }.to raise_error(described_class::ArchiveTooLargeError)
+        service = valid_instance(user)
+        expect { service.export(user.email) }.to raise_error(described_class::ArchiveTooLargeError)
         expect(ActionMailer::Base.deliveries).to be_empty
       end
     end
