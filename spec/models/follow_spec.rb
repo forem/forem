@@ -1,11 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Follow do
-  let(:user) { create(:user) }
-  let(:tag) { create(:tag) }
-  let(:user_2) { create(:user) }
-  let(:suspended_user) { create(:user, :suspended) }
-  let(:spam_user) { create(:user, :spam) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag, refind: true) { create(:tag) }
+  let_it_be(:user_2, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   describe "validations" do
     subject { user.follow(user_2) }
@@ -108,7 +109,10 @@ RSpec.describe Follow do
 
   describe "scopes" do
     describe ".non_suspended" do
-      before do
+      let_it_be(:suspended_user) { create(:user, :suspended, :without_profile, profile_image: nil) }
+      let_it_be(:spam_user) { create(:user, :spam, :without_profile, profile_image: nil) }
+
+      before_all do
         user.follow(user_2)
         user.follow(tag)
         suspended_user.follow(user_2)
@@ -135,9 +139,9 @@ RSpec.describe Follow do
       end
 
       it "excludes a follower with both a good role and a suspended role", :aggregate_failures do
-        trusted_follower = create(:user, :trusted, :tag_moderator)
+        trusted_follower = create(:user, :trusted, :tag_moderator, :without_profile, profile_image: nil)
         trusted_follower.follow(user_2)
-        trusted_then_suspended = create(:user, :trusted, :suspended)
+        trusted_then_suspended = create(:user, :trusted, :suspended, :without_profile, profile_image: nil)
         trusted_then_suspended.follow(user_2)
 
         result = described_class.non_suspended(user_2.class.name, user_2.id)
