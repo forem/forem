@@ -5,14 +5,39 @@ RSpec.describe Ai::SearchReranker do
     described_class.new(query: "rust async programming", scored_articles: scored_articles)
   end
 
+  let(:author) { build_stubbed(:user, :without_profile, profile_image: nil) }
   let(:article_one) do
-    create(:article, title: "Roasting coffee beans at home", tags: "watercooler", published: true)
+    build_stubbed(
+      :published_article,
+      user: author,
+      title: "Roasting coffee beans at home",
+      tag_list: nil,
+      cached_tag_list: "watercooler",
+      description: "Guide to roasting coffee beans at home.",
+      updated_at: Time.zone.at(1_700_000_000),
+    )
   end
   let(:article_two) do
-    create(:article, title: "Building async systems with Rust and Tokio", tags: "rust, backend", published: true)
+    build_stubbed(
+      :published_article,
+      user: author,
+      title: "Building async systems with Rust and Tokio",
+      tag_list: nil,
+      cached_tag_list: "rust, backend",
+      description: "How to build async systems with Rust and Tokio.",
+      updated_at: Time.zone.at(1_700_000_000),
+    )
   end
   let(:article_three) do
-    create(:article, title: "Rust ownership and borrowing guide", tags: "rust, tutorial", published: true)
+    build_stubbed(
+      :published_article,
+      user: author,
+      title: "Rust ownership and borrowing guide",
+      tag_list: nil,
+      cached_tag_list: "rust, tutorial",
+      description: "Understanding Rust ownership and borrowing.",
+      updated_at: Time.zone.at(1_700_000_000),
+    )
   end
 
   let(:scored_articles) do

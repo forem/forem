@@ -1,12 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Reactions::BustReactableCacheWorker, type: :worker do
   describe "#perform" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article) }
-    let(:reaction) { create(:reaction, reactable: article, user: user) }
-    let(:comment) { create(:comment, commentable: article) }
-    let(:comment_reaction) { create(:reaction, reactable: comment, user: user) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+    let_it_be(:reaction, refind: true) { create(:reaction, reactable: article, user: user) }
+    let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: author) }
+    let_it_be(:comment_reaction, refind: true) { create(:reaction, reactable: comment, user: user) }
     let(:worker) { subject }
 
     before do
@@ -54,7 +58,7 @@ RSpec.describe Reactions::BustReactableCacheWorker, type: :worker do
     end
 
     it "does not bust the article or hydrate the full article row if there were previously multiple reactions" do
-      create(:reaction, reactable: article, user: create(:user))
+      create(:reaction, reactable: article, user: create(:user, :without_profile, profile_image: nil))
       reaction
 
       full_row_queries = []

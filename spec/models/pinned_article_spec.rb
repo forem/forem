@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe PinnedArticle do
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
   describe ".exists?" do
     it "returns false if there is no pinned article" do
@@ -128,7 +132,7 @@ RSpec.describe PinnedArticle do
     it "overwrites the current pinned article" do
       Settings::General.feed_pinned_article_id = article.id
 
-      another_article = create(:article)
+      another_article = create(:article, user: author, with_tags: false, with_main_image: false)
       described_class.set(another_article)
 
       expect(Settings::General.feed_pinned_article_id).to eq(another_article.id)
