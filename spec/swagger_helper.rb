@@ -1155,6 +1155,10 @@ The default maximum value can be overridden by \"API_PER_PAGE_MAX\" environment 
                 type: :object,
                 properties: {
                   title: { type: :string },
+                  semantic_embedding: {
+                    type: :array, items: { type: :number, format: :float },
+                    minItems: 768, maxItems: 768, nullable: true, writeOnly: true
+                  },
                   event_name_slug: { type: :string },
                   event_variation_slug: { type: :string },
                   description: { type: :string, nullable: true },

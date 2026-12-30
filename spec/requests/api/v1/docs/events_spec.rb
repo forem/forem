@@ -151,6 +151,15 @@ RSpec.describe "Api::V1::Docs::Events" do
           run_test!
         end
 
+        response "422", "Invalid event parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:event_params) do
+            { event: attributes_for(:event).merge(semantic_embedding: [1.0, 2.0, 3.0]) }
+          end
+
+          run_test!
+        end
+
         response "403", "Missing required Event sub-permissions" do
           let(:restricted_admin) do
             create(:user, :without_profile, profile_image: nil).tap do |u|
@@ -243,6 +252,14 @@ RSpec.describe "Api::V1::Docs::Events" do
           end
           schema "$ref": "#/components/schemas/Event"
           add_examples
+
+          run_test!
+        end
+
+        response "422", "Invalid event parameters" do
+          let(:"api-key") { admin_api_secret.secret }
+          let(:id) { event.id }
+          let(:event_params) { { event: { semantic_embedding: [1.0, 2.0, 3.0] } } }
 
           run_test!
         end

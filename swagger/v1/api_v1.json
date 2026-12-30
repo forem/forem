@@ -4390,6 +4390,9 @@
               }
             }
           },
+          "422": {
+            "description": "Invalid event parameters"
+          },
           "403": {
             "description": "Missing required Event sub-permissions"
           }
@@ -4469,6 +4472,9 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Invalid event parameters"
           }
         },
         "requestBody": {
@@ -13237,6 +13243,17 @@
             "properties": {
               "title": {
                 "type": "string"
+              },
+              "semantic_embedding": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "minItems": 768,
+                "maxItems": 768,
+                "nullable": true,
+                "writeOnly": true
               },
               "event_name_slug": {
                 "type": "string"
