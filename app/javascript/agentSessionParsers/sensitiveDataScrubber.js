@@ -182,34 +182,46 @@ function replaceDiscordTokens(text, onMatch) {
 // end. The regex form rescans to the run end from every scheme occurrence.
 const DB_SCHEMES = ['postgres://', 'mysql://', 'mongodb://', 'redis://', 'amqp://'];
 function replaceDatabaseUrls(text, onMatch) {
-  const isRunChar = (ch) =>
-    ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r' && ch !== '\f' && ch !== '\v' &&
-    ch !== '"' && ch !== "'" && ch !== '`' && ch !== '<' && ch !== '>';
+  if (text.length < 10 || text.indexOf('@') === -1 || text.indexOf('://') === -1) return text;
+  const isRunCode = (c) =>
+    c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11 &&
+    c !== 34 && c !== 39 && c !== 96 && c !== 60 && c !== 62;
   let result = '';
   let lastCopied = 0;
-  let i = 0;
-  while (i < text.length) {
-    if (!isRunChar(text[i])) {
-      i += 1;
+  let pos = 0;
+  while (pos < text.length) {
+    const sep = text.indexOf('://', pos);
+    if (sep === -1) break;
+    let schemeStart = -1;
+    let schemeLen = 0;
+    for (const scheme of DB_SCHEMES) {
+      const cand = sep - (scheme.length - 3);
+      if (cand >= lastCopied && text.startsWith(scheme, cand)) {
+        schemeStart = cand;
+        schemeLen = scheme.length;
+        break;
+      }
+    }
+    if (schemeStart === -1) {
+      pos = sep + 3;
       continue;
     }
-    let runEnd = i;
-    while (runEnd < text.length && isRunChar(text[runEnd])) runEnd += 1;
-    const run = text.slice(i, runEnd);
-    const lastAt = run.lastIndexOf('@');
-    if (lastAt > 0 && lastAt < run.length - 1) {
-      let best = -1;
-      for (const scheme of DB_SCHEMES) {
-        const at = run.indexOf(scheme);
-        if (at !== -1 && at + scheme.length < lastAt && (best === -1 || at < best)) best = at;
-      }
-      if (best !== -1) {
-        onMatch();
-        result += text.slice(lastCopied, i + best) + REDACTED_LABEL;
-        lastCopied = runEnd;
+    const afterScheme = schemeStart + schemeLen;
+    let runEnd = afterScheme;
+    while (runEnd < text.length && isRunCode(text.charCodeAt(runEnd))) runEnd += 1;
+    let hasAt = false;
+    for (let k = afterScheme + 1; k < runEnd - 1; k += 1) {
+      if (text.charCodeAt(k) === 64) {
+        hasAt = true;
+        break;
       }
     }
-    i = runEnd;
+    if (hasAt) {
+      onMatch();
+      result += text.slice(lastCopied, schemeStart) + REDACTED_LABEL;
+      lastCopied = runEnd;
+    }
+    pos = runEnd;
   }
   return lastCopied === 0 ? text : result + text.slice(lastCopied);
 }

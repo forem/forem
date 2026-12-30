@@ -381,6 +381,40 @@ describe('codex parser', () => {
     expect(block.input).toHaveLength(203);
   });
 
+  it('redacts a database URL with a trailing @ below the cap', () => {
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'postgres://u:s3cr3tpw@localhost:5432/db@',
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain('s3cr3tpw');
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('redacts a trailing-@ database URL crossing the cap', () => {
+    const longInput = `postgres://u:${'p'.repeat(250)}@localhost/db@`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const serialized = JSON.stringify(result.messages);
+    expect(serialized).not.toContain('pppp');
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input.length).toBeLessThanOrEqual(203);
+  });
+
   it('handles a long scheme-repeat input without quadratic slowdown', () => {
     const longInput = 'redis://localhost,'.repeat(8000);
     const input = JSON.stringify({
