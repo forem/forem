@@ -65,6 +65,14 @@ module ArticlesHelper
       article.feed_source_url.present?)
   end
 
+  def crossposted_originally_published_at(article)
+    return article.originally_published_at if article.originally_published_at.present?
+    return unless article.crossposted_at.present? && article.published_at.present?
+    return if article.scheduled? || article.published_at >= article.crossposted_at
+
+    article.published_at
+  end
+
   def get_host_without_www(url)
     host = ForemNative.host_without_www(url) || legacy_host_without_www(url)
     host == "medium.com" ? "Medium" : host

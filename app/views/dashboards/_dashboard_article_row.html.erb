@@ -17,8 +17,9 @@
     </h3>
     <% if article.published %>
       <p class="dashboard-story__details js-dashboard-story-details">
+        <% displayable_published_at = article.displayable_published_at&.in_time_zone %>
         <span><%= t("views.dashboard.article.#{article.scheduled? ? 'scheduled_at' : 'published'}") %>
-          <%= local_date(article.published_timestamp, show_year: article.displayable_published_at&.year != Time.current.year) %></span>
+          <%= local_date(article.published_timestamp, show_year: displayable_published_at&.year != Time.current.year) %></span>
         <% if article.edited? %>
           <span><%= t("views.dashboard.article.edited") %> <%= local_date(article.edited_at, show_year: article.edited_at.year != Time.current.year) %></span>
         <% end %>

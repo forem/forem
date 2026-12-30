@@ -835,6 +835,8 @@ RSpec.describe "Api::V1::Articles" do
 
           create(:article, user: user, organization: organization)
           create(:article, user: user, published: false)
+          scheduled_crosspost = create(:article, user: user, published: true, published_at: 2.days.from_now)
+          scheduled_crosspost.update_columns(published_from_feed: true, crossposted_at: 3.days.ago)
           create(:article)
 
           get "/api/articles/me/all", headers: auth_headers
@@ -844,6 +846,8 @@ RSpec.describe "Api::V1::Articles" do
           native_body = response.body
           native_media_type = response.media_type
           native_cache = response.headers["Cache-Control"]
+          scheduled_entry = response.parsed_body.detect { |entry| entry["id"] == scheduled_crosspost.id }
+          expect(scheduled_entry["published_timestamp"]).to eq(scheduled_crosspost.published_at.utc.iso8601)
 
           allow(ForemNative).to receive(:available?).and_return(false)
           get "/api/articles/me/all", headers: auth_headers
