@@ -1,9 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommentTag, type: :liquid_tag do
-  let(:user) { create(:user, name: "TheUser") }
-  let(:article) { create(:article) }
-  let(:comment) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, name: "TheUser", profile_image: nil) }
+  let_it_be(:article_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: article_author, title: "ArticleTitle", with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) do
     create(:comment, commentable: article, user: user, body_markdown: "TheComment")
   end
 
@@ -67,59 +73,44 @@ RSpec.describe CommentTag, type: :liquid_tag do
 
   context "when the comment is not publicly visible" do
     it "renders the missing message for a deleted comment" do
-      deleted_comment = create(:comment, commentable: article, user: user, body_markdown: "RemovedBody", deleted: true)
-      rendered = generate_comment_tag(deleted_comment.id_code_generated).render
+      comment.update_columns(deleted: true)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("RemovedBody")
+      expect(rendered).not_to include(comment.body_markdown)
     end
 
     it "renders the missing message for a comment hidden by the author" do
-      hidden_comment = create(
-        :comment,
-        commentable: article,
-        user: user,
-        body_markdown: "HiddenBody",
-        hidden_by_commentable_user: true,
-      )
-      rendered = generate_comment_tag(hidden_comment.id_code_generated).render
+      comment.update_columns(hidden_by_commentable_user: true)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("HiddenBody")
+      expect(rendered).not_to include(comment.body_markdown)
     end
 
     it "renders the missing message for a comment below the hide score threshold" do
-      low_score_comment = create(
-        :comment,
-        commentable: article,
-        user: user,
-        body_markdown: "LowScoreBody",
-        score: Comment::HIDE_THRESHOLD - 1,
-      )
-      rendered = generate_comment_tag(low_score_comment.id_code_generated).render
+      comment.update_columns(score: Comment::HIDE_THRESHOLD - 1)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("LowScoreBody")
+      expect(rendered).not_to include(comment.body_markdown)
     end
 
     it "renders the missing message for a comment on an unpublished article" do
-      draft_article = create(:article, published: true, title: "DraftTitle")
-      draft_comment = create(:comment, commentable: draft_article, user: user, body_markdown: "DraftCommentBody")
-      draft_article.update_columns(published: false)
-      rendered = generate_comment_tag(draft_comment.id_code_generated).render
+      article.update_columns(published: false)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("DraftCommentBody")
-      expect(rendered).not_to include("DraftTitle")
+      expect(rendered).not_to include(comment.body_markdown)
+      expect(rendered).not_to include(article.title)
     end
 
     it "renders the missing message for a comment on a scheduled article" do
-      scheduled_article = create(:article, published: true, published_at: 2.days.from_now, title: "ScheduledTitle")
-      scheduled_comment = create(:comment, commentable: scheduled_article, user: user, body_markdown: "ScheduledBody")
-      rendered = generate_comment_tag(scheduled_comment.id_code_generated).render
+      article.update_columns(published: true, published_at: 2.days.from_now)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("ScheduledBody")
+      expect(rendered).not_to include(comment.body_markdown)
     end
 
     it "renders the missing message for a comment on an unpublished podcast episode" do
@@ -144,12 +135,11 @@ RSpec.describe CommentTag, type: :liquid_tag do
     end
 
     it "renders the missing message for an orphaned comment with no commentable" do
-      orphan_comment = create(:comment, commentable: article, user: user, body_markdown: "OrphanCommentBody")
-      orphan_comment.update_columns(commentable_id: nil, commentable_type: nil)
-      rendered = generate_comment_tag(orphan_comment.id_code_generated).render
+      comment.update_columns(commentable_id: nil, commentable_type: nil)
+      rendered = generate_comment_tag(comment.id_code_generated).render
 
       expect(rendered).to include("Comment not found or has been removed.")
-      expect(rendered).not_to include("OrphanCommentBody")
+      expect(rendered).not_to include(comment.body_markdown)
     end
   end
 end
