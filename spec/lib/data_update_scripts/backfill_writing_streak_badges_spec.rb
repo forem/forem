@@ -1,15 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require Rails.root.join(
   "lib/data_update_scripts/20261109120000_backfill_writing_streak_badges.rb",
 )
 
 RSpec.describe DataUpdateScripts::BackfillWritingStreakBadges do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
 
-  before do
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  before_all do
     # A four week streak that ended long ago, which only a historical pass rewards.
     [100, 93, 86, 79].each do |days|
-      create(:article, :past, user: user, published: true, past_published_at: days.days.ago)
+      create(:article, :past, user: user, published: true, past_published_at: days.days.ago,
+                              with_tags: false, with_main_image: false)
     end
   end
 
