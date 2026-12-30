@@ -1,7 +1,11 @@
 class ArticlesController < ApplicationController
   include ApplicationHelper
 
+  STATS_REACTIONS_LIMIT = 500
+  private_constant :STATS_REACTIONS_LIMIT
+
   before_action :require_editor_document, only: %i[new edit]
+  before_action :disable_stats_caching, only: %i[stats]
 
   # NOTE: It seems quite odd to not authenticate the user for the :new action.
   before_action :authenticate_user!, except: %i[feed new short_link]
@@ -276,11 +280,7 @@ class ArticlesController < ApplicationController
     end
     return unless @article.ever_published?
 
-    @reactions = @article.reactions.public_category.order(created_at: :desc).limit(500).includes(:user)
-    # Gems are stored on the article itself rather than as Reactions, so they
-    # are surfaced separately in the Reaction History.
-    @gem_given_by = @article.favorited_by_user
-    @gem_given_at = @article.favorited_at
+    load_stats_reactions
   end
 
   def admin_unpublish
@@ -734,5 +734,76 @@ class ArticlesController < ApplicationController
 
   def requested_organization_id
     params["article"]["organization_id"].presence
+  end
+
+  def disable_stats_caching
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Surrogate-Control"] = "no-store"
+  end
+
+  def load_stats_reactions
+    # Gems are stored on the article itself rather than as Reactions, so they
+    # are surfaced separately in the Reaction History.
+    @gem_given_by = @article.favorited_by_user
+    @gem_given_at = @article.favorited_at
+
+    public_categories = Reaction.public_reaction_types.filter_map { |slug| ReactionCategory[slug] }
+    @reaction_labels = stats_reaction_labels(public_categories)
+    @reaction_category = stats_reaction_category
+    @reactions = load_filtered_stats_reactions
+    counts = stats_reaction_counts
+    @reaction_breakdown = build_reaction_breakdown(public_categories, counts)
+    @total_reactions_history_count = counts.values.sum + (@gem_given_by ? 1 : 0)
+  end
+
+  def stats_reaction_labels(public_categories)
+    # i18n-tasks-use t('views.stats.reaction_categories.like')
+    # i18n-tasks-use t('views.stats.reaction_categories.unicorn')
+    # i18n-tasks-use t('views.stats.reaction_categories.exploding_head')
+    # i18n-tasks-use t('views.stats.reaction_categories.raised_hands')
+    # i18n-tasks-use t('views.stats.reaction_categories.fire')
+    labels = public_categories.each_with_object({}) do |category, map|
+      slug = category.slug.to_s
+      map[slug] = I18n.t(slug, scope: "views.stats.reaction_categories", default: category.name)
+    end
+    labels["gem"] = I18n.t("views.stats.gem")
+    labels
+  end
+
+  def stats_reaction_category
+    return unless params[:category].is_a?(String)
+
+    params[:category].presence_in(Reaction.public_reaction_types + ["gem"])
+  end
+
+  def load_filtered_stats_reactions
+    return [] if @reaction_category == "gem"
+
+    scope = @article.reactions.public_category
+    scope = scope.where(category: @reaction_category) if @reaction_category
+    scope.order(created_at: :desc).limit(STATS_REACTIONS_LIMIT).includes(:user).to_a
+  end
+
+  def stats_reaction_counts
+    if @reaction_category.nil? && @reactions.size < STATS_REACTIONS_LIMIT
+      return @reactions.each_with_object(Hash.new(0)) { |reaction, tally| tally[reaction.category] += 1 }
+    end
+
+    @article.reactions.public_category.group(:category).count
+  end
+
+  def build_reaction_breakdown(public_categories, counts)
+    items = public_categories.filter_map do |category|
+      slug = category.slug.to_s
+      count = counts.fetch(slug, 0)
+      next unless count.positive? || @reaction_category == slug
+
+      { category: slug, label: @reaction_labels.fetch(slug), icon: category.icon, count: count }
+    end
+
+    if @gem_given_by || @reaction_category == "gem"
+      items << { category: "gem", label: @reaction_labels.fetch("gem"), icon: "gem", count: @gem_given_by ? 1 : 0 }
+    end
+    items
   end
 end

@@ -302,6 +302,85 @@ RSpec.describe "Articles" do
       expect { get "#{article.path}/stats" }.to raise_error(Pundit::NotAuthorizedError)
     end
 
+    it "renders reaction breakdown counts, filters by category and gem, and blocks private categories",
+       :aggregate_failures do
+      second_user.update_column(:name, "Gem Giver")
+      liker = create(:user, name: "Heart Fan")
+      unicorn_fan = create(:user, name: "Unicorn Fan")
+      article.update_columns(favorited_by_user_id: second_user.id, favorited_at: 2.days.ago)
+      create(:reaction, reactable: article, user: liker, category: "like", created_at: 1.day.ago)
+      create(:reaction, reactable: article, user: unicorn_fan, category: "unicorn", created_at: 12.hours.ago)
+      create(:reaction, reactable: article, user: liker, category: "readinglist", created_at: 6.hours.ago)
+
+      get "#{article.path}/stats"
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+
+      doc = Nokogiri::HTML(response.body)
+      filters = doc.at_css('[data-testid="reactions-history-filters"]')
+      expect(filters).to be_present
+      expect(filters.at_css('a[aria-current="page"]').text.squish).to eq("All 3")
+      expect(filters.text.squish).to include("Like 1", "Unicorn 1", "Gem 1")
+      expect(filters.text).not_to include("readinglist")
+
+      get "#{article.path}/stats", params: { category: "unicorn" }
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('[data-testid="reactions-history-filters"] a[aria-current="page"]').text.squish)
+        .to eq("Unicorn 1")
+      unicorn_entries = doc.css('[data-testid="reaction-history-entry"]')
+      expect(unicorn_entries.size).to eq(1)
+      expect(unicorn_entries.first&.text).to include("Unicorn Fan")
+      expect(response.body).not_to include("Heart Fan", "gem-history-entry")
+
+      get "#{article.path}/stats", params: { category: "gem" }
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css('[data-testid="reactions-history-filters"] a[aria-current="page"]').text.squish)
+        .to eq("Gem 1")
+      expect(doc.css('[data-testid="gem-history-entry"]').size).to eq(1)
+      expect(doc.css('[data-testid="reaction-history-entry"]')).to be_empty
+
+      %w[vomit readinglist bogus].each do |disallowed|
+        get "#{article.path}/stats", params: { category: disallowed }
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css('[data-testid="reactions-history-filters"] a[aria-current="page"]').text.squish)
+          .to eq("All 3")
+        expect(doc.css('[data-testid="reaction-history-entry"]').size).to eq(2)
+      end
+    end
+
+    it "shows localized empty states, preserves locale prefixes, and redirects signed-out visitors",
+       :aggregate_failures do
+      reactor = create(:user, name: "Unicorn Fan")
+      create(:reaction, reactable: article, user: reactor, category: "unicorn", created_at: 1.hour.ago)
+
+      get "/locale/fr#{article.path}/stats", params: { category: "unicorn" }
+      doc = Nokogiri::HTML(response.body)
+      filter_links = doc.css('[data-testid="reactions-history-filters"] a')
+      expect(filter_links.map { |link| link.attr("href") }).to all(start_with("/locale/fr#{article.path}/stats"))
+      expect(doc.at_css('[data-testid="reactions-history-filters"] a[aria-current="page"]').text.squish)
+        .to eq("Licorne 1")
+
+      get "/locale/pt#{article.path}/stats", params: { category: "fire" }
+      doc = Nokogiri::HTML(response.body)
+      empty_state = doc.at_css('[data-testid="reactions-history-empty"]')
+      expect(empty_state).to be_present
+      expect(empty_state.text).to include(I18n.t("views.stats.reaction_filters.empty", category: "Fogo", locale: :pt))
+      expect(empty_state.at_css("a")["href"]).to eq("/locale/pt#{article.path}/stats#reactions-history")
+
+      sign_out user
+      get "#{article.path}/stats"
+      expect(response).to have_http_status(:found)
+      expect(response.headers["Cache-Control"]).to eq("private, no-store")
+      expect(response.headers["Surrogate-Control"]).to eq("no-store")
+    end
+
+    it "omits the reactions history panel when the article has no public reactions or gem", :aggregate_failures do
+      get "#{article.path}/stats", params: { category: "like" }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("reactions-history-filters", "reactions-history-empty")
+    end
+
     context "when the article is unpublished or scheduled" do
       it "renders appropriate badges and empty states for unpublished, draft, and scheduled posts",
          :aggregate_failures do

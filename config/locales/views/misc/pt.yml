@@ -135,6 +135,17 @@ pt:
         source: Source
         views: Views
       reactions_history: "Histórico de Reações"
+      reaction_filters:
+        aria_label: Filtrar histórico de reações por tipo
+        all: Todas
+        empty: "Ainda não há reações %{category} neste post."
+        show_all: Mostrar todas as reações
+      reaction_categories:
+        like: Curtir
+        unicorn: Unicórnio
+        exploding_head: Cabeça explodindo
+        raised_hands: Mãos levantadas
+        fire: Fogo
       by: por
       gem: Joia
       top_contributors:

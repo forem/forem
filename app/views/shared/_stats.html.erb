@@ -115,39 +115,80 @@
       <tbody id="referrers-container"></tbody>
     </table>
   </div>
-  <% if (@reactions && @reactions.any?) || @gem_given_by %>
-    <div class="crayons-card p-4 m:p-5 overflow-auto" style="max-height:600px">
+  <% if @article && (@total_reactions_history_count.to_i.positive? || @reactions&.any? || @gem_given_by) %>
+    <% history_base_params = request.path_parameters.merge(anchor: "reactions-history", only_path: true) %>
+    <% show_gem = @gem_given_by.present? && (@reaction_category.nil? || @reaction_category == "gem") %>
+    <% has_visible_entries = @reactions.present? || show_gem %>
+    <div id="reactions-history" class="crayons-card p-4 m:p-5 overflow-auto" style="max-height:600px">
       <header class="analytics-card-header">
         <h2 class="analytics-card-header__title">
           <%= t("views.stats.reactions_history") %>
         </h2>
       </header>
-      <%# Gems are stored on the article, not as Reactions, so merge the gem into the
-          newest-first list by comparing timestamps. A gem without a timestamp stays first. %>
-      <% gem_pending = @gem_given_by.present? %>
-      <% (@reactions || []).each do |reaction| %>
-        <% if gem_pending && (@gem_given_at.nil? || @gem_given_at >= reaction.created_at) %>
-          <%= render "shared/gem_history_entry" %>
-          <% gem_pending = false %>
-        <% end %>
-        <div class="fs-sm py-2 flex items-center">
-          <div class="mr-3 relative">
-            <img class="crayons-avatar h-8 w-8" style="height: 30px; width: 30px;" src="<%= reaction.user.profile_image_90 %>" width="25" height="25">
-            <img class="crayons-avatar absolute -right-1 -bottom-1 border-base-inverted" style="height: 20px; width: 20px;" src="/assets/<%= reaction.reaction_category.icon %>.svg" width="16" height="16">
-          </div>
-          <div class="flex-1 flex items-center justify-between">
-            <div>
-              <strong><%= reaction.category %></strong>
-              <%= t("views.stats.by") %> <a href="<%= URL.user(reaction.user) %>" class="fw-bold"><%= reaction.user.name %></a>
-            </div>
-            <div class="fs-xs">
-              <%= reaction.readable_date %>
-            </div>
-          </div>
-        </div>
+      <% if @reaction_breakdown.present? %>
+        <nav class="crayons-tabs crayons-tabs--wrapped mb-3" aria-label="<%= t("views.stats.reaction_filters.aria_label") %>" data-testid="reactions-history-filters">
+          <% all_label = t("views.stats.reaction_filters.all") %>
+          <%= link_to url_for(history_base_params.merge(category: nil)),
+                      class: class_names("crayons-tabs__item fs-s", "crayons-tabs__item--current" => @reaction_category.nil?),
+                      data: { text: all_label },
+                      aria: { current: ("page" if @reaction_category.nil?) } do %>
+            <span class="inline-flex items-center gap-1">
+              <span><%= all_label %></span>
+              <span class="c-indicator"><%= number_with_delimiter(@total_reactions_history_count) %></span>
+            </span>
+          <% end %>
+          <% @reaction_breakdown.each do |item| %>
+            <% selected = @reaction_category == item[:category] %>
+            <%= link_to url_for(history_base_params.merge(category: item[:category])),
+                        class: class_names("crayons-tabs__item fs-s", "crayons-tabs__item--current" => selected),
+                        data: { text: item[:label] },
+                        aria: { current: ("page" if selected) } do %>
+              <span class="inline-flex items-center gap-1">
+                <% if item[:icon].present? %>
+                  <img src="/assets/<%= item[:icon] %>.svg" width="16" height="16" alt="" aria-hidden="true">
+                <% end %>
+                <span><%= item[:label] %></span>
+                <span class="c-indicator"><%= number_with_delimiter(item[:count]) %></span>
+              </span>
+            <% end %>
+          <% end %>
+        </nav>
       <% end %>
-      <% if gem_pending %>
-        <%= render "shared/gem_history_entry" %>
+      <% if has_visible_entries %>
+        <%# Gems are stored on the article, not as Reactions, so merge the gem into the
+            newest-first list by comparing timestamps. A gem without a timestamp stays first. %>
+        <% gem_pending = show_gem %>
+        <% (@reactions || []).each do |reaction| %>
+          <% if gem_pending && (@gem_given_at.nil? || @gem_given_at >= reaction.created_at) %>
+            <%= render "shared/gem_history_entry" %>
+            <% gem_pending = false %>
+          <% end %>
+          <div class="fs-sm py-2 flex items-center" data-testid="reaction-history-entry">
+            <div class="mr-3 relative">
+              <img class="crayons-avatar h-8 w-8" style="height: 30px; width: 30px;" src="<%= reaction.user.profile_image_90 %>" width="25" height="25" alt="">
+              <img class="crayons-avatar absolute -right-1 -bottom-1 border-base-inverted" style="height: 20px; width: 20px;" src="/assets/<%= reaction.reaction_category.icon %>.svg" width="16" height="16" alt="">
+            </div>
+            <div class="flex-1 flex items-center justify-between">
+              <div>
+                <strong><%= @reaction_labels&.fetch(reaction.category, reaction.category) || reaction.category %></strong>
+                <%= t("views.stats.by") %> <a href="<%= URL.user(reaction.user) %>" class="fw-bold"><%= reaction.user.name %></a>
+              </div>
+              <div class="fs-xs">
+                <%= reaction.readable_date %>
+              </div>
+            </div>
+          </div>
+        <% end %>
+        <% if gem_pending %>
+          <%= render "shared/gem_history_entry" %>
+        <% end %>
+      <% else %>
+        <div class="align-center py-6 color-base-70" data-testid="reactions-history-empty">
+          <p class="mb-3"><%= t("views.stats.reaction_filters.empty", category: @reaction_labels&.fetch(@reaction_category, @reaction_category)) %></p>
+          <%= link_to t("views.stats.reaction_filters.show_all"),
+                      url_for(history_base_params.merge(category: nil)),
+                      class: "crayons-btn crayons-btn--secondary crayons-btn--s" %>
+        </div>
       <% end %>
     </div>
   <% elsif !@article %>

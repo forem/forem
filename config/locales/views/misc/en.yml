@@ -135,6 +135,17 @@ en:
         source: Source
         views: Views
       reactions_history: "Reactions History"
+      reaction_filters:
+        aria_label: Filter reactions history by type
+        all: All
+        empty: "No %{category} reactions on this post yet."
+        show_all: Show all reactions
+      reaction_categories:
+        like: Like
+        unicorn: Unicorn
+        exploding_head: Exploding Head
+        raised_hands: Raised Hands
+        fire: Fire
       by: by
       gem: Gem
       top_contributors:

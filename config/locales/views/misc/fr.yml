@@ -135,6 +135,17 @@ fr:
         source: Source
         views: Views
       reactions_history: "Historique des réactions"
+      reaction_filters:
+        aria_label: Filtrer l'historique des réactions par type
+        all: Toutes
+        empty: "Aucune réaction %{category} sur cet article pour le moment."
+        show_all: Afficher toutes les réactions
+      reaction_categories:
+        like: J'aime
+        unicorn: Licorne
+        exploding_head: Tête qui explose
+        raised_hands: Mains levées
+        fire: Feu
       by: par
       gem: Pépite
       top_contributors:
