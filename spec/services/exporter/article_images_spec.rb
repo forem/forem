@@ -1,8 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "zip"
 
 RSpec.describe Exporter::ArticleImages, type: :service do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false, main_image: nil)
+  end
+  let(:created_articles) { [] }
   let(:png_bytes) { "\x89PNG\r\n\x1a\nPNGDATA".b }
   let(:jpg_bytes) { "\xFF\xD8\xFF\xE0JPGDATA".b }
 
@@ -13,8 +20,13 @@ RSpec.describe Exporter::ArticleImages, type: :service do
   end
 
   def create_article_with_html(html:, main_image: nil)
-    article = create(:article, user: user, main_image: main_image)
-    article.update_column(:processed_html, html)
+    article = if created_articles.empty?
+                shared_article.tap { |art| art.update_columns(main_image: main_image, processed_html: html) }
+              else
+                create(:article, user: user, main_image: main_image, with_tags: false, with_main_image: false)
+                  .tap { |art| art.update_column(:processed_html, html) }
+              end
+    created_articles << article
     article
   end
 
