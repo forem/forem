@@ -3,9 +3,13 @@ FactoryBot.define do
     # Organization inboxes require a nil user_id. attributes_for can run
     # before Active Record defines the organization_id reader.
     user do
-      association(:user, strategy: :create) unless (respond_to?(:organization_id) && organization_id) || organization
+      unless (respond_to?(:user_id) && user_id) ||
+          (respond_to?(:organization_id) && organization_id) ||
+          organization
+        association(:user)
+      end
     end
 
-    notifiable factory: :article, strategy: :create
+    notifiable factory: :article
   end
 end

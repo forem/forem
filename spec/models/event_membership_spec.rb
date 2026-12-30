@@ -1,21 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe EventMembership do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:conference, refind: true) { create(:event, type_of: :conference, title: "DevConf") }
+  let_it_be(:livestream, refind: true) { create(:event, type_of: :live_stream, title: "Keynote Stream") }
+
   describe "associations" do
     it { is_expected.to belong_to(:parent_event).class_name("Event") }
     it { is_expected.to belong_to(:child_event).class_name("Event") }
   end
 
   describe "validations and safeguards" do
-    let(:conference) { create(:event, type_of: :conference, title: "DevConf") }
-    let(:livestream) { create(:event, type_of: :live_stream, title: "Keynote Stream") }
+    let_it_be(:second_conf, refind: true) { create(:event, type_of: :conference, title: "Partner Summit") }
+    let_it_be(:track_a, refind: true) { create(:event, type_of: :other, title: "Track A") }
+    let_it_be(:track_b, refind: true) { create(:event, type_of: :other, title: "Track B") }
+    let_it_be(:shared_session, refind: true) { create(:event, type_of: :live_stream, title: "Joint Session") }
+    let_it_be(:extra_session, refind: true) { create(:event, type_of: :live_stream, title: "Extra Session") }
 
     it "allows valid many-to-many relationships including diamond DAGs" do
-      second_conf = create(:event, type_of: :conference, title: "Partner Summit")
-      track_a = create(:event, type_of: :other, title: "Track A")
-      track_b = create(:event, type_of: :other, title: "Track B")
-      shared_session = create(:event, type_of: :live_stream, title: "Joint Session")
-
       create(:event_membership, parent_event: conference, child_event: livestream, role: "  Keynote  ")
       create(:event_membership, parent_event: second_conf, child_event: livestream, role: "Partner Stream")
 
@@ -54,19 +58,20 @@ RSpec.describe EventMembership do
     end
 
     it "rejects multi-hop indirect cycles" do
-      level_b = create(:event, title: "Track B")
-      level_c = create(:event, title: "Session C")
+      create(:event_membership, parent_event: conference, child_event: track_b)
+      create(:event_membership, parent_event: track_b, child_event: shared_session)
 
-      create(:event_membership, parent_event: conference, child_event: level_b)
-      create(:event_membership, parent_event: level_b, child_event: level_c)
-
-      closing_cycle = build(:event_membership, parent_event: level_c, child_event: conference)
+      closing_cycle = build(:event_membership, parent_event: shared_session, child_event: conference)
       expect(closing_cycle).not_to be_valid
       expect(closing_cycle.errors[:child_event_id]).to include(I18n.t("models.event_membership.would_create_cycle"))
     end
 
     it "enforces maximum hierarchy depth" do
-      events = create_list(:event, described_class::MAX_DEPTH + 2)
+      shared_events = [conference, livestream, second_conf, track_a, track_b, shared_session, extra_session]
+      events = shared_events.first(described_class::MAX_DEPTH + 2)
+      if events.size < described_class::MAX_DEPTH + 2
+        events += create_list(:event, described_class::MAX_DEPTH + 2 - events.size)
+      end
       described_class::MAX_DEPTH.times do |i|
         create(:event_membership, parent_event: events[i], child_event: events[i + 1])
       end
@@ -99,27 +104,23 @@ RSpec.describe EventMembership do
 
   describe "deletion safety and cache invalidation" do
     it "destroys only the membership links when a parent or child event is destroyed" do
-      parent = create(:event, type_of: :conference)
-      child = create(:event, type_of: :live_stream)
-      membership = create(:event_membership, parent_event: parent, child_event: child)
+      membership = create(:event_membership, parent_event: conference, child_event: livestream)
 
-      parent.destroy!
+      conference.destroy!
 
       expect(described_class.exists?(membership.id)).to be(false)
-      expect(Event.exists?(child.id)).to be(true)
+      expect(Event.exists?(livestream.id)).to be(true)
     end
 
     it "purges edge cache for both parent and child events when membership changes" do
-      parent = create(:event, type_of: :conference, published: true)
-      child = create(:event, type_of: :live_stream, published: true)
       allow(EdgeCache::PurgeByKeyWorker).to receive(:perform_async)
 
-      membership = create(:event_membership, parent_event: parent, child_event: child)
+      membership = create(:event_membership, parent_event: conference, child_event: livestream)
 
       expect(EdgeCache::PurgeByKeyWorker)
-        .to have_received(:perform_async).with(parent.record_key, array_including(parent.path))
+        .to have_received(:perform_async).with(conference.record_key, array_including(conference.path))
       expect(EdgeCache::PurgeByKeyWorker)
-        .to have_received(:perform_async).with(child.record_key, array_including(child.path))
+        .to have_received(:perform_async).with(livestream.record_key, array_including(livestream.path))
 
       membership.destroy!
     end

@@ -24,7 +24,7 @@ FactoryBot.define do
     end
 
     co_author_ids { [] }
-    user factory: %i[user], strategy: :create
+    user
     description { Faker::Hipster.paragraph(sentence_count: 1)[0..100] }
     main_image    do
       if with_main_image
