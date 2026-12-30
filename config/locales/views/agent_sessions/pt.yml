@@ -34,3 +34,39 @@ pt:
       re_curate: Re-curar a partir do arquivo original
       raw_file_retention_notice: "Arquivo original disponível por mais %{days} dias"
       raw_file_expired: O arquivo original não está mais disponível (expirou após 90 dias)
+      index:
+        heading: Sessões de agente
+        upload_new: Enviar nova sessão
+        messages_included: "%{curated} / %{total} mensagens incluídas"
+        slices_count:
+          one: "%{count} trecho"
+          other: "%{count} trechos"
+        updated_ago: "Atualizado há %{time}"
+        curate: Curar
+        view: Ver
+        delete: Excluir
+        delete_confirm: Excluir esta sessão?
+        filters:
+          visibility_aria_label: Filtrar sessões por visibilidade
+          all: Todas
+          tool_aria_label: Filtrar sessões por agente de código
+          all_tools: Todas as ferramentas
+          clear: Limpar filtros
+          show_all: Mostrar todas as sessões
+        search:
+          placeholder: Pesquisar sessões
+          aria_label: Pesquisar sessões de agente por título
+          submit: Filtrar
+        sort:
+          aria_label: Ordenar sessões
+          updated: Atualizadas recentemente
+          created: Mais recentes
+          title: Título (A–Z)
+        empty:
+          none: Ainda não há sessões de agente.
+          description: Envie uma sessão de agente de código para incorporá-la às suas publicações.
+          upload_first: Enviar sua primeira sessão
+          no_search_results: "Nenhuma sessão de agente corresponde a “%{query}”."
+          no_public: Você ainda não tem sessões de agente públicas.
+          no_private: Você ainda não tem sessões de agente privadas.
+          no_matches: Nenhuma sessão de agente corresponde aos filtros selecionados.

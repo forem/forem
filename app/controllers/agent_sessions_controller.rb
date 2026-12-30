@@ -1,5 +1,10 @@
 class AgentSessionsController < ApplicationController
+  VISIBILITY_FILTERS = %w[public private].freeze
+  SORT_OPTIONS = %w[updated created title].freeze
+  DEFAULT_SORT = "updated".freeze
+
   before_action :require_agent_sessions_enabled!
+  before_action :set_no_cache_header, only: %i[index]
   before_action :authenticate_user!, except: %i[show]
   before_action :set_agent_session, only: %i[show edit update destroy raw_url]
   before_action :limit_uploads, only: %i[create presign]
@@ -7,7 +12,20 @@ class AgentSessionsController < ApplicationController
 
   def index
     authorize AgentSession
-    @agent_sessions = current_user.agent_sessions.order(updated_at: :desc)
+    @visibility_filter = params[:filter].presence_in(VISIBILITY_FILTERS) if params[:filter].is_a?(String)
+    @tool_filter = params[:kind].presence_in(AgentSession::TOOL_NAMES) if params[:kind].is_a?(String)
+    @query = params[:q].delete("\0").strip.presence if params[:q].is_a?(String)
+    @sort = (params[:sort].presence_in(SORT_OPTIONS) if params[:sort].is_a?(String)) || DEFAULT_SORT
+
+    base_scope = current_user.agent_sessions
+    @available_tools = base_scope.distinct.pluck(:tool_name)
+      .sort_by { |name| AgentSession::TOOL_NAMES.index(name) || AgentSession::TOOL_NAMES.size }
+    @has_any_sessions = @available_tools.any?
+    @agent_sessions = if @has_any_sessions
+                        order_agent_sessions(filter_agent_sessions(base_scope)).load
+                      else
+                        AgentSession.none
+                      end
   end
 
   def show
@@ -112,6 +130,26 @@ class AgentSessionsController < ApplicationController
   end
 
   private
+
+  def filter_agent_sessions(scope)
+    scope = scope.where(published: @visibility_filter == "public") if @visibility_filter
+    scope = scope.where(tool_name: @tool_filter) if @tool_filter
+    if @query
+      scope = scope.where("agent_sessions.title ILIKE ?", "%#{AgentSession.sanitize_sql_like(@query)}%")
+    end
+    scope
+  end
+
+  def order_agent_sessions(scope)
+    case @sort
+    when "created"
+      scope.order(created_at: :desc, id: :desc)
+    when "title"
+      scope.order(Arel.sql("LOWER(agent_sessions.title) ASC"), id: :desc)
+    else
+      scope.order(updated_at: :desc, id: :desc)
+    end
+  end
 
   def require_agent_sessions_enabled!
     return if Settings::General.enable_agent_sessions

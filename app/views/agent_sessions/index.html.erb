@@ -1,12 +1,70 @@
-<% content_for :title, "Agent Sessions" %>
+<% content_for :title, t("views.agent_sessions.index.heading") %>
+<% locale = request.path_parameters[:locale]
+   sort_param = @sort == AgentSessionsController::DEFAULT_SORT ? nil : @sort
+   has_active_filters = @visibility_filter.present? || @tool_filter.present? || @query.present? %>
 
-<div class="agent-session-index-page">
+<main id="main-content" class="agent-session-index-page">
   <header class="agent-session-page-header">
-    <div class="agent-session-index-header">
-      <h1>Agent Sessions</h1>
-      <%= link_to "Upload New Session", new_agent_session_path, class: "crayons-btn" %>
+    <div class="agent-session-index-header flex-wrap gap-2">
+      <h1><%= t("views.agent_sessions.index.heading") %></h1>
+      <%= link_to t("views.agent_sessions.index.upload_new"), new_agent_session_path(locale: locale), class: "crayons-btn" %>
     </div>
   </header>
+
+  <% if @has_any_sessions %>
+    <nav class="crayons-tabs crayons-tabs--wrapped mb-4" aria-label="<%= t("views.agent_sessions.index.filters.visibility_aria_label") %>">
+      <% [[nil, t("views.agent_sessions.index.filters.all")],
+          ["public", t("views.agent_sessions.public_label")],
+          ["private", t("views.agent_sessions.private_label")]].each do |visibility, label| %>
+        <% selected = @visibility_filter == visibility %>
+        <%= link_to label,
+                    agent_sessions_path(locale: locale, filter: visibility, kind: @tool_filter, q: @query, sort: sort_param),
+                    class: class_names("crayons-tabs__item", "crayons-tabs__item--current fw-bold" => selected),
+                    data: { text: label },
+                    aria: { current: ("page" if selected) } %>
+      <% end %>
+    </nav>
+
+    <%= form_with url: agent_sessions_path(locale: locale), method: :get, local: true, html: { role: "search" },
+                  class: "flex flex-wrap items-center gap-2 mb-4" do %>
+      <%= hidden_field_tag :filter, @visibility_filter, id: nil if @visibility_filter %>
+      <div class="w-100 s:w-auto s:flex-1 min-w-0">
+        <%= search_field_tag :q, @query,
+                             placeholder: t("views.agent_sessions.index.search.placeholder"),
+                             aria: { label: t("views.agent_sessions.index.search.aria_label") },
+                             autocomplete: "off",
+                             class: "crayons-textfield w-100" %>
+      </div>
+      <% tool_options = (@available_tools | [@tool_filter].compact) %>
+      <% if tool_options.size > 1 || @tool_filter.present? %>
+        <%= select_tag :kind,
+                       options_for_select(
+                         [[t("views.agent_sessions.index.filters.all_tools"), ""]] +
+                         tool_options.map { |name| [AgentSessionsHelper::TOOL_INFO.dig(name, :label) || name, name] },
+                         @tool_filter,
+                       ),
+                       aria: { label: t("views.agent_sessions.index.filters.tool_aria_label") },
+                       class: "crayons-select w-auto" %>
+      <% end %>
+      <%= select_tag :sort,
+                     options_for_select(
+                       [[t("views.agent_sessions.index.sort.updated"), "updated"],
+                        [t("views.agent_sessions.index.sort.created"), "created"],
+                        [t("views.agent_sessions.index.sort.title"), "title"]],
+                       @sort,
+                     ),
+                     aria: { label: t("views.agent_sessions.index.sort.aria_label") },
+                     class: "crayons-select w-auto" %>
+      <button type="submit" class="crayons-btn crayons-btn--secondary">
+        <%= t("views.agent_sessions.index.search.submit") %>
+      </button>
+      <% if has_active_filters %>
+        <%= link_to t("views.agent_sessions.index.filters.clear"),
+                    agent_sessions_path(locale: locale, sort: sort_param),
+                    class: "crayons-btn crayons-btn--ghost" %>
+      <% end %>
+    <% end %>
+  <% end %>
 
   <% if @agent_sessions.any? %>
     <div class="agent-session-list">
@@ -15,30 +73,48 @@
           <div class="agent-session-list-item-main">
             <div class="agent-session-list-item-header">
               <%= agent_session_tool_icon(session.tool_name, show_label: false) %>
-              <%= link_to session.title, edit_agent_session_path(session), class: "agent-session-list-item-title" %>
+              <%= link_to session.title, edit_agent_session_path(session, locale: locale), class: "agent-session-list-item-title" %>
+              <span class="c-indicator <%= session.published? ? "c-indicator--success" : "c-indicator--subtle" %> fs-xs shrink-0">
+                <%= t(session.published? ? "views.agent_sessions.public_label" : "views.agent_sessions.private_label") %>
+              </span>
             </div>
             <div class="agent-session-list-item-meta">
-              <span><%= session.curated_count %> / <%= session.total_messages %> messages included</span>
+              <span><%= t("views.agent_sessions.index.messages_included", curated: session.curated_count, total: session.total_messages) %></span>
               <% if session.slices.any? %>
-                <span><%= session.slices.size %> <%= "slice".pluralize(session.slices.size) %></span>
+                <span><%= t("views.agent_sessions.index.slices_count", count: session.slices.size) %></span>
               <% end %>
-              <span>Updated <%= time_ago_in_words(session.updated_at) %> ago</span>
+              <span><%= t("views.agent_sessions.index.updated_ago", time: time_ago_in_words(session.updated_at)) %></span>
             </div>
           </div>
           <div class="agent-session-list-item-actions">
-            <code class="agent-session-embed-snippet"><%= "{" + "% agent_session #{session.id} %" + "}" %></code>
-            <%= link_to "Curate", edit_agent_session_path(session), class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
-            <%= link_to "View", agent_session_path(session), class: "crayons-btn crayons-btn--s crayons-btn--ghost" %>
-            <%= button_to "Delete", agent_session_path(session), method: :delete, class: "crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--danger", data: { confirm: "Delete this session?" } %>
+            <code class="agent-session-embed-snippet">{% agent_session <%= session.id %> %}</code>
+            <%= link_to t("views.agent_sessions.index.curate"), edit_agent_session_path(session, locale: locale), class: "crayons-btn crayons-btn--s crayons-btn--secondary" %>
+            <%= link_to t("views.agent_sessions.index.view"), agent_session_path(session, locale: locale), class: "crayons-btn crayons-btn--s crayons-btn--ghost" %>
+            <%= button_to t("views.agent_sessions.index.delete"), agent_session_path(session, locale: locale), method: :delete, class: "crayons-btn crayons-btn--s crayons-btn--ghost crayons-btn--danger", data: { confirm: t("views.agent_sessions.index.delete_confirm") } %>
           </div>
         </div>
       <% end %>
     </div>
+  <% elsif @has_any_sessions %>
+    <div class="agent-session-empty-state">
+      <% if @query %>
+        <p><%= t("views.agent_sessions.index.empty.no_search_results", query: @query) %></p>
+      <% elsif @visibility_filter == "public" && @tool_filter.blank? %>
+        <p><%= t("views.agent_sessions.index.empty.no_public") %></p>
+      <% elsif @visibility_filter == "private" && @tool_filter.blank? %>
+        <p><%= t("views.agent_sessions.index.empty.no_private") %></p>
+      <% else %>
+        <p><%= t("views.agent_sessions.index.empty.no_matches") %></p>
+      <% end %>
+      <%= link_to t("views.agent_sessions.index.filters.show_all"),
+                  agent_sessions_path(locale: locale, sort: sort_param),
+                  class: "crayons-btn crayons-btn--secondary" %>
+    </div>
   <% else %>
     <div class="agent-session-empty-state">
-      <p>No agent sessions yet.</p>
-      <p>Upload a coding agent session to embed it in your posts.</p>
-      <%= link_to "Upload Your First Session", new_agent_session_path, class: "crayons-btn" %>
+      <p><%= t("views.agent_sessions.index.empty.none") %></p>
+      <p><%= t("views.agent_sessions.index.empty.description") %></p>
+      <%= link_to t("views.agent_sessions.index.empty.upload_first"), new_agent_session_path(locale: locale), class: "crayons-btn" %>
     </div>
   <% end %>
-</div>
+</main>

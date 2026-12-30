@@ -34,3 +34,39 @@ en:
       re_curate: Re-curate from original file
       raw_file_retention_notice: "Original file available for %{days} more days"
       raw_file_expired: Original file is no longer available (expired after 90 days)
+      index:
+        heading: Agent Sessions
+        upload_new: Upload New Session
+        messages_included: "%{curated} / %{total} messages included"
+        slices_count:
+          one: "%{count} slice"
+          other: "%{count} slices"
+        updated_ago: "Updated %{time} ago"
+        curate: Curate
+        view: View
+        delete: Delete
+        delete_confirm: Delete this session?
+        filters:
+          visibility_aria_label: Filter sessions by visibility
+          all: All
+          tool_aria_label: Filter sessions by coding agent
+          all_tools: All tools
+          clear: Clear filters
+          show_all: Show all sessions
+        search:
+          placeholder: Search sessions
+          aria_label: Search agent sessions by title
+          submit: Filter
+        sort:
+          aria_label: Sort sessions
+          updated: Recently updated
+          created: Newest
+          title: Title (A–Z)
+        empty:
+          none: No agent sessions yet.
+          description: Upload a coding agent session to embed it in your posts.
+          upload_first: Upload Your First Session
+          no_search_results: "No agent sessions match “%{query}”."
+          no_public: You don't have any public agent sessions yet.
+          no_private: You don't have any private agent sessions yet.
+          no_matches: No agent sessions match the selected filters.

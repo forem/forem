@@ -34,3 +34,39 @@ fr:
       re_curate: Re-organiser depuis le fichier original
       raw_file_retention_notice: "Fichier original disponible pendant encore %{days} jours"
       raw_file_expired: Le fichier original n'est plus disponible (expiré après 90 jours)
+      index:
+        heading: Sessions d'agent
+        upload_new: Télécharger une nouvelle session
+        messages_included: "%{curated} / %{total} messages inclus"
+        slices_count:
+          one: "%{count} extrait"
+          other: "%{count} extraits"
+        updated_ago: "Mis à jour il y a %{time}"
+        curate: Organiser
+        view: Voir
+        delete: Supprimer
+        delete_confirm: Supprimer cette session ?
+        filters:
+          visibility_aria_label: Filtrer les sessions par visibilité
+          all: Toutes
+          tool_aria_label: Filtrer les sessions par agent de code
+          all_tools: Tous les outils
+          clear: Effacer les filtres
+          show_all: Afficher toutes les sessions
+        search:
+          placeholder: Rechercher des sessions
+          aria_label: Rechercher des sessions d'agent par titre
+          submit: Filtrer
+        sort:
+          aria_label: Trier les sessions
+          updated: Récemment mises à jour
+          created: Plus récentes
+          title: Titre (A–Z)
+        empty:
+          none: Aucune session d'agent pour le moment.
+          description: Téléchargez une session d'agent de code pour l'intégrer dans vos publications.
+          upload_first: Télécharger votre première session
+          no_search_results: "Aucune session d'agent ne correspond à « %{query} »."
+          no_public: Vous n'avez pas encore de sessions d'agent publiques.
+          no_private: Vous n'avez pas encore de sessions d'agent privées.
+          no_matches: Aucune session d'agent ne correspond aux filtres sélectionnés.
