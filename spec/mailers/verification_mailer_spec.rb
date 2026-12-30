@@ -1,15 +1,38 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe VerificationMailer do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:subforem) { create(:subforem, domain: "custom.example.com") }
+  let_it_be(:user_with_subforem, refind: true) do
+    create(:user, :without_profile, profile_image: nil, onboarding_subforem_id: subforem.id)
+  end
   let(:from_email_address) { "custom_noreply@forem.com" }
   let(:reply_to_email_address) { "support@forem.com" }
   let(:community_name) { "Forem Community" }
 
+  def stub_subforem_branding(community:, reply_to: false)
+    allow(Subforem).to receive_messages(
+      cached_default_id: subforem.id,
+      cached_id_to_domain_hash: { subforem.id => subforem.domain },
+      cached_default_domain: subforem.domain,
+    )
+    allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(community)
+    if reply_to
+      allow(ForemInstance).to receive_messages(from_email_address: from_email_address,
+                                               reply_to_email_address: reply_to_email_address)
+    else
+      allow(ForemInstance).to receive(:from_email_address).and_return(from_email_address)
+    end
+  end
+
   describe "#account_ownership_verification_email" do
     before do
-      allow(Settings::SMTP).to receive(:provided_minimum_settings?).and_return(true)
-      allow(Settings::SMTP).to receive(:from_email_address).and_return(from_email_address)
+      allow(Settings::SMTP).to receive_messages(provided_minimum_settings?: true,
+                                                from_email_address: from_email_address)
       allow(Settings::Community).to receive(:community_name).and_return(community_name)
     end
 
@@ -24,17 +47,9 @@ RSpec.describe VerificationMailer do
     end
 
     context "with subforem-specific branding" do
-      let!(:subforem) { create(:subforem, domain: "custom.example.com") }
       let(:subforem_community_name) { "Custom Community" }
-      let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
 
-      before do
-        allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(subforem.domain)
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(subforem_community_name)
-        allow(ForemInstance).to receive(:from_email_address).and_return(from_email_address)
-      end
+      before { stub_subforem_branding(community: subforem_community_name) }
 
       it "uses subforem's community name in subject and from" do
         email = described_class.with(user_id: user_with_subforem.id).account_ownership_verification_email
@@ -58,22 +73,17 @@ RSpec.describe VerificationMailer do
       allow(ApplicationConfig).to receive(:[]).and_call_original
       allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
       FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[user])
-      link_mlh_identity(user)
     end
 
     after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
 
-    it "disables Customer.io link tracking on security emails" do
-      email = described_class.with(user_id: user.id).account_ownership_verification_email
-
-      expect(email.message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
-      expect(email.message.delivery_method.settings[:tracked]).to be(false)
-    end
-
-    it "routes through the Customer.io account ownership verification template", :aggregate_failures do
+    it "routes account_ownership_verification_email through Customer.io without link tracking", :aggregate_failures do
+      link_mlh_identity(user)
       email = described_class.with(user_id: user.id).account_ownership_verification_email
       settings = email.message.delivery_method.settings
 
+      expect(email.message.delivery_method).to be_a(DeliveryMethods::CustomerIo)
+      expect(settings[:tracked]).to be(false)
       expect(settings[:transactional_message_id]).to eq("dev_account_ownership_verification")
       expect(settings[:message_data]["verification_url"]).to include("verify_email_ownership")
       expect(settings[:message_data]["verification_url"]).to include(user.username)
@@ -82,6 +92,7 @@ RSpec.describe VerificationMailer do
     end
 
     it "routes magic_link through its Customer.io template", :aggregate_failures do
+      link_mlh_identity(user)
       user.update_columns(sign_in_token: "valid_token", sign_in_token_sent_at: Time.current)
       email = described_class.with(user_id: user.id).magic_link
       settings = email.message.delivery_method.settings
@@ -95,11 +106,10 @@ RSpec.describe VerificationMailer do
     end
 
     it "stops customerio_link_hold retries when sign_in_token was already consumed or expired" do
-      unlinked_user = create(:user, sign_in_token: nil, sign_in_token_sent_at: nil)
-      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[unlinked_user])
+      user.update_columns(sign_in_token: nil, sign_in_token_sent_at: nil)
 
       expect do
-        email = described_class.with(user_id: unlinked_user.id, customerio_link_hold: 8).magic_link
+        email = described_class.with(user_id: user.id, customerio_link_hold: 8).magic_link
         expect(email.message).to be_a(ActionMailer::Base::NullMail)
       end.not_to have_enqueued_mail(described_class, :magic_link)
     end
@@ -153,9 +163,11 @@ RSpec.describe VerificationMailer do
 
   describe "#magic_link" do
     before do
-      allow(Settings::SMTP).to receive(:provided_minimum_settings?).and_return(true)
-      allow(Settings::SMTP).to receive(:from_email_address).and_return(from_email_address)
-      allow(Settings::SMTP).to receive(:reply_to_email_address).and_return(reply_to_email_address)
+      allow(Settings::SMTP).to receive_messages(
+        provided_minimum_settings?: true,
+        from_email_address: from_email_address,
+        reply_to_email_address: reply_to_email_address,
+      )
       allow(Settings::Community).to receive(:community_name).and_return(community_name)
     end
 
@@ -193,72 +205,41 @@ RSpec.describe VerificationMailer do
     end
 
     context "with subforem-specific branding" do
-      let!(:subforem) { create(:subforem, domain: "magic.example.com") }
       let(:subforem_community_name) { "Magic Community" }
-      let(:user_with_subforem) { create(:user, onboarding_subforem_id: subforem.id) }
 
       before do
         user_with_subforem.update_columns(sign_in_token: "valid_token", sign_in_token_sent_at: Time.current)
-        allow(Subforem).to receive(:cached_default_id).and_return(subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(subforem.domain)
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: subforem.id).and_return(subforem_community_name)
-        allow(ForemInstance).to receive(:from_email_address).and_return(from_email_address)
-        allow(ForemInstance).to receive(:reply_to_email_address).and_return(reply_to_email_address)
+        stub_subforem_branding(community: subforem_community_name, reply_to: true)
       end
 
-      it "uses subforem's community name in subject" do
+      it "uses subforem's community name and domain across headers, body, and magic link URL", :aggregate_failures do
         email = described_class.with(user_id: user_with_subforem.id).magic_link
 
         expect(email.subject).to eq("Sign in to #{subforem_community_name} with a magic code")
-      end
-
-      it "uses subforem's community name in from address" do
-        email = described_class.with(user_id: user_with_subforem.id).magic_link
-
         expect(email["from"].value).to include(subforem_community_name)
-      end
-
-      it "includes subforem's domain in body" do
-        email = described_class.with(user_id: user_with_subforem.id).magic_link
-
-        expect(email.body.encoded).to include(subforem_community_name)
-        expect(email.body.encoded).to include(subforem.domain)
-      end
-
-      it "uses subforem's domain in magic link URL" do
-        email = described_class.with(user_id: user_with_subforem.id).magic_link
-
-        expect(email.body.encoded).to include("#{subforem.domain}")
-        expect(email.body.encoded).to include("valid_token")
+        expect(email.body.encoded).to include(subforem_community_name, subforem.domain, "valid_token")
       end
     end
 
     context "with nil onboarding_subforem_id" do
-      let!(:default_subforem) { create(:subforem, domain: "default.example.com") }
       let(:default_community_name) { "Default Community" }
-      let(:user_without_subforem) { create(:user, onboarding_subforem_id: nil) }
 
       before do
-        user_without_subforem.update_columns(sign_in_token: "test_token", sign_in_token_sent_at: Time.current)
-        allow(Subforem).to receive(:cached_default_id).and_return(default_subforem.id)
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ default_subforem.id => default_subforem.domain })
-        allow(Subforem).to receive(:cached_default_domain).and_return(default_subforem.domain)
-        allow(Settings::Community).to receive(:community_name).with(subforem_id: default_subforem.id).and_return(default_community_name)
-        allow(ForemInstance).to receive(:from_email_address).and_return(from_email_address)
-        allow(ForemInstance).to receive(:reply_to_email_address).and_return(reply_to_email_address)
+        user.update_columns(onboarding_subforem_id: nil, sign_in_token: "test_token",
+                            sign_in_token_sent_at: Time.current)
+        stub_subforem_branding(community: default_community_name, reply_to: true)
       end
 
       it "falls back to default subforem's community name" do
-        email = described_class.with(user_id: user_without_subforem.id).magic_link
+        email = described_class.with(user_id: user.id).magic_link
 
         expect(email.subject).to include(default_community_name)
       end
 
       it "falls back to default subforem's domain" do
-        email = described_class.with(user_id: user_without_subforem.id).magic_link
+        email = described_class.with(user_id: user.id).magic_link
 
-        expect(email.body.encoded).to include(default_subforem.domain)
+        expect(email.body.encoded).to include(subforem.domain)
       end
     end
   end

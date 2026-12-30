@@ -1,12 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::OrganizationDeverification::Send, type: :service do
-  let(:organization) { create(:organization) }
-  let(:admin_user) { create(:user) }
-  let(:member_user) { create(:user) }
-
-  before do
+  let_it_be(:organization, refind: true) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:admin_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:member_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin_membership) do
     create(:organization_membership, organization: organization, user: admin_user, type_of_user: "admin")
+  end
+  let_it_be(:member_membership) do
     create(:organization_membership, organization: organization, user: member_user, type_of_user: "member")
   end
 
@@ -49,7 +54,7 @@ RSpec.describe Notifications::OrganizationDeverification::Send, type: :service d
   end
 
   it "creates notifications for multiple admins" do
-    second_admin = create(:user)
+    second_admin = create(:user, :without_profile, profile_image: nil)
     create(:organization_membership, organization: organization, user: second_admin, type_of_user: "admin")
 
     expect do

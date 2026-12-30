@@ -1,23 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::TagAdjustmentNotification::Send, type: :service do
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
-  let(:article) do
-    body_markdown = "---\ntitle: Hellohnnnn#{rand(1000)}\npublished: true\ntags: heyheyhey,#{tag.name}\n---\n\nHello"
-    create(:article, title: "My title", user: user2, body_markdown: body_markdown)
+  let_it_be(:user2) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
   end
-  let(:tag) { create(:tag) }
-  let(:mod_user) { create(:user) }
-  let(:tag_adjustment) do
+  let_it_be(:tag) { create(:tag) }
+  let_it_be(:article) do
+    body_markdown = "---\ntitle: Hellohnnnn#{rand(1000)}\npublished: true\ntags: heyheyhey,#{tag.name}\n---\n\nHello"
+    create(:article, title: "My title", user: user2, body_markdown: body_markdown, with_main_image: false)
+  end
+  let_it_be(:mod_user) do
+    create(:user, :without_profile, profile_image: nil).tap { |user| user.add_role(:tag_moderator, tag) }
+  end
+  let_it_be(:mascot_account) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag_adjustment, refind: true) do
     create(:tag_adjustment, user_id: mod_user.id, article_id: article.id, tag_id: tag.id, adjustment_type: "addition")
   end
   let(:notification) { described_class.call(tag_adjustment) }
 
-  let(:mascot_account) { create(:user) }
-
   before do
-    mod_user.add_role(:tag_moderator, tag)
     allow(User).to receive(:mascot_account).and_return(mascot_account)
   end
 
