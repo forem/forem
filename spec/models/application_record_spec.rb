@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # ApplicationRecord is an abstract class, tests will use one of the core models
 RSpec.describe ApplicationRecord do
@@ -36,7 +37,8 @@ RSpec.describe ApplicationRecord do
 
   describe ".decorate" do
     before do
-      create(:article, approved: true)
+      author = create(:user, :without_profile, profile_image: nil)
+      create(:article, user: author, approved: true, with_tags: false, with_main_image: false)
     end
 
     it "decorates a relation" do
@@ -65,11 +67,23 @@ RSpec.describe ApplicationRecord do
   end
 
   describe "batch querying respecting scope" do
-    let!(:alice) { create(:user, username: "alice", confirmed_at: 12.hours.ago) }
-    let!(:bob) { create(:user, username: "bob", confirmed_at: 3.days.ago) }
-    let!(:charles) { create(:user, username: "charles", confirmed_at: 3.hours.ago) }
-    let!(:doreen) { create(:user, username: "doreen", confirmed_at: 1.day.ago) }
-    let!(:esther) { create(:user, username: "esther", confirmed_at: 2.weeks.ago) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:alice) do
+      create(:user, :without_profile, profile_image: nil, username: "alice", confirmed_at: 12.hours.ago)
+    end
+    let_it_be(:bob) do
+      create(:user, :without_profile, profile_image: nil, username: "bob", confirmed_at: 3.days.ago)
+    end
+    let_it_be(:charles) do
+      create(:user, :without_profile, profile_image: nil, username: "charles", confirmed_at: 3.hours.ago)
+    end
+    let_it_be(:doreen) do
+      create(:user, :without_profile, profile_image: nil, username: "doreen", confirmed_at: 1.day.ago)
+    end
+    let_it_be(:esther) do
+      create(:user, :without_profile, profile_image: nil, username: "esther", confirmed_at: 2.weeks.ago)
+    end
 
     describe ".in_batches_respecting_scope" do
       it "fetches records in batches of specified size" do
