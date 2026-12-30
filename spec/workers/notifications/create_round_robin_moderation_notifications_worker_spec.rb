@@ -1,25 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::CreateRoundRobinModerationNotificationsWorker do
-  let(:comment) { create(:comment) }
-  let(:article) { create(:article) }
-  let!(:mod) { create(:user, :trusted) }
+  let_it_be(:author) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:commenter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: commenter) }
+  let_it_be(:mod, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
   let(:worker) { subject }
 
   def prepare_for_round_robin(user)
     last_moderation_time = Time.current - Notifications::Moderation::MODERATORS_AVAILABILITY_DELAY - 1.week
-    user.update(last_moderation_notification: last_moderation_time, last_reacted_at: 2.days.ago)
-    user.notification_setting.update(mod_roundrobin_notifications: true)
-  end
-
-  def check_received_call(notifiable_type = nil)
-    worker.perform(id, notifiable_type)
-    expect(Notifications::Moderation::Send).to have_received(:call)
-  end
-
-  def check_non_received_call(notifiable_type = nil)
-    worker.perform(id, notifiable_type)
-    expect(Notifications::Moderation::Send).not_to have_received(:call)
+    user.update!(last_moderation_notification: last_moderation_time, last_reacted_at: 2.days.ago)
+    user.notification_setting.update!(mod_roundrobin_notifications: true)
   end
 
   describe "#perform" do
@@ -80,12 +76,14 @@ RSpec.describe Notifications::CreateRoundRobinModerationNotificationsWorker do
     end
 
     describe "when the notifiable user is limited" do
-      let(:user) { create(:user, :limited) }
-      let(:article) { create(:article, user: user) }
-      let(:comment) { create(:comment, user: user) }
+      let(:user) { create(:user, :limited, :without_profile, profile_image: nil) }
+      let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+      let(:comment) { create(:comment, user: user, commentable: article) }
 
-      it "does not call the send service" do
-        worker.perform(article.id, "Comment")
+      before { prepare_for_round_robin(mod) }
+
+      it "does not call the send service", :aggregate_failures do
+        worker.perform(article.id, "Article")
         expect(Notifications::Moderation::Send).not_to have_received(:call)
 
         worker.perform(comment.id, "Comment")
@@ -111,8 +109,8 @@ RSpec.describe Notifications::CreateRoundRobinModerationNotificationsWorker do
       end
 
       it "does not call the service" do
-        article = create(:article, user: mod)
-        worker.perform(article.id, "Article")
+        mod_article = create(:article, user: mod, with_tags: false, with_main_image: false)
+        worker.perform(mod_article.id, "Article")
         expect(Notifications::Moderation::Send).not_to have_received(:call)
       end
     end

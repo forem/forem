@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::Milestone::Send, type: :service do
   def send_milestone_notification_view
@@ -9,8 +10,14 @@ RSpec.describe Notifications::Milestone::Send, type: :service do
     described_class.call("Reaction", article)
   end
 
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user_id: user.id, page_views_count: 4000, public_reactions_count: 70) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user_id: user.id, page_views_count: 4000, public_reactions_count: 70,
+                     with_tags: false, with_main_image: false)
+  end
 
   context "when a user has never received a milestone notification" do
     it "sends the appropriate level view milestone notification" do
@@ -75,7 +82,7 @@ RSpec.describe Notifications::Milestone::Send, type: :service do
     end
 
     context "when an article is related to an organization" do
-      let(:organization) { create(:organization) }
+      let_it_be(:organization, refind: true) { create(:organization) }
 
       before { article.organization = organization }
 
