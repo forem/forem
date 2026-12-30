@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::ImportLog do
-  let(:user) { create(:user) }
+  let_it_be(:user) do
+    RequestStore.clear!
+    create(:user)
+  end
 
   before do
     allow(Feeds::ValidateUrl).to receive(:call).and_return(true)
@@ -14,10 +18,10 @@ RSpec.describe Feeds::ImportLog do
   end
 
   describe "enums" do
-    it {
-      is_expected.to define_enum_for(:status)
+    it "defines the status enum" do
+      expect(described_class.new).to define_enum_for(:status)
         .with_values(pending: 0, fetching: 1, parsing: 2, importing: 3, completed: 4, failed: 5)
-    }
+    end
   end
 
   describe "scopes" do
