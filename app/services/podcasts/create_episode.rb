@@ -66,10 +66,8 @@ module Podcasts
     end
 
     def add_published_at(attributes)
-      attributes.merge(published_at: item.pubDate.to_date)
-    rescue ArgumentError, NoMethodError => e
-      Rails.logger.error("not a valid date: #{e}")
-      attributes
+      timestamp = item.published_at
+      timestamp ? attributes.merge(published_at: timestamp) : attributes
     end
 
     def finalize(episode)

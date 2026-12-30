@@ -27,6 +27,19 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
       expect(episode.guid).to include("53b17a1e-271b-40e3-a084-a67b4fcba562")
     end
 
+    it "preserves the publication time and offset from the RSS feed" do
+      episode = described_class.call(podcast.id, item)
+
+      expect(episode.published_at).to eq(Time.utc(2019, 6, 19, 9))
+    end
+
+    it "accepts a publication date without a time" do
+      allow(item).to receive(:pubDate).and_return("2019-06-19")
+      episode = described_class.call(podcast.id, item)
+
+      expect(episode.published_at.to_date).to eq(Date.new(2019, 6, 19))
+    end
+
     it "populates processed_html" do
       episode = described_class.call(podcast.id, item)
       expect(episode.processed_html).not_to be_blank
@@ -42,6 +55,13 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
       allow(item).to receive(:pubDate).and_return("not a date, haha")
       episode = described_class.call(podcast.id, item)
       expect(episode).to be_persisted
+      expect(episode.published_at).to be_nil
+    end
+
+    it "does not infer the publication date from a time-only value" do
+      allow(item).to receive(:pubDate).and_return("08:00")
+      episode = described_class.call(podcast.id, item)
+
       expect(episode.published_at).to be_nil
     end
 
@@ -109,6 +129,15 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
     it "updates columns" do
       new_episode = described_class.call(podcast.id, item)
       expect(new_episode.title).to eq(item.title)
+    end
+
+    it "keeps an existing publication timestamp when the feed date is invalid" do
+      original_timestamp = episode.reload.published_at
+      allow(item).to receive(:pubDate).and_return("not a date")
+
+      new_episode = described_class.call(podcast.id, item)
+
+      expect(new_episode.published_at).to eq(original_timestamp)
     end
   end
 
