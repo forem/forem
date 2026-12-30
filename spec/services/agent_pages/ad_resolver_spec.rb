@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AgentPages::AdResolver do
-  let(:article) { create(:article, tags: "javascript, webdev") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, tags: "javascript, webdev", with_main_image: false)
+  end
   let(:document) do
     AgentPages::Document.build(
       canonical_url: "https://dev.to#{article.path}",
@@ -38,7 +44,7 @@ RSpec.describe AgentPages::AdResolver do
   end
 
   describe "native Forem BillboardProvider" do
-    let!(:agent_billboard) do
+    let_it_be(:agent_billboard, refind: true) do
       create(
         :billboard,
         placement_area: "agent_post",

@@ -1,16 +1,35 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::RelatedQuery, type: :query do
-  let(:default_author) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:default_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
+  def insert_article(**options)
+    now = Time.current
+    id = Article.insert_all!(
+      [{
+        user_id: options[:user]&.id || options.fetch(:user_id, default_author.id),
+        subforem_id: options[:subforem]&.id || options[:subforem_id],
+        title: options[:title],
+        body_markdown: options.fetch(:body_markdown, ""),
+        cached_tag_list: "",
+        published: options.fetch(:published, true),
+        published_at: options.key?(:published_at) ? options[:published_at] : now,
+        score: options.fetch(:score, 0),
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.flatten.first
+    Article.find(id)
+  end
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    return insert_article(**options) if name == :article && traits.empty?
 
-    if name == :article
-      options[:user] ||= default_author unless options.key?(:user_id)
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:main_image) || options.key?(:with_main_image)
-    end
     super
   end
 
