@@ -1,8 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe RateLimitChecker, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:persisted_user, refind: true) { create(:user) }
+  let_it_be(:article_author, refind: true) { create(:user) }
+  let_it_be(:persisted_article, refind: true) { create(:article, user: article_author) }
+
   let(:user) { build_stubbed(:user, profile_image: nil) }
-  let(:article) { create(:article, user: user) }
+  let(:article) { persisted_article }
   let(:rate_limit_checker) { described_class.new(user) }
 
   def create(name, *traits, **options)
@@ -79,7 +86,7 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     context "when creating comments" do
-      let(:user) { create(:user) }
+      let(:user) { persisted_user }
 
       before do
         allow(Settings::RateLimit).to receive(:comment_creation).and_return(0)
@@ -94,7 +101,7 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     context "when creating published articles" do
-      let(:user) { create(:user) }
+      let(:user) { persisted_user }
 
       it "enforces published_article_creation and antispam limits only once exceeded", :aggregate_failures do
         allow(Settings::RateLimit).to receive_messages(
@@ -209,8 +216,6 @@ RSpec.describe RateLimitChecker, type: :service do
 
     describe "comment_creation and comment_antispam_creation" do
       it "respects default and configured windows when counting comments", :aggregate_failures do
-        persisted_user = create(:user)
-        persisted_article = create(:article, user: persisted_user)
         checker = described_class.new(persisted_user)
         allow(Settings::RateLimit).to receive_messages(comment_creation: 0, comment_antispam_creation: 0)
         create(:comment, user_id: persisted_user.id, commentable: persisted_article, created_at: two_minutes_ago)
@@ -237,7 +242,6 @@ RSpec.describe RateLimitChecker, type: :service do
 
     describe "published_article_creation and published_article_antispam_creation" do
       it "respects default and configured windows when counting articles", :aggregate_failures do
-        persisted_user = create(:user)
         checker = described_class.new(persisted_user)
         allow(Settings::RateLimit).to receive_messages(
           published_article_creation: 0,
@@ -366,6 +370,8 @@ RSpec.describe RateLimitChecker, type: :service do
   end
 
   describe "trust-tiered mention rate limits" do
+    let_it_be(:new_user, refind: true) { create(:user, created_at: 30.minutes.ago, badge_achievements_count: 0) }
+
     let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
     before do
@@ -373,8 +379,8 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "applies strict per-post and hourly limits to brand-new or 0-badge users" do
-      new_user = build_stubbed(:user, profile_image: nil, created_at: 1.hour.ago, badge_achievements_count: 0)
-      checker = described_class.new(new_user)
+      untrusted = build_stubbed(:user, profile_image: nil, created_at: 1.hour.ago, badge_achievements_count: 0)
+      checker = described_class.new(untrusted)
 
       expect(checker.untrusted_mentioner?).to be(true)
       expect(checker.max_mentions_per_post).to eq(Settings::RateLimit.mention_antispam_creation)
@@ -409,7 +415,6 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "tracks hourly mentions and flags when the user's hourly mention limit is exceeded" do
-      new_user = create(:user, created_at: 1.hour.ago, badge_achievements_count: 0)
       checker = described_class.new(new_user)
       allow(ForemStatsClient).to receive(:increment)
 
@@ -423,7 +428,6 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "preserves cached mentions from other content while excluding only the current persisted record" do
-      new_user = create(:user, created_at: 1.hour.ago, badge_achievements_count: 0)
       old_article_a = create(:published_article, user: new_user)
       old_article_b = create(:published_article, user: new_user)
       old_article_a.update_column(:published_at, 2.days.ago)
@@ -439,7 +443,6 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "atomically reserves mention capacity and releases it when rolled back" do
-      new_user = create(:user, created_at: 1.hour.ago, badge_achievements_count: 0)
       checker = described_class.new(new_user)
 
       reservation = checker.reserve_mentions!(new_mentions_count: 3)
@@ -452,9 +455,8 @@ RSpec.describe RateLimitChecker, type: :service do
     end
 
     it "counts recent persisted mentions across comments and articles with UNION ALL and excludes the target" do
-      new_user = create(:user, created_at: 30.minutes.ago, badge_achievements_count: 0)
-      mentioned_a = create(:user)
-      mentioned_b = create(:user)
+      mentioned_a = article_author
+      mentioned_b = persisted_user
       article = create(:published_article, user: new_user)
       unpublished = create(:article, user: new_user, published: false)
       comment = create(:comment, user: new_user, commentable: article)
