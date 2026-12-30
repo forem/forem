@@ -1,32 +1,40 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Api::V0::MobileAuth", type: :request do
-  let(:valid_access_token) { 'ya29.valid_token_string' }
-  let(:invalid_access_token) { 'ya29.invalid_token_string' }
-  let(:user) { create(:user) }
+RSpec.describe "Api::V0::MobileAuth" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
+  let(:valid_access_token) { "ya29.valid_token_string" }
+  let(:invalid_access_token) { "ya29.invalid_token_string" }
   let(:valid_jwt) { "mock.jwt.token" }
 
   before do
     allow(JWT).to receive(:encode).and_return(valid_jwt)
-    allow(::Authentication::Authenticator).to receive(:call).and_return(user)
-    
-    allow(Settings::Authentication).to receive(:google_oauth2_key).and_return("google_client_id")
-    allow(Settings::Authentication).to receive(:github_key).and_return("github_client_id")
-    allow(Settings::Authentication).to receive(:github_secret).and_return("github_secret")
-    allow(Settings::Authentication).to receive(:facebook_key).and_return("fb_app_id")
-    allow(Settings::Authentication).to receive(:facebook_secret).and_return("fb_secret")
-    allow(Settings::Authentication).to receive(:twitter_key).and_return("twitter_key")
-    allow(Settings::Authentication).to receive(:twitter_secret).and_return("twitter_secret")
-    allow(Settings::Authentication).to receive(:mlh_key).and_return("mock_mlh_key")
-    allow(Settings::Authentication).to receive(:mlh_secret).and_return("mock_mlh_secret")
+    allow(Authentication::Authenticator).to receive(:call).and_return(user)
+
+    allow(Settings::Authentication).to receive_messages(
+      google_oauth2_key: "google_client_id",
+      github_key: "github_client_id",
+      github_secret: "github_secret",
+      facebook_key: "fb_app_id",
+      facebook_secret: "fb_secret",
+      twitter_key: "twitter_key",
+      twitter_secret: "twitter_secret",
+      mlh_key: "mock_mlh_key",
+      mlh_secret: "mock_mlh_secret",
+    )
   end
 
+  # rubocop:disable RSpec/NestedGroups
   describe "POST /api/auth/mobile_exchange" do
     context "with an unsupported provider" do
       it "returns a bad request error" do
         post "/api/auth/mobile_exchange", params: { provider: "apple", access_token: "abcd" }
         expect(response).to have_http_status(:bad_request)
-        expect(JSON.parse(response.body)["error"]).to eq("Unsupported auth provider")
+        expect(response.parsed_body["error"]).to eq("Unsupported auth provider")
       end
     end
 
@@ -42,11 +50,11 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
 
         it "authenticates the user successfully and issues aligned jwt and remember_user_token cookies" do
           post "/api/auth/mobile_exchange", params: { provider: "google_oauth2", access_token: valid_access_token }
-          
+
           expect(response).to have_http_status(:ok)
           expect(response.headers["Cache-Control"]).to include("no-store")
-          expect(JSON.parse(response.body)["jwt"]).to eq(valid_jwt)
-          
+          expect(response.parsed_body["jwt"]).to eq(valid_jwt)
+
           # Assert cookies are present and attributes are properly set (httponly)
           set_cookie_header = Array(response.headers["Set-Cookie"]).join("\n")
           expect(set_cookie_header).to be_present
@@ -91,7 +99,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         it "blocks the login with a 401 Unauthorized" do
           post "/api/auth/mobile_exchange", params: { provider: "google_oauth2", access_token: "hijacked_token" }
           expect(response).to have_http_status(:unauthorized)
-          expect(JSON.parse(response.body)["error"]).to eq("Token audience mismatch")
+          expect(response.parsed_body["error"]).to eq("Token audience mismatch")
         end
       end
 
@@ -131,7 +139,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         it "returns unauthorized" do
           post "/api/auth/mobile_exchange", params: { provider: "google_oauth2", access_token: invalid_access_token }
           expect(response).to have_http_status(:unauthorized)
-          expect(JSON.parse(response.body)["error"]).to eq("Invalid access token")
+          expect(response.parsed_body["error"]).to eq("Invalid access token")
         end
       end
     end
@@ -154,17 +162,17 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
 
       context "with a valid token intended for Forem" do
         before do
-          basic_auth_header = "Basic #{Base64.strict_encode64("github_client_id:github_secret")}"
+          basic_auth_header = "Basic #{Base64.strict_encode64('github_client_id:github_secret')}"
           stub_request(:post, "https://api.github.com/applications/github_client_id/token")
             .with(
               body: { access_token: valid_access_token }.to_json,
-              headers: { 'Authorization' => basic_auth_header }
+              headers: { "Authorization" => basic_auth_header },
             )
             .to_return(status: 200, body: {}.to_json)
-            
+
           stub_request(:get, "https://api.github.com/user")
-            .with(headers: { 'Authorization' => "token #{valid_access_token}" })
-            .to_return(status: 200, body: { id: 67890, email: user.email }.to_json)
+            .with(headers: { "Authorization" => "token #{valid_access_token}" })
+            .to_return(status: 200, body: { id: 67_890, email: user.email }.to_json)
         end
 
         it "authenticates successfully" do
@@ -209,7 +217,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
       end
 
       context "with the real authenticator and an unverified email matching an existing account" do
-        let!(:existing_user) { create(:user, email: "existing@example.com") }
+        let!(:existing_user) { create(:user, :without_profile, profile_image: nil, email: "existing@example.com") }
 
         before do
           allow(Authentication::Authenticator).to receive(:call).and_call_original
@@ -238,16 +246,18 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
       context "with the real authenticator and a pre-registered unconfirmed account" do
         include ActiveSupport::Testing::TimeHelpers
 
-        let(:attacker_password) { "attacker-password-123" }
-        let!(:unconfirmed_user) do
+        let_it_be(:unconfirmed_user, refind: true) do
           create(
             :user,
+            :without_profile,
             email: "prehijack-mobile@example.com",
-            password: attacker_password,
-            password_confirmation: attacker_password,
+            password: "attacker-password-123",
+            password_confirmation: "attacker-password-123",
             confirmed_at: nil,
           )
         end
+
+        let(:attacker_password) { "attacker-password-123" }
         let(:memory_store) { ActiveSupport::Cache::MemoryStore.new }
 
         before do
@@ -304,11 +314,11 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
 
       context "with a Confused Deputy (token from another app)" do
         before do
-          basic_auth_header = "Basic #{Base64.strict_encode64("github_client_id:github_secret")}"
+          basic_auth_header = "Basic #{Base64.strict_encode64('github_client_id:github_secret')}"
           stub_request(:post, "https://api.github.com/applications/github_client_id/token")
             .with(
               body: { access_token: "hijacked_token" }.to_json,
-              headers: { 'Authorization' => basic_auth_header }
+              headers: { "Authorization" => basic_auth_header },
             )
             .to_return(status: 404, body: {}.to_json)
         end
@@ -316,7 +326,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         it "fails safely with 401" do
           post "/api/auth/mobile_exchange", params: { provider: "github", access_token: "hijacked_token" }
           expect(response).to have_http_status(:unauthorized)
-          expect(JSON.parse(response.body)["error"]).to eq("Token invalid or audience mismatch")
+          expect(response.parsed_body["error"]).to eq("Token invalid or audience mismatch")
         end
       end
     end
@@ -327,7 +337,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
           stub_request(:get, "https://graph.facebook.com/debug_token")
             .with(query: hash_including("access_token" => "fb_app_id|fb_secret", "input_token" => valid_access_token))
             .to_return(status: 200, body: { data: { app_id: "fb_app_id", is_valid: true } }.to_json)
-            
+
           stub_request(:get, "https://graph.facebook.com/me")
             .with(query: hash_including("access_token" => valid_access_token))
             .to_return(status: 200, body: { id: "55555", email: user.email }.to_json)
@@ -349,7 +359,7 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         it "blocks the login before even fetching the user profile" do
           post "/api/auth/mobile_exchange", params: { provider: "facebook", access_token: "hijacked_token" }
           expect(response).to have_http_status(:unauthorized)
-          expect(JSON.parse(response.body)["error"]).to eq("Token audience mismatch")
+          expect(response.parsed_body["error"]).to eq("Token audience mismatch")
         end
       end
     end
@@ -359,27 +369,30 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
         before do
           stub_request(:post, "https://api.twitter.com/2/oauth2/token")
             .to_return(status: 200, body: { access_token: "exchanged_twitter_token" }.to_json)
-            
+
           stub_request(:get, "https://api.twitter.com/2/users/me?user.fields=profile_image_url")
-            .with(headers: { 'Authorization' => 'Bearer exchanged_twitter_token' })
-            .to_return(status: 200, body: { data: { id: 11111, email: user.email } }.to_json)
+            .with(headers: { "Authorization" => "Bearer exchanged_twitter_token" })
+            .to_return(status: 200, body: { data: { id: 11_111, email: user.email } }.to_json)
         end
 
         it "authenticates successfully" do
-          post "/api/auth/mobile_exchange", params: { provider: "twitter2", access_token: "auth_code", code_verifier: "xyz" }
+          post "/api/auth/mobile_exchange",
+               params: { provider: "twitter2", access_token: "auth_code", code_verifier: "xyz" }
           expect(response).to have_http_status(:ok)
         end
       end
     end
-    
+
     describe "MLH Auth Code Flow" do
       context "with a valid code" do
         before do
+          json_headers = { "Content-Type" => "application/json" }
           stub_request(:post, "https://my.mlh.io/oauth/token")
-            .to_return(status: 200, body: { "access_token" => "mlh_mock_token" }.to_json, headers: { 'Content-Type' => 'application/json' })
-            
+            .to_return(status: 200, body: { "access_token" => "mlh_mock_token" }.to_json, headers: json_headers)
+
+          mlh_body = { "status" => "OK", "data" => { "email" => user.email, "id" => 123 } }.to_json
           stub_request(:get, "https://my.mlh.io/api/v3/user.json?access_token=mlh_mock_token")
-            .to_return(status: 200, body: { "status" => "OK", "data" => { "email" => user.email, "id" => 123 } }.to_json, headers: { 'Content-Type' => 'application/json' })
+            .to_return(status: 200, body: mlh_body, headers: json_headers)
         end
 
         it "authenticates successfully" do
@@ -389,4 +402,5 @@ RSpec.describe "Api::V0::MobileAuth", type: :request do
       end
     end
   end
+  # rubocop:enable RSpec/NestedGroups
 end
