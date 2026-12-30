@@ -1,11 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organizations::DeleteWorker, type: :worker do
   let(:worker) { subject }
 
   describe "#perform" do
-    let!(:org) { create(:organization) }
-    let!(:user) { create(:user) }
+    let_it_be(:org, refind: true) do
+      RequestStore.clear!
+      create(:organization)
+    end
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
     let(:delete) { Organizations::Delete }
     let(:mailer_class) { NotifyMailer }
     let(:mailer) { double }

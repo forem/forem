@@ -1,21 +1,28 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Api::V1::Admin::Concepts", type: :request do
-  let(:admin) { create(:user, :super_admin) }
-  let(:user) { create(:user) }
+RSpec.describe "Api::V1::Admin::Concepts" do
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :super_admin, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin_secret, refind: true) { create(:api_secret, user: admin) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_secret, refind: true) { create(:api_secret, user: user) }
+  let_it_be(:concept, refind: true) { create(:concept, anchor_embedding: Array.new(768, 0.1)) }
+
   let(:embedding) { Array.new(768, 0.1) }
-  let!(:concept) { create(:concept, anchor_embedding: embedding) }
 
   let(:headers) do
     {
-      "api-key" => create(:api_secret, user: admin).secret,
+      "api-key" => admin_secret.secret,
       "Accept" => "application/vnd.forem.api-v1+json"
     }
   end
 
   let(:user_headers) do
     {
-      "api-key" => create(:api_secret, user: user).secret,
+      "api-key" => user_secret.secret,
       "Accept" => "application/vnd.forem.api-v1+json"
     }
   end
@@ -40,7 +47,7 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
     it "returns a list of concepts" do
       get api_admin_concepts_path, headers: headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
       expect(json.length).to eq(1)
       expect(json[0]["name"]).to eq(concept.name)
     end
@@ -50,7 +57,7 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
     it "returns the requested concept" do
       get api_admin_concept_path(concept), headers: headers
       expect(response).to be_successful
-      json = JSON.parse(response.body)
+      json = response.parsed_body
       expect(json["id"]).to eq(concept.id)
       expect(json["name"]).to eq(concept.name)
     end
@@ -58,19 +65,24 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
 
   describe "POST /api/admin/concepts" do
     before do
-      allow_any_instance_of(Concepts::AnchorGenerator).to receive(:call) do |generator|
-        concept_instance = generator.instance_variable_get(:@concept)
-        concept_instance.anchor_embedding = embedding
-        concept_instance.description = "Synthetic description" if concept_instance.description.blank?
+      allow(Concepts::AnchorGenerator).to receive(:new) do |concept_instance|
+        generator = instance_double(Concepts::AnchorGenerator)
+        allow(generator).to receive(:call) do
+          concept_instance.anchor_embedding = embedding
+          concept_instance.description = "Synthetic description" if concept_instance.description.blank?
+        end
+        generator
       end
       allow(Concepts::BackfillClassifierWorker).to receive(:perform_async)
     end
 
     context "with valid parameters" do
       it "creates a new Concept and enqueues backfill" do
-        expect {
-          post api_admin_concepts_path, params: { concept: { name: "New Concept", description: "Testing", similarity_threshold: 0.8 } }, headers: headers
-        }.to change(Concept, :count).by(1)
+        expect do
+          post api_admin_concepts_path,
+               params: { concept: { name: "New Concept", description: "Testing", similarity_threshold: 0.8 } },
+               headers: headers
+        end.to change(Concept, :count).by(1)
 
         expect(response).to have_http_status(:created)
         new_concept = Concept.find_by(name: "New Concept")
@@ -78,7 +90,9 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
       end
 
       it "ignores max_lookback_days and sets it to default" do
-        post api_admin_concepts_path, params: { concept: { name: "Another Concept", max_lookback_days: 99 } }, headers: headers
+        post api_admin_concepts_path,
+             params: { concept: { name: "Another Concept", max_lookback_days: 99 } },
+             headers: headers
         new_concept = Concept.find_by(name: "Another Concept")
         expect(new_concept.max_lookback_days).to eq(0)
       end
@@ -86,9 +100,9 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
 
     context "with invalid parameters" do
       it "does not create and returns errors" do
-        expect {
+        expect do
           post api_admin_concepts_path, params: { concept: { name: "" } }, headers: headers
-        }.to change(Concept, :count).by(0)
+        end.not_to change(Concept, :count)
 
         expect(response).to have_http_status(:unprocessable_entity)
       end
@@ -97,7 +111,8 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
 
   describe "PATCH /api/admin/concepts/:id" do
     before do
-      allow_any_instance_of(Concepts::AnchorGenerator).to receive(:call)
+      generator = instance_double(Concepts::AnchorGenerator, call: nil)
+      allow(Concepts::AnchorGenerator).to receive(:new).and_return(generator)
       allow(Concepts::BackfillClassifierWorker).to receive(:perform_async)
     end
 
@@ -110,9 +125,9 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
       end
 
       it "does not update max_lookback_days" do
-        expect {
+        expect do
           patch api_admin_concept_path(concept), params: { concept: { max_lookback_days: 99 } }, headers: headers
-        }.not_to change { concept.reload.max_lookback_days }
+        end.not_to change { concept.reload.max_lookback_days }
       end
     end
 
@@ -126,9 +141,9 @@ RSpec.describe "Api::V1::Admin::Concepts", type: :request do
 
   describe "DELETE /api/admin/concepts/:id" do
     it "destroys the concept" do
-      expect {
+      expect do
         delete api_admin_concept_path(concept), headers: headers
-      }.to change(Concept, :count).by(-1)
+      end.to change(Concept, :count).by(-1)
 
       expect(response).to have_http_status(:no_content)
     end
