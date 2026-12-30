@@ -204,6 +204,86 @@ RSpec.describe "ArticlesShow" do
       expect(response.body).to include(scheduled_article.title, "Scheduled for")
       expect(response.body).not_to include("Posted on", "Click to edit")
     end
+
+    it "shows the future schedule date and earlier source date for a scheduled cross-post across a year boundary",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        Time.use_zone("UTC") do
+          scheduled_article.update_columns(
+            published: true,
+            published_from_feed: true,
+            canonical_url: "https://example.com/original-post",
+            published_at: Time.utc(2027, 1, 1, 12, 0, 0),
+            crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+            originally_published_at: Time.utc(2026, 12, 25, 12, 0, 0),
+          )
+
+          get scheduled_article_path
+          expect(response).to have_http_status(:ok)
+
+          header_meta = Nokogiri::HTML(response.body).at_css(".crayons-article__header__meta p")
+          times = header_meta.css("time")
+          expect(header_meta.text).to include("Scheduled for Jan 1, 2027")
+          expect(header_meta.text).to include("Originally published at example.com on Dec 25")
+          expect(times[0]["datetime"]).to eq("2027-01-01T12:00:00Z")
+          expect(times[0]["class"]).to eq("date")
+          expect(times[1]["datetime"]).to eq("2026-12-25T12:00:00Z")
+          expect(times[1]["class"]).to eq("date-no-year")
+        end
+      end
+    end
+
+    it "omits the original publication date when a legacy scheduled cross-post lacks originally_published_at",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        Time.use_zone("UTC") do
+          scheduled_article.update_columns(
+            published: true,
+            published_from_feed: true,
+            canonical_url: "https://example.com/legacy-post",
+            published_at: Time.utc(2027, 1, 1, 12, 0, 0),
+            crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+            originally_published_at: nil,
+          )
+
+          get scheduled_article_path
+          expect(response).to have_http_status(:ok)
+
+          header_meta = Nokogiri::HTML(response.body).at_css(".crayons-article__header__meta p")
+          expect(header_meta.text).to include("Scheduled for Jan 1, 2027")
+          expect(header_meta.text).to include("Originally published at example.com")
+          expect(header_meta.text).not_to include("Originally published at example.com on Jan 1, 2027")
+        end
+      end
+    end
+
+    it "shows the DEV publication date and prior-year source date once a scheduled cross-post goes live",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2027, 1, 2, 12, 0, 0)) do
+        Time.use_zone("UTC") do
+          scheduled_article.update_columns(
+            published: true,
+            published_from_feed: true,
+            canonical_url: "https://example.com/went-live-post",
+            published_at: Time.utc(2027, 1, 1, 12, 0, 0),
+            crossposted_at: Time.utc(2027, 1, 1, 12, 0, 0),
+            originally_published_at: Time.utc(2026, 12, 25, 12, 0, 0),
+          )
+
+          get scheduled_article.path
+          expect(response).to have_http_status(:ok)
+
+          header_meta = Nokogiri::HTML(response.body).at_css(".crayons-article__header__meta p")
+          times = header_meta.css("time")
+          expect(header_meta.text).to include("Posted on Jan 1")
+          expect(header_meta.text).to include("Originally published at example.com on Dec 25, 2026")
+          expect(times[0]["datetime"]).to eq("2027-01-01T12:00:00Z")
+          expect(times[0]["class"]).to eq("date-no-year")
+          expect(times[1]["datetime"]).to eq("2026-12-25T12:00:00Z")
+          expect(times[1]["class"]).to eq("date")
+        end
+      end
+    end
   end
 
   it "renders the proper organization for an article when one is present" do

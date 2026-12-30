@@ -269,4 +269,61 @@ describe ArticlesHelper do
                                                                hash_including(expires_in: 6.hours)).once
     end
   end
+
+  describe "#crossposted_originally_published_at" do
+    it "prefers originally_published_at when present, including for scheduled articles", :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        original_date = Time.utc(2026, 12, 25, 12, 0, 0)
+        scheduled_date = Time.utc(2027, 1, 1, 12, 0, 0)
+        article = build_stubbed(
+          :article,
+          published: true,
+          published_at: scheduled_date,
+          crossposted_at: nil,
+          originally_published_at: original_date,
+        )
+
+        expect(helper.crossposted_originally_published_at(article)).to eq(original_date)
+      end
+    end
+
+    it "returns published_at for live RSS crossposts where published_at precedes crossposted_at" do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        original_date = Time.utc(2026, 12, 25, 12, 0, 0)
+        crossposted_date = Time.utc(2026, 12, 29, 12, 0, 0)
+        article = build_stubbed(
+          :article,
+          published: true,
+          published_at: original_date,
+          crossposted_at: crossposted_date,
+          originally_published_at: nil,
+        )
+
+        expect(helper.crossposted_originally_published_at(article)).to eq(original_date)
+      end
+    end
+
+    it "returns nil instead of a future scheduled published_at or a published_at not earlier than crossposted_at",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        scheduled_crosspost = build_stubbed(
+          :article,
+          published: true,
+          published_at: Time.utc(2027, 1, 1, 12, 0, 0),
+          crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+          originally_published_at: nil,
+        )
+        expect(helper.crossposted_originally_published_at(scheduled_crosspost)).to be_nil
+
+        inverted_live_crosspost = build_stubbed(
+          :article,
+          published: true,
+          published_at: Time.utc(2026, 12, 29, 12, 0, 0),
+          crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+          originally_published_at: nil,
+        )
+        expect(helper.crossposted_originally_published_at(inverted_live_crosspost)).to be_nil
+      end
+    end
+  end
 end

@@ -373,7 +373,7 @@ module ForemSsrHelper
                end
     pub_sec = pub_time&.tv_sec
     pub_offset = pub_time ? pub_time.utc_offset : 0
-    pub_display_year = pub_ts ? article.displayable_published_at.year : now.year
+    pub_display_year = pub_time ? pub_time.year : now.year
     current_state = article.current_state
     current_state_published = current_state.published?
     outline = if FeatureFlag.enabled?(:article_outline) && current_state_published && article.type_of == "full_post"
@@ -387,7 +387,7 @@ module ForemSsrHelper
     crossposted = should_show_crossposted_on?(article)
     cp_url = crossposted ? (article.canonical_url || article.feed_source_url).to_s : nil
     cp_host = crossposted ? get_host_without_www(cp_url).to_s : nil
-    cp_on_time = crossposted && article.crossposted_at ? (article.originally_published_at || article.published_at) : nil
+    cp_on_time = crossposted ? crossposted_originally_published_at(article)&.in_time_zone : nil
 
     long_md = article.long_markdown?
     bb_body_bottom = if long_md && !article.billboard_location_hidden?(:post_body_bottom)

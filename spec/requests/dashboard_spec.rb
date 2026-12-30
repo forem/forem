@@ -70,6 +70,46 @@ RSpec.describe "Dashboards" do
         )
       end
 
+      it "displays the scheduled publication date and year for scheduled cross-posts", :aggregate_failures do
+        Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+          Time.use_zone("UTC") do
+            cross_year_post = create(:article, user: user, title: "Next Year Crosspost", published: true,
+                                               published_at: Time.utc(2027, 1, 1, 12, 0, 0))
+            cross_year_post.update_columns(
+              published_from_feed: true,
+              canonical_url: "https://example.com/cross-year",
+              crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+            )
+
+            same_year_post = create(:article, user: user, title: "Same Year Crosspost", published: true,
+                                              published_at: Time.utc(2026, 12, 31, 12, 0, 0))
+            same_year_post.update_columns(
+              published_from_feed: true,
+              canonical_url: "https://example.com/same-year",
+              crossposted_at: Time.utc(2026, 12, 25, 12, 0, 0),
+            )
+
+            get "/dashboard", params: { filter: "scheduled" }
+            expect(response).to have_http_status(:ok)
+
+            html = Nokogiri::HTML(response.body)
+            rows_by_title = html.css(".js-dashboard-story").index_by { |row| row.at_css("h3 a").text.strip }
+
+            cross_year_time = rows_by_title.fetch("Next Year Crosspost").at_css(".js-dashboard-story-details time")
+            expect(rows_by_title.fetch("Next Year Crosspost").at_css(".js-dashboard-story-details").text)
+              .to include("Scheduled:")
+            expect(cross_year_time["datetime"]).to eq("2027-01-01T12:00:00Z")
+            expect(cross_year_time["class"]).to eq("date")
+            expect(cross_year_time.text.strip).to eq("Jan 1, 2027")
+
+            same_year_time = rows_by_title.fetch("Same Year Crosspost").at_css(".js-dashboard-story-details time")
+            expect(same_year_time["datetime"]).to eq("2026-12-31T12:00:00Z")
+            expect(same_year_time["class"]).to eq("date-no-year")
+            expect(same_year_time.text.strip).to eq("Dec 31")
+          end
+        end
+      end
+
       it "renders subscriptions for articles with subscriptions" do
         allow(user).to receive(:has_role?).and_call_original
         allow(user).to receive(:has_role?).with(:restricted_liquid_tag,
