@@ -15,16 +15,85 @@ RSpec.describe UserActivityHeatmapService do
     article
   end
 
-  # The service buckets by DATE(timestamp) against UTC-stored values. Using
-  # `Date#beginning_of_day - N.days` lands at midnight which becomes the
-  # previous calendar day in any TZ ahead of UTC and trips off-by-one
-  # assertions in CI. Anchor backdates at noon UTC so DATE() always returns
-  # the intended calendar day regardless of zone.
-  def noon_utc_for(date)
-    Time.utc(date.year, date.month, date.day, 12)
+  def noon_for(date)
+    Time.zone.local(date.year, date.month, date.day, 12)
   end
 
   describe "#call" do
+    ["Asia/Karachi", "America/New_York"].each do |zone|
+      it "groups activity within the configured calendar day in #{zone}", :aggregate_failures do
+        Time.use_zone(zone) do
+          date = Date.new(2024, 3, 10)
+          article = create(:article, user: user, published: true)
+          backdate_article(article, Time.zone.local(2024, 3, 10, 0, 30))
+          comment = create(:comment, user: user)
+          comment.update_columns(created_at: Time.zone.local(2024, 3, 10, 23, 30))
+          reaction = create(:reaction, user: user, category: "like")
+          reaction.update_columns(created_at: Time.zone.local(2024, 3, 10, 12))
+          outside = create(:comment, user: user)
+          outside.update_columns(created_at: Time.zone.local(2024, 3, 11, 0, 1))
+
+          payload = described_class.new(user, end_date: date, days: 1).call
+          expected = { articles: 1, comments: 1, reactions: 1, total: 3 }
+          expect(payload[:days]).to eq([expected.merge(date: date.iso8601)])
+          expect(payload[:totals]).to eq(expected)
+          expect(payload[:max]).to eq(3)
+        end
+      end
+    end
+
+    it "does not reuse cached article counts from another subforem", :aggregate_failures do
+      allow(Subforem).to receive(:disabled_by_env?).and_return(false)
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      subforem_a = create(:subforem)
+      subforem_b = create(:subforem)
+      original_subforem = RequestStore.store[:subforem_id]
+
+      Time.use_zone("UTC") do
+        date = Date.new(2024, 3, 10)
+        article = create(:article, user: user, published: true, subforem_id: subforem_a.id)
+        backdate_article(article, Time.zone.local(2024, 3, 10, 12))
+
+        RequestStore.store[:subforem_id] = subforem_a.id
+        expect(described_class.new(user, end_date: date, days: 1).call[:totals][:articles]).to eq(1)
+
+        RequestStore.store[:subforem_id] = subforem_b.id
+        expect(described_class.new(user, end_date: date, days: 1).call[:totals][:articles]).to eq(0)
+      end
+    ensure
+      RequestStore.store[:subforem_id] = original_subforem
+    end
+
+    it "does not reuse a cached day calculated in a different time zone", :aggregate_failures do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      date = Date.new(2024, 3, 10)
+      article = create(:article, user: user, published: true)
+      backdate_article(article, Time.utc(2024, 3, 9, 23, 30))
+
+      Time.use_zone("UTC") do
+        expect(described_class.new(user, end_date: date, days: 1).call[:totals][:articles]).to eq(0)
+      end
+      Time.use_zone("Asia/Karachi") do
+        payload = described_class.new(user, end_date: date, days: 1).call
+        expect(payload[:days].sole[:articles]).to eq(1)
+        expect(payload[:totals][:articles]).to eq(1)
+      end
+    end
+
+    it "uses local calendar buckets with the Ruby payload builder", :aggregate_failures do
+      allow(ForemNative).to receive(:build_activity_heatmap_payload).and_return(nil)
+
+      Time.use_zone("Asia/Karachi") do
+        date = Date.new(2024, 3, 10)
+        comment = create(:comment, user: user)
+        comment.update_columns(created_at: Time.zone.local(2024, 3, 10, 0, 30))
+
+        payload = described_class.new(user, end_date: date, days: 1).call
+        expect(payload[:days].sole).to include(date: date.iso8601, comments: 1, total: 1)
+        expect(payload[:totals]).to eq(articles: 0, comments: 1, reactions: 0, total: 1)
+      end
+    end
+
     it "returns a fully-padded 365-day window" do
       payload = service.call
 
@@ -36,23 +105,18 @@ RSpec.describe UserActivityHeatmapService do
     end
 
     it "includes per-day breakdowns and totals" do
-      # Use dates a few days back rather than `today` itself. The service caps
-      # end_date with `Date.current` (Time.zone-aware) and builds its window
-      # with `.beginning_of_day` / `.end_of_day`, while grouping by UTC
-      # `DATE(...)`. Activity timestamped near the day boundary can otherwise
-      # land outside the window in TZ-aware CI environments (e.g. Zonebie).
       article_day = today - 5.days
       comment_day = today - 4.days
       reaction_day = today - 3.days
 
       article = create(:article, user: user, published: true)
-      backdate_article(article, noon_utc_for(article_day))
+      backdate_article(article, noon_for(article_day))
       comment = create(:comment, user: user)
-      comment.update_columns(created_at: noon_utc_for(comment_day))
+      comment.update_columns(created_at: noon_for(comment_day))
       r1 = create(:reaction, user: user, category: "like")
       r2 = create(:reaction, user: user, category: "unicorn")
-      r1.update_columns(created_at: noon_utc_for(reaction_day))
-      r2.update_columns(created_at: noon_utc_for(reaction_day))
+      r1.update_columns(created_at: noon_for(reaction_day))
+      r2.update_columns(created_at: noon_for(reaction_day))
 
       payload = service.call
 
@@ -81,9 +145,9 @@ RSpec.describe UserActivityHeatmapService do
 
     it "excludes activity outside the window" do
       article = create(:article, user: user, published: true)
-      backdate_article(article, noon_utc_for(today - 400.days))
+      backdate_article(article, noon_for(today - 400.days))
       future_comment = create(:comment, user: user)
-      future_comment.update_columns(created_at: noon_utc_for(today + 1.day))
+      future_comment.update_columns(created_at: noon_for(today + 1.day))
 
       payload = service.call
 
@@ -93,7 +157,7 @@ RSpec.describe UserActivityHeatmapService do
     it "ignores other users' activity" do
       other = create(:user)
       article = create(:article, user: other, published: true)
-      backdate_article(article, noon_utc_for(today - 1.day))
+      backdate_article(article, noon_for(today - 1.day))
 
       payload = service.call
 
@@ -142,7 +206,7 @@ RSpec.describe UserActivityHeatmapService do
       described_class.new(user, end_date: Date.new(2024, 12, 31)).call
 
       keys = cache.instance_variable_get(:@data).keys
-      expect(keys.count { |k| k.include?("user-activity-heatmap-v1") }).to eq(2)
+      expect(keys.count { |k| k.include?("user-activity-heatmap-v2") }).to eq(2)
     end
   end
 end

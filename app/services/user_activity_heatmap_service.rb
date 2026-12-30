@@ -34,7 +34,10 @@ class UserActivityHeatmapService
   end
 
   def cache_key
-    ["user-activity-heatmap-v1", user.id, end_date.iso8601, days].join("-")
+    [
+      "user-activity-heatmap-v2", user.id, end_date.iso8601, days, Time.zone.tzinfo.name,
+      RequestStore.store[:subforem_id], RequestStore.store[:default_subforem_id], RequestStore.store[:root_subforem_id]
+    ].join("-")
   end
 
   def build_payload
@@ -83,20 +86,28 @@ class UserActivityHeatmapService
     Article.published.from_subforem
       .where(user_id: user.id)
       .where(published_at: range)
-      .group(Arel.sql("DATE(published_at)")).count
+      .group(local_day("published_at")).count
   end
 
   def comments_by_day
     Comment.where(user_id: user.id, deleted: false)
       .where(created_at: range)
-      .group(Arel.sql("DATE(created_at)")).count
+      .group(local_day("created_at")).count
   end
 
   def reactions_by_day
     Reaction.where(user_id: user.id)
       .public_category.valid_or_confirmed
       .where(created_at: range)
-      .group(Arel.sql("DATE(created_at)")).count
+      .group(local_day("created_at")).count
+  end
+
+  def local_day(column)
+    # The timestamp columns are stored in UTC; the requested date range is in Time.zone.
+    sql = ApplicationRecord.sanitize_sql_array(
+      ["DATE(#{column} AT TIME ZONE 'UTC' AT TIME ZONE ?)", Time.zone.tzinfo.name],
+    )
+    Arel.sql(sql)
   end
 
   def range
