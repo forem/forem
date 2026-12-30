@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Tag do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   let(:tag) { build(:tag) }
 
   describe "#class_name" do
@@ -194,10 +200,10 @@ RSpec.describe Tag do
   end
 
   describe ".followed_tags_for" do
-    let(:saved_user) { create(:user) }
-    let(:tag1) { create(:tag) }
-    let(:tag2) { create(:tag) }
-    let(:tag3) { create(:tag) }
+    let_it_be(:tag1) { create(:tag) }
+    let_it_be(:tag2) { create(:tag) }
+    let_it_be(:tag3) { create(:tag) }
+    let(:saved_user) { shared_user }
 
     it "returns empty if no tags followed" do
       expect(described_class.followed_tags_for(follower: saved_user).size).to eq(0)
@@ -229,11 +235,10 @@ RSpec.describe Tag do
   end
 
   describe ".moderated_by" do
-    let(:user) { create(:user) }
-    let(:tag1) { create(:tag) }
-    let(:tag2) { create(:tag) }
-
-    before { create(:tag) }
+    let_it_be(:tag1) { create(:tag) }
+    let_it_be(:tag2) { create(:tag) }
+    let_it_be(:other_tag) { create(:tag) }
+    let(:user) { shared_user }
 
     it "returns no tags when the user moderates none" do
       expect(described_class.moderated_by(user)).to be_empty
@@ -242,7 +247,7 @@ RSpec.describe Tag do
     it "returns the same tags as rolify's with_role" do
       user.add_role(:tag_moderator, tag1)
       user.add_role(:tag_moderator, tag2)
-      create(:user).add_role(:tag_moderator, described_class.last)
+      other_user.add_role(:tag_moderator, other_tag)
 
       expect(described_class.moderated_by(user)).to contain_exactly(tag1, tag2)
       expect(described_class.moderated_by(user).to_a)
@@ -273,7 +278,7 @@ RSpec.describe Tag do
   describe "#hotness_score" do
     it "is capped at the integer column limit for very busy tags" do
       tag = create(:tag, name: "busytag")
-      create_list(:article, 3, tags: tag.name)
+      create_list(:article, 3, user: shared_user, tags: tag.name, with_main_image: false)
       # 3 recent articles * (taggings_count + 6) / 2 exceeds 2**31 - 1
       tag.update_column(:taggings_count, 2_000_000_000)
 
@@ -283,12 +288,12 @@ RSpec.describe Tag do
   end
 
   describe "followed_by and antifollowed_by" do
-    let(:user) { create(:user) }
+    let(:user) { shared_user }
     let(:first_followed_tag) { create(:tag, name: "tagone") }
     let(:antifollowed_tag) { create(:tag, name: "tagtwo") }
     let(:second_followed_tag) { create(:tag, name: "tagthree") }
     let(:other_followed_tag) { create(:tag, name: "tagfour") }
-    let(:other) { create(:user) }
+    let(:other) { other_user }
 
     before do
       first_followed = user.follow(first_followed_tag)

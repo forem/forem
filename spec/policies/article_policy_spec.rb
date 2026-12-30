@@ -1,37 +1,29 @@
 # spec/policies/article_policy_spec.rb
 
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticlePolicy do
   subject(:method_call) { policy.public_send(policy_method) }
 
-  let(:instantiated_users) { {} }
-  let(:organization) { instantiated_users[:org_admin]&.organizations&.first }
+  before_all { RequestStore.clear! }
 
-  let(:org_admin) { instantiated_users[:org_admin] = create(:user, :without_profile, :org_admin) }
-  let(:anyone) { create(:user, :without_profile) }
-  let(:super_admin) { create(:user, :without_profile, :super_admin) }
-  let(:suspended_user) { instantiated_users[:author] = create(:user, :without_profile, :suspended) }
-  let(:admin) { create(:user, :without_profile, :admin) }
-  let(:trusted) { create(:user, :without_profile, :trusted) }
-  let(:other_users) { create(:user, :without_profile) }
+  let_it_be(:org_admin, refind: true) { create(:user, :without_profile, :org_admin, profile_image: nil) }
+  let_it_be(:anyone, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin, refind: true) { create(:user, :without_profile, :super_admin, profile_image: nil) }
+  let_it_be(:suspended_user) { create(:user, :without_profile, :suspended, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :without_profile, :admin, profile_image: nil) }
+  let_it_be(:trusted) { create(:user, :without_profile, :trusted, profile_image: nil) }
+  let_it_be(:other_users) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:moderator) { create(:user, :without_profile, :super_moderator, profile_image: nil) }
+  let_it_be(:tag_mod, refind: true) { create(:user, :without_profile, :tag_moderator, profile_image: nil) }
+  let_it_be(:tagmod_tag) { tag_mod.roles.find_by(name: "tag_moderator").resource }
+  let_it_be(:random_tag) { create(:tag, name: "randomtag") }
+
   let(:users_scope) { User.where(id: [super_admin.id, author.id, suspended_user.id]) }
-  let(:author) { instantiated_users[:author] = create(:user, :without_profile) }
-  let(:moderator) { create(:user, :without_profile, :super_moderator) }
-  let(:tag_mod) { create(:user, :without_profile, :tag_moderator) }
-  let(:tagmod_tag) { tag_mod.roles.find_by(name: "tag_moderator").resource }
-  let(:random_tag) { create(:tag, name: "randomtag") }
-
-  let(:resource) do
-    build(:article, user_id: instantiated_users[:author]&.id || -1, organization: organization, with_tags: false)
-  end
+  let(:resource) { build(:article, user_id: -1, organization: nil, with_tags: false, with_main_image: false) }
   let(:policy) { described_class.new(user, resource) }
-
-  def create(name, *traits, **options)
-    return super(:user, *traits, profile_image: nil, **options) if name == :user
-
-    super
-  end
 
   # Builds an ArticlePolicy for the given role symbol and aligns resource ownership/organization.
   def policy_for_role(role, record: resource)
