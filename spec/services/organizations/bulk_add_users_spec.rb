@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organizations::BulkAddUsers do
-  let(:organization) { create(:organization) }
-  let(:user1) { create(:user, username: "user_one") }
-  let(:user2) { create(:user, username: "user_two") }
-  let(:user3) { create(:user, username: "user_three") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user1, refind: true) { create(:user, :without_profile, profile_image: nil, username: "user_one") }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil, username: "user_two") }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil, username: "user_three") }
 
   describe ".parse_usernames" do
     it "handles comma-separated usernames with or without @ and spaces" do

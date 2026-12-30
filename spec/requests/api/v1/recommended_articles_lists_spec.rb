@@ -1,7 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::RecommendedArticlesLists" do
-  let!(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article1, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:article2, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+
+  let(:v1_headers) { { "content-type" => "application/json", "Accept" => "application/vnd.forem.api-v1+json" } }
 
   let(:list_params) do
     {
@@ -13,10 +22,6 @@ RSpec.describe "Api::V1::RecommendedArticlesLists" do
     }
   end
 
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
-  let(:article1) { create(:article) }
-  let(:article2) { create(:article) }
   let(:auth_header) { v1_headers.merge({ "api-key" => api_secret.secret }) }
 
   shared_context "when user is authorized" do
@@ -44,7 +49,7 @@ RSpec.describe "Api::V1::RecommendedArticlesLists" do
   end
 
   describe "GET /api/v1/recommended_articles_lists/:id" do
-    let(:existing_list) { create(:recommended_articles_list, user: user) }
+    let_it_be(:existing_list, refind: true) { create(:recommended_articles_list, user: user) }
 
     context "when authenticated and authorized" do
       include_context "when user is authorized"
@@ -88,7 +93,7 @@ RSpec.describe "Api::V1::RecommendedArticlesLists" do
   end
 
   describe "PUT /api/v1/recommended_articles_lists/:id" do
-    let(:existing_list) { create(:recommended_articles_list, user: user) }
+    let_it_be(:existing_list, refind: true) { create(:recommended_articles_list, user: user) }
 
     context "when authenticated and authorized" do
       include_context "when user is authorized"

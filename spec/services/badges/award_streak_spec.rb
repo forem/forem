@@ -1,10 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardStreak, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user) }
+  let_it_be(:second_user, refind: true) { create(:user) }
+  let_it_be(:third_user, refind: true) { create(:user) }
+
   # Wednesday. The surrounding Monday-start (UTC) calendar weeks begin on
   # Oct 19, Oct 26, Nov 2, Nov 9 and Nov 16 (current week).
   let(:now) { Time.utc(2026, 11, 18, 12, 0, 0) }
-  let(:user) { create(:user) }
 
   around { |example| Timecop.freeze(now) { example.run } }
 
@@ -49,9 +55,7 @@ RSpec.describe Badges::AwardStreak, type: :service do
   end
 
   context "with the original '4-week-streak' badge slug" do
-    before do
-      create(:badge, title: "4 Week Streak", slug: "4-week-streak")
-    end
+    before_all { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
     it "awards badge to users with four straight weeks of articles and does not award it twice",
        :aggregate_failures do
@@ -83,7 +87,6 @@ RSpec.describe Badges::AwardStreak, type: :service do
       described_class.call(weeks: 4)
       expect(user.reload.badges.size).to eq(1)
 
-      second_user = create(:user)
       publish_rolling_streak(second_user)
 
       article_queries = []
@@ -107,7 +110,9 @@ RSpec.describe Badges::AwardStreak, type: :service do
   end
 
   context "with the '4-week-writing-streak' badge slug" do
-    let!(:writing_badge) { create(:badge, title: "4 Week Writing Streak", slug: "4-week-writing-streak") }
+    let_it_be(:writing_badge, refind: true) do
+      create(:badge, title: "4 Week Writing Streak", slug: "4-week-writing-streak")
+    end
 
     before { publish_rolling_streak(user) }
 
@@ -136,14 +141,14 @@ RSpec.describe Badges::AwardStreak, type: :service do
   end
 
   context "with calendar week drift" do
-    before { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
+    before_all { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
     # Monday of one week, then Sunday of the next: 13 days apart, which the old
     # rolling 7 day windows (counted back from "now") rejected.
     it "awards consecutive Monday-Sunday weeks and rejects skipped or single-week clusters",
        :aggregate_failures do
-      skipped_user = create(:user)
-      clustered_user = create(:user)
+      skipped_user = second_user
+      clustered_user = third_user
 
       publish_many(
         user,
@@ -183,11 +188,11 @@ RSpec.describe Badges::AwardStreak, type: :service do
   end
 
   context "with the bounded recurring scan" do
-    before { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
+    before_all { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
     it "awards streaks inside the scan window and excludes authors without a recent post", :aggregate_failures do
-      boundary_user = create(:user)
-      stale_user = create(:user)
+      boundary_user = second_user
+      stale_user = third_user
 
       # Ten consecutive Mondays from Sep 14 to Nov 16; only the last 5 weeks
       # fall inside the recurring history window.
@@ -211,7 +216,7 @@ RSpec.describe Badges::AwardStreak, type: :service do
     it "keeps the default statement timeout for recurring runs and raises it for historical runs",
        :aggregate_failures do
       allow(ApplicationRecord.connection).to receive(:execute).and_call_original
-      historical_user = create(:user)
+      historical_user = second_user
       publish_rolling_streak(user)
       publish_many(historical_user, [100, 93, 86, 79].map { |days| days.days.ago })
 
@@ -232,8 +237,10 @@ RSpec.describe Badges::AwardStreak, type: :service do
   context "with batching and per-user failures" do
     # credits_awarded makes BadgeAchievement#award_credits call Credit.add_to,
     # which gives a class-level seam to simulate a failure for one user.
-    let!(:badge) { create(:badge, title: "4 Week Streak", slug: "4-week-streak", credits_awarded: 5) }
-    let(:failing_user) { create(:user) }
+    let_it_be(:badge, refind: true) do
+      create(:badge, title: "4 Week Streak", slug: "4-week-streak", credits_awarded: 5)
+    end
+    let(:failing_user) { second_user }
 
     # Makes awarding raise for target only, simulating a transient outage.
     def fail_awards_for(target)
@@ -271,7 +278,7 @@ RSpec.describe Badges::AwardStreak, type: :service do
 
     it "awards every qualifying user across multiple ID batches" do
       stub_const("#{described_class}::BATCH_SIZE", 1)
-      others = create_list(:user, 2)
+      others = [second_user, third_user]
       ([user] + others).each { |author| publish_rolling_streak(author) }
 
       described_class.call(weeks: 4)
@@ -316,7 +323,7 @@ RSpec.describe Badges::AwardStreak, type: :service do
   end
 
   context "with quality and moderation guards" do
-    before { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
+    before_all { create(:badge, title: "4 Week Streak", slug: "4-week-streak") }
 
     it "counts only articles scored strictly above the minimum quality", :aggregate_failures do
       publish_many(user, [26, 19, 12].map { |days| days.days.ago })
@@ -330,8 +337,8 @@ RSpec.describe Badges::AwardStreak, type: :service do
     end
 
     it "excludes spam, suspended, and banished users while still awarding eligible users", :aggregate_failures do
-      spammer = create(:user).tap { |u| u.add_role(:spam) }
-      suspended = create(:user).tap { |u| u.add_role(:suspended) }
+      spammer = second_user.tap { |u| u.add_role(:spam) }
+      suspended = third_user.tap { |u| u.add_role(:suspended) }
       banished = create(:user, username: "spam_#{SecureRandom.hex(4)}")
 
       [spammer, suspended, banished, user].each { |author| publish_rolling_streak(author) }
