@@ -1,11 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardBelovedComment, type: :service do
-  let!(:comment) { create(:comment, commentable: create(:article)) }
+  before_all { RequestStore.clear! }
 
-  before do
-    create(:badge, title: "Beloved comment", slug: "beloved-comment")
-  end
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:commenter, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: commenter, commentable: article) }
+  let_it_be(:badge) { create(:badge, title: "Beloved comment", slug: "beloved-comment") }
 
   describe ".call" do
     it "awards beloved comment to folks who have a qualifying comment" do
