@@ -1,12 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ReactionPolicy do
   subject { described_class.new(user, reaction) }
 
+  let_it_be(:regular_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
   # The policy reads the reactable type; persistence is covered by request/model specs.
   let(:reactable) { Comment.new }
-  let(:reaction) { build_stubbed(:reaction, user: build_stubbed(:user), reactable: reactable) }
-  let(:user) { create(:user) }
+  let(:reaction) { build_stubbed(:reaction, user: build_stubbed(:user, profile_image: nil), reactable: reactable) }
+  let(:user) { regular_user }
 
   describe ".policy_query_for" do
     subject { described_class.policy_query_for(category: category) }
@@ -62,27 +68,28 @@ RSpec.describe ReactionPolicy do
     end
 
     context "when user is super admin" do
-      let(:user) { create(:user, :super_admin) }
+      before { user.add_role(:super_admin) }
 
       it { is_expected.to permit_actions(%i[index create privileged_create]) }
     end
 
     context "when user is admin" do
-      let(:user) { create(:user, :admin) }
+      before { user.add_role(:admin) }
 
       it { is_expected.to permit_actions(%i[index create privileged_create admin_update admin_invalidate]) }
     end
 
     context "when user is a support admin and the reaction is on a comment" do
-      let(:user) { create(:user, :support_admin) }
+      before { user.add_role(:support_admin) }
 
       it { is_expected.to permit_actions(%i[admin_invalidate]) }
       it { is_expected.to forbid_actions(%i[admin_update privileged_create]) }
     end
 
     context "when user is a support admin and the reaction is not on a comment" do
-      let(:user) { create(:user, :support_admin) }
       let(:reactable) { Article.new }
+
+      before { user.add_role(:support_admin) }
 
       it { is_expected.to forbid_actions(%i[admin_update admin_invalidate]) }
     end
