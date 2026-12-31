@@ -1,12 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AuditLog::UnpublishAllsQuery, type: :query do
-  let(:user) { create(:user) }
-  let!(:article) { create(:article, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   describe "::call" do
     context "when audit_log exists" do
-      let!(:audit_log) do
+      let_it_be(:audit_log) do
         create(:audit_log, slug: "unpublish_all_articles",
                            data: { target_user_id: user.id, target_article_ids: [article.id] })
       end
