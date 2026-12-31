@@ -183,4 +183,99 @@ describe('followButtons', () => {
     expect(button.textContent).toBe('Follow back');
     expect(button).toHaveAttribute('aria-label', 'Follow user back: Sloan');
   });
+
+  it('fetches non-bulk follow status only once when mutations fire before waitOnBaseData resolves', async () => {
+    let resolveBaseData;
+    const { waitOnBaseData } = require('../utilities/waitOnBaseData');
+    waitOnBaseData.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBaseData = resolve;
+        }),
+    );
+
+    document.body.innerHTML = `
+      <div
+        id="i18n-translations"
+        data-translations='{"en":{"core":{"follow":"Follow","follow_back":"Follow back","following":"Following","edit_profile":"Edit profile"}}}'
+      ></div>
+      <header>
+        <button
+          class="crayons-btn whitespace-nowrap follow-action-button"
+          data-info='{"id":77,"className":"Organization","name":"Lang-Klein","style":"default"}'
+        >
+          Follow
+        </button>
+      </header>
+      <main id="articles-list" data-follow-button-container="true">
+        <div id="substories"></div>
+      </main>
+    `;
+
+    global.fetch.mockResolvedValue({
+      text: () => Promise.resolve('true'),
+    });
+
+    require('../packs/followButtons');
+
+    // Simulate multiple DOM mutations inside #articles-list before waitOnBaseData resolves
+    const substories = document.getElementById('substories');
+    for (let i = 0; i < 4; i += 1) {
+      const node = document.createElement('div');
+      node.textContent = `item-${i}`;
+      substories.appendChild(node);
+    }
+    await flushPromises();
+
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    resolveBaseData();
+    await flushPromises();
+
+    const orgCalls = global.fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/follows/77?followable_type=Organization'),
+    );
+    expect(orgCalls).toHaveLength(1);
+
+    const orgButton = document.querySelector('.follow-action-button');
+    expect(orgButton).toHaveTextContent('Following');
+    expect(orgButton.dataset.fetched).toBe('fetched');
+  });
+
+  it('hydrates follow buttons appended into a data-follow-button-container', async () => {
+    document.body.innerHTML = `
+      <div
+        id="i18n-translations"
+        data-translations='{"en":{"core":{"follow":"Follow","follow_back":"Follow back","following":"Following","edit_profile":"Edit profile"}}}'
+      ></div>
+      <main id="articles-list" data-follow-button-container="true">
+        <div id="substories"></div>
+      </main>
+    `;
+
+    global.fetch.mockResolvedValue({
+      json: () => Promise.resolve({ 11: 'self' }),
+    });
+
+    require('../packs/followButtons');
+    await flushPromises();
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    const card = document.createElement('article');
+    card.innerHTML = `
+      <button
+        class="crayons-btn whitespace-nowrap follow-action-button follow-user"
+        data-info='{"id":11,"className":"User","name":"Admin McAdmin","style":"full"}'
+      >
+        Follow
+      </button>
+    `;
+    document.getElementById('substories').appendChild(card);
+    await flushPromises();
+
+    const appendedButton = card.querySelector('.follow-action-button');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(appendedButton).toHaveTextContent('Edit profile');
+    expect(appendedButton.dataset.verb).toBe('self');
+  });
 });

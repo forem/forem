@@ -645,7 +645,7 @@ pub fn render_user_profile_page(input: &UserProfilePageInput<'_>) -> String {
     out.push_str(input.sidebar_additional_html);
     out.push_str(input.sidebar_profile_details_html);
     out.push_str(input.sidebar_stats_html);
-    out.push_str("    </div>\n  </div>\n\n  <main class=\"crayons-layout__content articles-list\" id=\"articles-list\">\n    <div class=\"substories\" id=\"substories\">\n");
+    out.push_str("    </div>\n  </div>\n\n  <main class=\"crayons-layout__content articles-list\" id=\"articles-list\" data-follow-button-container=\"true\">\n    <div class=\"substories\" id=\"substories\">\n");
     out.push_str(input.main_feed_html);
     out.push_str(
         "    </div>\n    <div class=\"loading-articles\" id=\"loading-articles\">\n      ",
@@ -857,5 +857,27 @@ mod tests {
         assert!(html.contains("Forem"));
         assert!(html.contains("Community 🚀 &lt;fast&gt;"));
         assert!(html.contains("22000 stars"));
+    }
+
+    #[test]
+    fn renders_user_profile_page_with_follow_button_container_on_articles_list() {
+        let html = render_user_profile_page(&UserProfilePageInput {
+            internal_navigation: false,
+            user_signed_in: true,
+            json_ld_raw: None,
+            header_html: "<header/>",
+            data_params_json: r#"{"user_id":1}"#,
+            list_of: "articles",
+            feed_timeframe: "base-feed",
+            sidebar_additional_html: "",
+            sidebar_profile_details_html: "",
+            sidebar_stats_html: "",
+            main_feed_html: "<article/>",
+            label_loading: "Loading...",
+            scripts_html: "",
+        });
+        assert!(html.contains(
+            "<main class=\"crayons-layout__content articles-list\" id=\"articles-list\" data-follow-button-container=\"true\">"
+        ));
     }
 }
