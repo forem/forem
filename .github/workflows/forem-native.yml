@@ -274,6 +274,17 @@ jobs:
         with:
           name: forem-native-macos
           path: gems/forem_native/target/release/libforem_native.dylib
+      - name: Build release native library (x86_64-darwin)
+        if: matrix.os == 'macos-latest'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - name: Upload x86_64-darwin native binary artifact
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forem-native-x86_64-darwin
+          path: gems/forem_native/target/x86_64-apple-darwin/release/libforem_native.dylib
       - name: Verify precompiled platform binary works without compiling
         env:
           FOREM_NATIVE_SKIP_BUILD: "1"

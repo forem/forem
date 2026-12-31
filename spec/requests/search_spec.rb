@@ -215,11 +215,20 @@ RSpec.describe "Search", :proper_status do
         authorized_user.add_role(:community_leader_level_1)
         create(:article, user: authorized_user, with_tags: false, score: 5)
 
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
         Time.use_zone("UTC") do
           expect(ForemNative.available?).to be(true)
+          native_result = nil
+          allow(ForemNative).to receive(:serialize_homepage_articles_json).and_wrap_original do |m, *args|
+            native_result = m.call(*args)
+          end
 
           get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
           expect(response).to have_http_status(:ok)
+          expect(ForemNative).to have_received(:serialize_homepage_articles_json).once
+          expect(native_result).to be_a(String)
           native_body = response.body
           expect(response.parsed_body["result"].first["user"]).to include(
             "cached_base_subscriber" => true,

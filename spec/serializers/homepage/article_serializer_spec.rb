@@ -234,10 +234,17 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
       ids = [article.id, other_article.id]
 
       Time.use_zone("UTC") do
+        expect(ForemNative.available?).to be(true)
+        native_result = nil
+        allow(ForemNative).to receive(:serialize_homepage_articles_json).and_wrap_original do |m, *args|
+          native_result = m.call(*args)
+        end
         allow(Rails.cache).to receive(:read_multi).and_call_original
         allow(Rails.cache).to receive(:fetch).and_call_original
 
         actual = described_class.serialized_json_from(relation: Article.where(id: ids).order(:id)).to_str
+        expect(ForemNative).to have_received(:serialize_homepage_articles_json).once
+        expect(native_result).to be_a(String)
         expect(Rails.cache).to have_received(:read_multi)
           .with(a_string_matching(%r{\Auser-\d+/role_names\z}), any_args).once
         expect(Rails.cache).not_to have_received(:fetch).with(%r{user-\d+/role_names}, anything)
