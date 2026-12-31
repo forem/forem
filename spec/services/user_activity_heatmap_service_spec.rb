@@ -1,7 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserActivityHeatmapService do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:target_article, refind: true) do
+    create(:article, user: other_user, published: true, with_tags: false, with_main_image: false)
+  end
+
   let(:today) { Date.current }
   let(:service) { described_class.new(user, end_date: today) }
 
@@ -45,12 +54,12 @@ RSpec.describe UserActivityHeatmapService do
       comment_day = today - 4.days
       reaction_day = today - 3.days
 
-      article = create(:article, user: user, published: true)
+      article = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       backdate_article(article, noon_utc_for(article_day))
-      comment = create(:comment, user: user)
+      comment = create(:comment, user: user, commentable: target_article)
       comment.update_columns(created_at: noon_utc_for(comment_day))
-      r1 = create(:reaction, user: user, category: "like")
-      r2 = create(:reaction, user: user, category: "unicorn")
+      r1 = create(:reaction, user: user, reactable: target_article, category: "like")
+      r2 = create(:reaction, user: user, reactable: target_article, category: "unicorn")
       r1.update_columns(created_at: noon_utc_for(reaction_day))
       r2.update_columns(created_at: noon_utc_for(reaction_day))
 
@@ -66,12 +75,12 @@ RSpec.describe UserActivityHeatmapService do
     end
 
     it "excludes unpublished articles, deleted comments, and non-public reactions" do
-      create(:article, user: user, published: false, published_at: nil)
-      deleted = create(:comment, user: user)
+      create(:article, user: user, published: false, published_at: nil, with_tags: false, with_main_image: false)
+      deleted = create(:comment, user: user, commentable: target_article)
       deleted.update_columns(deleted: true)
       # readinglist is explicitly excluded from the `public_category` scope
       # the heatmap uses; ensures we only count visible-to-public reactions.
-      create(:reading_reaction, user: user)
+      create(:reading_reaction, user: user, reactable: target_article)
 
       payload = service.call
 
@@ -80,9 +89,9 @@ RSpec.describe UserActivityHeatmapService do
     end
 
     it "excludes activity outside the window" do
-      article = create(:article, user: user, published: true)
+      article = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       backdate_article(article, noon_utc_for(today - 400.days))
-      future_comment = create(:comment, user: user)
+      future_comment = create(:comment, user: user, commentable: target_article)
       future_comment.update_columns(created_at: noon_utc_for(today + 1.day))
 
       payload = service.call
@@ -91,9 +100,7 @@ RSpec.describe UserActivityHeatmapService do
     end
 
     it "ignores other users' activity" do
-      other = create(:user)
-      article = create(:article, user: other, published: true)
-      backdate_article(article, noon_utc_for(today - 1.day))
+      backdate_article(target_article, noon_utc_for(today - 1.day))
 
       payload = service.call
 
@@ -110,9 +117,9 @@ RSpec.describe UserActivityHeatmapService do
 
     it "honors a custom historical end_date" do
       historical_end = Date.new(2024, 12, 31)
-      in_window = create(:article, user: user, published: true)
+      in_window = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       backdate_article(in_window, Time.zone.local(2024, 6, 15))
-      out_of_window = create(:article, user: user, published: true)
+      out_of_window = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       backdate_article(out_of_window, Time.zone.local(2025, 1, 1))
 
       payload = described_class.new(user, end_date: historical_end).call

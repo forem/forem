@@ -1,39 +1,35 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "rss"
 require "rss/itunes"
 
 RSpec.describe Podcasts::CreateEpisode, type: :service do
-  let!(:podcast) { create(:podcast) }
+  let_it_be(:podcast, refind: true) do
+    RequestStore.clear!
+    create(:podcast)
+  end
+  let_it_be(:developertea_rss_item) do
+    RSS::Parser.parse("spec/support/fixtures/podcasts/developertea.rss", false).items.first
+  end
 
   context "when item has an https media_url" do
-    let(:rss_item) { RSS::Parser.parse("spec/support/fixtures/podcasts/developertea.rss", false).items.first }
-    let!(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
+    let(:item) { Podcasts::EpisodeRssItem.from_item(developertea_rss_item) }
 
     before do
       stub_request(:head, item.enclosure_url).to_return(status: 200)
     end
 
-    it "creates an episode" do
+    it "creates an episode with expected data, processed_html, and availability statuses", :aggregate_failures do
+      episode = nil
       expect do
-        described_class.call(podcast.id, item)
+        episode = described_class.call(podcast.id, item)
       end.to change(PodcastEpisode, :count).by(1)
-    end
 
-    it "creates an episode with correct data" do
-      episode = described_class.call(podcast.id, item)
       expect(episode.title).to eq("Individual Contributor Career Growth w/ Matt Klein (part 1)")
       expect(episode.podcast_id).to eq(podcast.id)
       expect(episode.website_url).to eq("http://developertea.simplecast.fm/50464d4b")
       expect(episode.guid).to include("53b17a1e-271b-40e3-a084-a67b4fcba562")
-    end
-
-    it "populates processed_html" do
-      episode = described_class.call(podcast.id, item)
       expect(episode.processed_html).not_to be_blank
-    end
-
-    it "sets correct availability statuses" do
-      episode = described_class.call(podcast.id, item)
       expect(episode.https?).to be true
       expect(episode.reachable).to be true
     end
@@ -54,8 +50,10 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
   end
 
   context "when item has an http media url" do
-    let(:rss_item) { RSS::Parser.parse("spec/support/fixtures/podcasts/awayfromthekeyboard.rss", false).items.first }
-    let!(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
+    let_it_be(:rss_item) do
+      RSS::Parser.parse("spec/support/fixtures/podcasts/awayfromthekeyboard.rss", false).items.first
+    end
+    let(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
     let(:https_url) do
       "https://awayfromthekeyboard.com/wp-content/uploads/2018/02/Episode_075_Lara_Hogan_Demystifies_Public_Speaking.mp3"
     end
@@ -79,35 +77,31 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
   end
 
   context "when item is not a podcast episode" do
-    let(:items) { RSS::Parser.parse("spec/support/fixtures/podcasts/codepunk.rss", false).items }
-    let(:rss_item) { items.first }
-    let!(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
-
-    it "does not raise error" do
-      expect { described_class.call(podcast.id, item) }.not_to raise_error
+    let_it_be(:rss_item) do
+      RSS::Parser.parse("spec/support/fixtures/podcasts/codepunk.rss", false).items.first
     end
+    let(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
 
-    it "does not create episode" do
-      expect { described_class.call(podcast.id, item) }.not_to change(PodcastEpisode, :count)
+    it "does not raise an error or create an episode", :aggregate_failures do
+      expect do
+        expect { described_class.call(podcast.id, item) }.not_to raise_error
+      end.not_to change(PodcastEpisode, :count)
     end
   end
 
   context "when attempting to create duplicate episodes" do
-    let(:rss_item) { RSS::Parser.parse("spec/support/fixtures/podcasts/developertea.rss", false).items.first }
-    let(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
-    let!(:episode) { create(:podcast_episode, title: "outdated title", media_url: item.enclosure_url) }
+    let(:item) { Podcasts::EpisodeRssItem.from_item(developertea_rss_item) }
+    let!(:episode) do
+      create(:podcast_episode, podcast: podcast, title: "outdated title", media_url: item.enclosure_url)
+    end
 
     before do
       stub_request(:head, item.enclosure_url).to_return(status: 200)
     end
 
-    it "updates existing episode" do
+    it "updates the existing episode and its columns", :aggregate_failures do
       new_episode = described_class.call(podcast.id, item)
       expect(new_episode.id).to eq(episode.id)
-    end
-
-    it "updates columns" do
-      new_episode = described_class.call(podcast.id, item)
       expect(new_episode.title).to eq(item.title)
     end
   end
@@ -129,8 +123,7 @@ RSpec.describe Podcasts::CreateEpisode, type: :service do
   end
 
   context "when item has non-http(s) URLs" do
-    let(:rss_item) { RSS::Parser.parse("spec/support/fixtures/podcasts/developertea.rss", false).items.first }
-    let(:item) { Podcasts::EpisodeRssItem.from_item(rss_item) }
+    let(:item) { Podcasts::EpisodeRssItem.from_item(developertea_rss_item) }
 
     it "ignores javascript: enclosure_url and does not create an episode" do
       allow(item).to receive(:enclosure_url).and_return("javascript:alert(1)")
