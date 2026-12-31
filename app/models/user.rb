@@ -1554,8 +1554,15 @@ class User < ApplicationRecord
     user_class = self.class
     target_user_id = id
     ActiveRecord.after_all_transactions_commit do
+      Rails.cache.delete("user-#{target_user_id}/role_names")
       user_class.where(id: target_user_id).touch_all
       Users::BustCacheWorker.perform_async(target_user_id)
+    end
+
+    if role.name == "base_subscriber" && role.resource_type.nil?
+      ActiveRecord.after_all_transactions_commit do
+        Users::RefreshCachedUserOnArticlesWorker.perform_async(target_user_id)
+      end
     end
 
     if role.name.in?(%w[spam suspended limited])
