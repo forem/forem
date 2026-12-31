@@ -24,8 +24,12 @@ RSpec.describe "Identifier normalization property invariants" do # rubocop:disab
   end
 
   describe Article do
-    it "always generates a non-empty URL-safe slug across 300 randomized titles" do
-      author = create(:user)
+    it "always generates a non-empty URL-safe slug across 300 randomized titles", :aggregate_failures do
+      author = create(:user, :without_profile, profile_image: nil)
+      sample_article = build(:published_article, user: author, title: "Hello World", slug: nil, tag_list: "")
+      sample_article.valid?
+      expect(sample_article.slug).to match(/\A[0-9a-z\-_]+\z/)
+
       rng = Random.new(303_707)
       fragments = [
         "Hello World", "a" * 120, "!!!???...", "🔥🚀✨", "日本語のタイトル",
@@ -34,8 +38,8 @@ RSpec.describe "Identifier normalization property invariants" do # rubocop:disab
 
       300.times do |i|
         title = Array.new(rng.rand(1..2)) { fragments.sample(random: rng) }.join(" ")
-        article = build(:published_article, user: author, title: title, slug: nil)
-        article.valid?
+        article = described_class.new(title: title, published: true, slug: nil)
+        article.run_callbacks(:validation)
 
         expect(article.slug).to be_present, "Blank slug at #{i} for title #{title.inspect}"
         expect(article.slug).to match(/\A[0-9a-z\-_]+\z/), "Unsafe slug at #{i}: #{article.slug.inspect}"
