@@ -9168,7 +9168,9 @@ RSpec.describe ForemNative do
             "user" => {
               "name" => u[:name],
               "profile_image_90" => u[:profile_image_90],
-              "username" => u[:username]
+              "username" => u[:username],
+              "cached_base_subscriber" => u[:cached_base_subscriber],
+              "cached_community_leader" => u[:cached_community_leader]
             }
           }
           if o
@@ -9190,7 +9192,7 @@ RSpec.describe ForemNative do
       expect(described_class.serialize_homepage_articles_json([], [], [], [], [], [], [], cfg))
         .to eq('{"result":[]}')
 
-      users_flat = ["Alice", "/a.png", "alice"]
+      users_flat = ["Alice", "/a.png", "alice", true, false]
       # Over-day (90_000s -> 1:00:00 via ActiveSupport::Duration) & sub-day (3661s -> 1:01:01)
       dur_rows = [
         1, 0, -1, nil, "/a/b", 0, 1, "over-day", 1, 0, 0, 90_000, nil, nil, 1_700_000_000, nil,
@@ -9198,6 +9200,16 @@ RSpec.describe ForemNative do
       ]
       dur_json = described_class.serialize_homepage_articles_json(dur_rows, users_flat, [], [], [], [], [0, 0], cfg)
       expect(JSON.parse(dur_json)["result"].pluck("video_duration_string")).to eq(["1:00:00", "1:01:01"])
+      expect(JSON.parse(dur_json)["result"].first["user"]).to include(
+        "cached_base_subscriber" => true,
+        "cached_community_leader" => false,
+      )
+
+      # Legacy 3-element user tuple rejected cleanly
+      ok_row = [1, 0, -1, nil, "/a/b", 0, 1, "t", 1, 0, 0, 0, nil, nil, 1_700_000_000, nil]
+      legacy_users = ["Alice", "/a.png", "alice"]
+      expect(described_class.serialize_homepage_articles_json(ok_row, legacy_users, [], [], [], [], [0], cfg))
+        .to be_nil
 
       # Out-of-bounds user_idx
       bad_user_row = [1, 5, -1, nil, "/a/b", 0, 1, "t", 1, 0, 0, 0, nil, nil, 1_700_000_000, nil]
@@ -9220,7 +9232,6 @@ RSpec.describe ForemNative do
         .to be_nil
 
       # Mismatched reaction_counts_lens
-      ok_row = [1, 0, -1, nil, "/a/b", 0, 1, "t", 1, 0, 0, 0, nil, nil, 1_700_000_000, nil]
       expect(described_class.serialize_homepage_articles_json(ok_row, users_flat, [], [], [], [], [2], cfg))
         .to be_nil
     end
@@ -9253,10 +9264,14 @@ RSpec.describe ForemNative do
           {
             name: ["User #{u}", "\"Rowdy\" <#{u}> & Co", "🚀 Dev #{u}", nil].sample(random: rng),
             profile_image_90: "https://cdn.example.com/u#{u}.png",
-            username: "user_#{u}"
+            username: "user_#{u}",
+            cached_base_subscriber: rng.rand(2).zero?,
+            cached_community_leader: rng.rand(2).zero?
           }
         end
-        users_flat = users.flat_map { |u| [u[:name], u[:profile_image_90], u[:username]] }
+        users_flat = users.flat_map do |u|
+          [u[:name], u[:profile_image_90], u[:username], u[:cached_base_subscriber], u[:cached_community_leader]]
+        end
 
         org_count = rng.rand(0..2)
         orgs = Array.new(org_count) do |o|

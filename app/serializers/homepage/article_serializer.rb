@@ -42,6 +42,7 @@ module Homepage
       ActiveRecord::Associations::Preloader.new(
         records: article_records, associations: :user, scope: User.select(USER_ATTRIBUTES),
       ).call
+      User.preload_cached_role_names(article_records.filter_map(&:user))
       ActiveRecord::Associations::Preloader.new(
         records: article_records, associations: :organization, scope: Organization.select(ORGANIZATION_ATTRIBUTES),
       ).call
@@ -138,15 +139,23 @@ module Homepage
         user_ids = rows.filter_map { |row| row[1] }.uniq
         return if user_ids.empty?
 
-        users_by_id = User.where(id: user_ids).select(*USER_ATTRIBUTES).index_by(&:id)
+        users = User.where(id: user_ids).select(*USER_ATTRIBUTES).to_a
+        User.preload_cached_role_names(users)
+        users_by_id = users.index_by(&:id)
         users_flat = []
         user_idx_by_id = {}
         user_ids.each do |uid|
           user = users_by_id[uid]
           return nil unless user
 
-          user_idx_by_id[uid] = users_flat.size / 3
-          users_flat.push(user.name, user.profile_image_90, user.username)
+          user_idx_by_id[uid] = users_flat.size / 5
+          users_flat.push(
+            user.name,
+            user.profile_image_90,
+            user.username,
+            user.cached_base_subscriber?,
+            user.cached_community_leader?,
+          )
         end
 
         [users_flat, user_idx_by_id]
@@ -334,7 +343,9 @@ module Homepage
       {
         name: user.name,
         profile_image_90: user.profile_image_90,
-        username: user.username
+        username: user.username,
+        cached_base_subscriber: user.cached_base_subscriber?,
+        cached_community_leader: user.cached_community_leader?
       }
     end
 

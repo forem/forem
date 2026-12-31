@@ -69,6 +69,8 @@ pub struct HomepageArticleUser<'a> {
     pub name: Option<&'a str>,
     pub profile_image_90: Option<&'a str>,
     pub username: Option<&'a str>,
+    pub cached_base_subscriber: bool,
+    pub cached_community_leader: bool,
 }
 
 /// Deduplicated organization payload for `Homepage::ArticleSerializer`'s `organization` object.
@@ -427,6 +429,18 @@ pub fn serialize_homepage_articles_json(
         write_opt_str(&mut out, user.profile_image_90, esc);
         out.push_str(",\"username\":");
         write_opt_str(&mut out, user.username, esc);
+        out.push_str(",\"cached_base_subscriber\":");
+        out.push_str(if user.cached_base_subscriber {
+            "true"
+        } else {
+            "false"
+        });
+        out.push_str(",\"cached_community_leader\":");
+        out.push_str(if user.cached_community_leader {
+            "true"
+        } else {
+            "false"
+        });
         out.push('}');
 
         if let Some(o) = org {
@@ -544,6 +558,8 @@ mod tests {
             name: Some("\"Rowdy\" <Roddy>"),
             profile_image_90: Some("https://cdn.example.com/u90.png"),
             username: Some("roddy"),
+            cached_base_subscriber: true,
+            cached_community_leader: false,
         }];
         let orgs = [HomepageArticleOrganization {
             name: Some("Acme & Co"),
@@ -599,6 +615,7 @@ mod tests {
         assert!(json.contains("\"tag_list\":[\"ruby\",\"ama\"]"));
         assert!(json.contains("\"flare_tag\":{\"name\":\"ama\",\"bg_color_hex\":\"#f3f3f3\",\"text_color_hex\":\"#cccccc\"}"));
         assert!(json.contains("\"public_reaction_categories\":[{\"slug\":\"like\",\"name\":\"Like\",\"icon\":\"sparkle-heart\",\"position\":1},{\"slug\":\"fire\",\"name\":\"Fire\",\"icon\":\"fire\",\"position\":5}]"));
+        assert!(json.contains("\"cached_base_subscriber\":true,\"cached_community_leader\":false}"));
         assert!(json.contains("\"organization\":{\"name\":\"Acme \\u0026 Co\",\"profile_image_90\":\"https://cdn.example.com/o90.png\",\"slug\":\"acme\"}"));
     }
 
@@ -608,6 +625,8 @@ mod tests {
             name: Some("A"),
             profile_image_90: Some("/a.png"),
             username: Some("a"),
+            cached_base_subscriber: false,
+            cached_community_leader: false,
         }];
         let rows = [HomepageArticleRow {
             id: 1,
@@ -667,6 +686,8 @@ mod tests {
             name: Some("A"),
             profile_image_90: Some("/a.png"),
             username: Some("a"),
+            cached_base_subscriber: false,
+            cached_community_leader: false,
         }];
         let row = HomepageArticleRow {
             id: 1,

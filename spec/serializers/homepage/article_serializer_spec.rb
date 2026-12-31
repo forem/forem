@@ -121,12 +121,40 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
         name: user.name,
         profile_image_90: user.profile_image_90,
         username: user.username,
+        cached_base_subscriber: false,
+        cached_community_leader: false,
       )
       expect(response.first[:organization]).to eq(
         name: organization.name,
         profile_image_90: organization.profile_image_90,
         slug: organization.slug,
       )
+    end
+
+    it "includes cached_base_subscriber and cached_community_leader and batch-preloads role names",
+       :aggregate_failures do
+      user.add_role(:base_subscriber)
+      other_user.add_role(:community_leader_level_1)
+      other_article = create(:article, user: other_user, with_tags: false, with_main_image: false)
+
+      allow(Rails.cache).to receive(:read_multi).and_call_original
+      allow(Rails.cache).to receive(:fetch).and_call_original
+
+      response = described_class.serialized_collection_from(
+        relation: Article.where(id: [article.id, other_article.id]).order(:id),
+      )
+
+      expect(response.first[:user]).to include(
+        cached_base_subscriber: true,
+        cached_community_leader: false,
+      )
+      expect(response.second[:user]).to include(
+        cached_base_subscriber: false,
+        cached_community_leader: true,
+      )
+      expect(Rails.cache).to have_received(:read_multi)
+        .with(a_string_matching(%r{\Auser-\d+/role_names\z}), any_args).once
+      expect(Rails.cache).not_to have_received(:fetch).with(%r{user-\d+/role_names}, anything)
     end
   end
 
@@ -195,6 +223,39 @@ RSpec.describe Homepage::ArticleSerializer, type: :serializer do
         expect(pair_json).to eq(pair_expected)
         expect(native_results.length).to eq(2)
         expect(native_results).to all(be_a(String))
+      end
+    end
+
+    it "includes subscriber and community leader flags identically on native and Ruby paths",
+       :aggregate_failures do
+      user.add_role(:base_subscriber)
+      other_user.add_role(:community_leader_level_1)
+      other_article = create(:article, user: other_user, with_tags: false, with_main_image: false)
+      ids = [article.id, other_article.id]
+
+      Time.use_zone("UTC") do
+        allow(Rails.cache).to receive(:read_multi).and_call_original
+        allow(Rails.cache).to receive(:fetch).and_call_original
+
+        actual = described_class.serialized_json_from(relation: Article.where(id: ids).order(:id)).to_str
+        expect(Rails.cache).to have_received(:read_multi)
+          .with(a_string_matching(%r{\Auser-\d+/role_names\z}), any_args).once
+        expect(Rails.cache).not_to have_received(:fetch).with(%r{user-\d+/role_names}, anything)
+
+        expected = {
+          result: described_class.serialized_collection_from(relation: Article.where(id: ids).order(:id))
+        }.to_json
+        expect(actual).to eq(expected)
+
+        parsed = JSON.parse(actual)["result"]
+        expect(parsed.first["user"]).to include(
+          "cached_base_subscriber" => true,
+          "cached_community_leader" => false,
+        )
+        expect(parsed.second["user"]).to include(
+          "cached_base_subscriber" => false,
+          "cached_community_leader" => true,
+        )
       end
     end
 
