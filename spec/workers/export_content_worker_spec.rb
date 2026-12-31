@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ExportContentWorker, type: :worker do
   let(:worker) { subject }
@@ -6,8 +7,10 @@ RSpec.describe ExportContentWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "medium_priority", [9999]
 
   describe "#perform_now" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
     let(:exporter_service) { instance_double(Exporter::Service) }
-    let(:user) { create(:user) }
 
     before do
       allow(Exporter::Service).to receive(:new).and_return(exporter_service)

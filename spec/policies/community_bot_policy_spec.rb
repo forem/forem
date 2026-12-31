@@ -1,14 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommunityBotPolicy, type: :policy do
   subject { described_class.new(user, record) }
 
-  let(:subforem) { create(:subforem) }
-  let(:bot_user) { create(:user, type_of: :community_bot, onboarding_subforem_id: subforem.id) }
-  let(:admin_user) { create(:user, :super_admin) }
-  let(:super_moderator) { create(:user, :super_moderator) }
-  let(:moderator_user) { create(:user) }
-  let(:regular_user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:subforem) { create(:subforem) }
+  let_it_be(:bot_user) do
+    create(:user, :without_profile, profile_image: nil, type_of: :community_bot, onboarding_subforem_id: subforem.id)
+  end
+  let_it_be(:admin_user) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_moderator) { create(:user, :super_moderator, :without_profile, profile_image: nil) }
+  let_it_be(:moderator_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
 
   before do
     allow(moderator_user).to receive(:subforem_moderator?).with(subforem: subforem).and_return(true)
@@ -92,5 +97,3 @@ RSpec.describe CommunityBotPolicy, type: :policy do
     end
   end
 end
-
-

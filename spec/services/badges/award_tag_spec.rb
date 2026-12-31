@@ -20,39 +20,80 @@ RSpec.describe Badges::AwardTag, type: :service do
     )
   end
 
-  it "awards badge if qualifying article by score and tagged appropriately" do
+  def insert_user
+    now = Time.current.utc
+    token = SecureRandom.hex(6)
+    username = "tag_award_user_#{token}"
+    id = User.insert_all!(
+      [{
+        name: "Tag Award User #{token}",
+        username: username,
+        email: "#{username}@example.com",
+        registered: true,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    User.find(id)
+  end
+
+  def insert_article(user_id:)
+    now = Time.current.utc
+    token = SecureRandom.hex(6)
+    slug = "tag-award-article-#{token}"
+    id = Article.insert_all!(
+      [{
+        user_id: user_id,
+        title: "Tag Award Article #{token}",
+        slug: slug,
+        path: "/author/#{slug}",
+        published: true,
+        published_at: now,
+        cached_tag_list: "",
+        score: 0,
+        created_at: now,
+        updated_at: now
+      }],
+      returning: %i[id],
+    ).rows.first.first
+    Article.find(id)
+  end
+
+  def create(name, *traits, **options)
+    return insert_user if name == :user && traits.empty? && options.empty?
+
+    if name == :article && traits.empty? && (options.keys - %i[user user_id with_tags]).empty?
+      author_id = options[:user_id] || options[:user]&.id
+      return insert_article(user_id: author_id) if author_id
+    end
+
+    super
+  end
+
+  it "awards the badge and renders the HTML context message for a qualifying article", :aggregate_failures do
     article.update_columns(cached_tag_list: tag.name, score: 101)
     described_class.call
     expect(user.badge_achievements.size).to eq(1)
-    expect(user.badge_achievements.last.badge_id).to eq(badge.id)
+    achievement = user.badge_achievements.last
+    expect(achievement.badge_id).to eq(badge.id)
+    expect(achievement.rewarding_context_message).to include(
+      "<a ", ApplicationConfig["APP_DOMAIN"], article.title, article.path
+    )
   end
 
-  it "renders html for message" do
-    article.update_columns(cached_tag_list: tag.name, score: 101)
-    described_class.call
-    expect(user.badge_achievements.size).to eq(1)
-    expect(user.badge_achievements.last.rewarding_context_message).to include("<a ")
-    expect(user.badge_achievements.last.rewarding_context_message).to include(ApplicationConfig["APP_DOMAIN"])
-    expect(user.badge_achievements.last.rewarding_context_message).to include(article.title)
-    expect(user.badge_achievements.last.rewarding_context_message).to include(article.path)
-  end
-
-  it "does not award badge if qualifying article by score but not tagged appropriately" do
+  it "does not award the badge for mistagged, stale, or unpublished articles", :aggregate_failures do
     article.update_columns(cached_tag_list: "differenttag", score: 101)
     described_class.call
-    expect(user.badge_achievements.size).to eq(0)
-  end
+    expect(user.badge_achievements.count).to eq(0)
 
-  it "does not award badge if qualifying article by score but not from past week" do
     article.update_columns(published_at: 8.days.ago, cached_tag_list: tag.name, score: 333)
     described_class.call
-    expect(user.badge_achievements.size).to eq(0)
-  end
+    expect(user.badge_achievements.count).to eq(0)
 
-  it "does not award badge if tagged appropriately but not published" do
-    article.update_columns(cached_tag_list: tag.name, score: 101, published: false)
+    article.update_columns(published_at: 1.hour.ago, cached_tag_list: tag.name, score: 101, published: false)
     described_class.call
-    expect(user.badge_achievements.size).to eq(0)
+    expect(user.badge_achievements.count).to eq(0)
   end
 
   it "excludes previous winners when a new Thursday cycle opens" do

@@ -1,23 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable Layout/LineLength, RSpec/AnyInstance, RSpec/MessageExpectation, RSpec/MessageSpies, RSpec/NestedGroups, RSpec/ReceiveMessages, Style/Send
 RSpec.describe SubforemReassignmentService do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:current_subforem) { create(:subforem, domain: "tech.example.com", discoverable: true) }
-  let(:target_subforem) { create(:subforem, domain: "dev.example.com", discoverable: true) }
-  let(:misc_subforem) { create(:subforem, domain: "misc.example.com", misc: true, discoverable: true) }
-  let(:non_discoverable_subforem) { create(:subforem, domain: "private.example.com", discoverable: false) }
-  let(:article) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:current_subforem) { create(:subforem, domain: "tech.example.com", discoverable: true) }
+  let_it_be(:target_subforem) { create(:subforem, domain: "dev.example.com", discoverable: true) }
+  let_it_be(:misc_subforem) { create(:subforem, domain: "misc.example.com", misc: true, discoverable: true) }
+  let_it_be(:non_discoverable_subforem) { create(:subforem, domain: "private.example.com", discoverable: false) }
+  let_it_be(:article, refind: true) do
     create(:article, user: user, subforem_id: current_subforem.id, with_tags: false, with_main_image: false)
   end
 
   describe "#check_and_reassign" do
     context "when article has an offtopic automod label" do
-      let(:article) do
-        create(:article, user: user, subforem_id: current_subforem.id,
-                         automod_label: "ok_but_offtopic_for_subforem",
-                         with_tags: false, with_main_image: false)
-      end
+      before { article.update_column(:automod_label, "ok_but_offtopic_for_subforem") }
 
       context "when AI finds an appropriate subforem" do
         before do

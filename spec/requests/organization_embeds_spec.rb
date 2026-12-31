@@ -1,8 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization Sandboxed HTML Embeds" do
-  let(:organization) { create(:organization, slug: "acme-widgets") }
-  let(:custom_html) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:custom_html) do
     <<~HTML
       <!DOCTYPE html>
       <html>
@@ -14,7 +16,9 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
       </html>
     HTML
   end
-  let!(:embed_page) do
+  let_it_be(:organization, refind: true) { create(:organization, slug: "acme-widgets") }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:embed_page, refind: true) do
     create(
       :page,
       organization: organization,
@@ -116,8 +120,7 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
 
   describe "GET /:org_slug/embed/:slug_suffix" do
     it "serves raw HTML inside a strict opaque-origin CSP sandbox when requested for an iframe", :aggregate_failures do
-      viewer = create(:user)
-      sign_in viewer
+      sign_in user
 
       get "/#{organization.slug}/embed/roi-calculator",
           params: { mode: "embed" },
@@ -252,12 +255,11 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
 
     it "stops serving embeds and purges org caches when all active org members are suspended or spam",
        :aggregate_failures do
-      member = create(:user)
-      create(:organization_membership, user: member, organization: organization, type_of_user: "admin")
+      create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
       allow(Organizations::BustCacheWorker).to receive(:perform_async)
       allow(Pages::BustCacheWorker).to receive(:perform_async)
 
-      member.add_role(:suspended)
+      user.add_role(:suspended)
 
       expect(Organizations::BustCacheWorker).to have_received(:perform_async).with(organization.id, organization.slug)
       expect(Pages::BustCacheWorker).to have_received(:perform_async).with(embed_page.slug, organization.id)
@@ -359,9 +361,8 @@ RSpec.describe "Organization Sandboxed HTML Embeds" do
       get api_page_path(embed_page.id), headers: v1_headers
       expect(response).to have_http_status(:not_found)
 
-      org_admin = create(:user)
-      create(:organization_membership, user: org_admin, organization: organization, type_of_user: "admin")
-      api_secret = create(:api_secret, user: org_admin)
+      create(:organization_membership, user: user, organization: organization, type_of_user: "admin")
+      api_secret = create(:api_secret, user: user)
 
       put api_page_path(embed_page.id),
           params: { title: "Updated through the API" }.to_json,

@@ -1,17 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommunityBots::CreateBot do
-  let(:subforem) { create(:subforem, domain: "test.com") }
-  let(:admin_user) { create(:user, :super_admin) }
-  let(:moderator_user) { create(:user) }
+  let_it_be(:subforem) do
+    RequestStore.clear!
+    create(:subforem, domain: "test.com")
+  end
+  let_it_be(:admin_user, refind: true) { create(:user, :super_admin) }
+  let_it_be(:moderator_user, refind: true) { create(:user) }
   let(:regular_user) { create(:user) }
 
   describe "#call" do
-    before do
-      allow(moderator_user).to receive(:subforem_moderator?).with(subforem: subforem).and_return(true)
-    end
     context "when user is authorized" do
-      it "creates a community bot successfully" do
+      it "creates a community bot successfully", :aggregate_failures do
         result = described_class.call(
           subforem_id: subforem.id,
           name: "Test Bot",
@@ -117,6 +118,8 @@ RSpec.describe CommunityBots::CreateBot do
       end
 
       it "works for subforem moderators" do
+        allow(moderator_user).to receive(:subforem_moderator?).with(subforem: subforem).and_return(true)
+
         result = described_class.call(
           subforem_id: subforem.id,
           name: "Moderator Bot",

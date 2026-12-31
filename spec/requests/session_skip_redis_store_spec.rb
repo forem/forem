@@ -1,9 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RedisStore session loading with session_options[:skip]" do
-  let(:user) { create(:user, :trusted) }
-  let(:other_user) { create(:user) }
-  let(:article) { create(:article, user: other_user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :trusted, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: other_user, with_tags: false, with_main_image: false)
+  end
   let(:billboard) { create(:billboard, name: "test-bb", approved: true, published: true) }
 
   # Establishes a real session in ActionDispatch::Session::RedisStore, then clears

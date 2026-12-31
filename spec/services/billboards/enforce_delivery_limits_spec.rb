@@ -1,7 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboards::EnforceDeliveryLimits do
+  let_it_be(:billboard_pool) do
+    RequestStore.clear!
+    Array.new(4) do |index|
+      Billboard.create!(placement_area: "sidebar_left", body_markdown: "Pool billboard #{index}",
+                        approved: false, published: false, priority: false, weight: 1.0)
+    end
+  end
+
   let(:now) { Time.current.change(usec: 0) }
+  let(:available_billboards) { billboard_pool.dup }
+
+  def create(name, **options)
+    return super unless name == :billboard
+
+    record = Billboard.find(available_billboards.shift.id)
+    record.update_columns(options)
+    record
+  end
 
   before do
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)

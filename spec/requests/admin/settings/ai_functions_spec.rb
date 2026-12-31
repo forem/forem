@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/settings/ai_functions" do
-  let(:super_admin) { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
 
   before do
     stub_const("Ai::Base::DEFAULT_KEY", "gemini-key")
@@ -112,7 +116,7 @@ RSpec.describe "/admin/settings/ai_functions" do
     end
 
     it "is only available to super admins" do
-      sign_in create(:user, :admin)
+      sign_in admin
 
       expect do
         post admin_settings_ai_functions_path, params: {

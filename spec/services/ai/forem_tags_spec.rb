@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-# rubocop:disable Layout/LineLength, RSpec/AnyInstance, RSpec/LetSetup, RSpec/MultipleExpectations, RSpec/VerifiedDoubles, Style/Send
+# rubocop:disable Layout/LineLength, RSpec/AnyInstance, RSpec/MultipleExpectations, RSpec/VerifiedDoubles, Style/Send
 RSpec.describe Ai::ForemTags do
-  let(:subforem) { create(:subforem) }
+  let_it_be(:subforem, refind: true) do
+    RequestStore.clear!
+    create(:subforem)
+  end
   let(:brain_dump) { "A community focused on web development and programming" }
   let(:service) { described_class.new(subforem.id, brain_dump) }
 
@@ -16,14 +20,7 @@ RSpec.describe Ai::ForemTags do
         <<~RESPONSE
           webdev: Web development topics including HTML, CSS, JavaScript, and frameworks.
           programming: General programming discussions and problem solving.
-          javascript: JavaScript language discussions, tutorials, and best practices.
-          css: CSS styling, layouts, and design techniques.
-          html: HTML markup and web page structure.
           ruby: Ruby programming language discussions and tutorials.
-          python: Python programming language discussions and tutorials.
-          career: Career advice and professional development in tech.
-          tutorial: Tutorials and guides on various programming topics.
-          beginners: Content for programming beginners and newcomers.
         RESPONSE
       end
 
@@ -32,8 +29,8 @@ RSpec.describe Ai::ForemTags do
       end
 
       it "creates lowercase tags and relationships successfully", :aggregate_failures do
-        expect { service.upsert! }.to change(Tag, :count).by(10)
-          .and change(TagSubforemRelationship, :count).by(10)
+        expect { service.upsert! }.to change(Tag, :count).by(3)
+          .and change(TagSubforemRelationship, :count).by(3)
 
         expect(Tag.pluck(:name)).to all(match(/^[a-z0-9]+$/))
 
@@ -170,90 +167,55 @@ RSpec.describe Ai::ForemTags do
       end
     end
 
-    context "when tag already exists with relationship and similar meaning" do
-      let!(:existing_tag) { create(:tag, name: "webdev", short_summary: "Web development topics") }
-      let!(:existing_relationship) { create(:tag_subforem_relationship, tag: existing_tag, subforem: subforem) }
+    context "when tag already exists with relationship" do
+      let_it_be(:existing_tag, refind: true) { create(:tag, name: "webdev", short_summary: "Web development topics") }
+      let_it_be(:existing_relationship, refind: true) do
+        create(:tag_subforem_relationship, tag: existing_tag, subforem: subforem)
+      end
+
       let(:mock_ai_response) do
         <<~RESPONSE
           webdev: Web development topics including HTML, CSS, JavaScript, and frameworks.
         RESPONSE
       end
-      let(:mock_similarity_response) { "YES" }
       let(:ai_service) { double }
 
       before do
         allow(Ai::Base).to receive(:new).and_return(ai_service)
-        # Mock the main tag generation
         allow(ai_service).to receive(:call).with(/Generate #{described_class::TARGET_TAG_COUNT} tags/o).and_return(mock_ai_response)
-        # Mock the similarity check separately
-        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_return(mock_similarity_response)
+      end
+
+      it "skips the tag due to similar meaning without updating the existing description", :aggregate_failures do
+        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_return("YES")
         allow(Rails.logger).to receive(:info)
+
+        expect { service.upsert! }.to not_change(Tag, :count).and not_change(TagSubforemRelationship, :count)
+
+        expect(existing_tag.reload.short_summary).to eq("Web development topics")
+        expect(Rails.logger).to have_received(:info).with("Tag 'webdev' already exists with similar meaning, skipping").once
       end
 
-      it "skips the tag due to similar meaning" do
-        expect { service.upsert! }.not_to change(Tag, :count)
-        expect { service.upsert! }.not_to change(TagSubforemRelationship, :count)
+      it "creates a new tag with a different name when the meaning differs", :aggregate_failures do
+        existing_tag.update!(short_summary: "Web design and graphics")
+        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_return("NO")
 
-        # The service is being called twice in the test, so we expect the message twice
-        expect(Rails.logger).to have_received(:info).with("Tag 'webdev' already exists with similar meaning, skipping").twice
-      end
-    end
-
-    context "when tag already exists with relationship but different meaning" do
-      let!(:existing_tag) { create(:tag, name: "webdev", short_summary: "Web design and graphics") }
-      let!(:existing_relationship) { create(:tag_subforem_relationship, tag: existing_tag, subforem: subforem) }
-      let(:mock_ai_response) do
-        <<~RESPONSE
-          webdev: Web development topics including HTML, CSS, JavaScript, and frameworks.
-        RESPONSE
-      end
-      let(:mock_similarity_response) { "NO" }
-      let(:ai_service) { double }
-
-      before do
-        allow(Ai::Base).to receive(:new).and_return(ai_service)
-        # Mock the main tag generation
-        allow(ai_service).to receive(:call).with(/Generate #{described_class::TARGET_TAG_COUNT} tags/o).and_return(mock_ai_response)
-        # Mock the similarity check separately
-        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_return(mock_similarity_response)
-      end
-
-      it "creates a new tag with different name" do
         expect { service.upsert! }.to change(Tag, :count).by(1)
-        # The new tag gets its own relationship
-        expect { service.upsert! }.to change(TagSubforemRelationship, :count).by(1)
+          .and change(TagSubforemRelationship, :count).by(1)
 
         new_tag = Tag.find_by(name: "webdev1")
         expect(new_tag).to be_present
         expect(new_tag.short_summary).to eq("Web development topics including HTML, CSS, JavaScript, and frameworks.")
       end
-    end
 
-    context "when tag already exists with relationship and description" do
-      let!(:existing_tag) { create(:tag, name: "webdev", short_summary: "Web development topics") }
-      let!(:existing_relationship) { create(:tag_subforem_relationship, tag: existing_tag, subforem: subforem) }
-      let(:mock_ai_response) do
-        <<~RESPONSE
-          webdev: Web development topics including HTML, CSS, JavaScript, and frameworks.
-        RESPONSE
-      end
-      let(:mock_similarity_response) { "YES" }
-      let(:ai_service) { double }
+      it "falls back to word overlap when AI similarity check fails", :aggregate_failures do
+        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_raise(StandardError, "AI API Error")
+        allow(Rails.logger).to receive(:warn)
+        allow(Rails.logger).to receive(:info)
 
-      before do
-        allow(Ai::Base).to receive(:new).and_return(ai_service)
-        # Mock the main tag generation
-        allow(ai_service).to receive(:call).with(/Generate #{described_class::TARGET_TAG_COUNT} tags/o).and_return(mock_ai_response)
-        # Mock the similarity check separately
-        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_return(mock_similarity_response)
-      end
+        expect { service.upsert! }.to not_change(Tag, :count).and not_change(TagSubforemRelationship, :count)
 
-      it "does not update existing description" do
-        expect { service.upsert! }.not_to change(Tag, :count)
-        expect { service.upsert! }.not_to change(TagSubforemRelationship, :count)
-
-        existing_tag.reload
-        expect(existing_tag.short_summary).to eq("Web development topics")
+        expect(Rails.logger).to have_received(:warn).with("AI similarity check failed, falling back to word overlap: AI API Error").once
+        expect(Rails.logger).to have_received(:info).with("Tag 'webdev' already exists with similar meaning, skipping").once
       end
     end
 
@@ -294,36 +256,6 @@ RSpec.describe Ai::ForemTags do
           .and not_change(TagSubforemRelationship, :count)
 
         expect(Rails.logger).to have_received(:error).with("Failed to create tag relationship: Validation failed: ")
-      end
-    end
-
-    context "when AI similarity check fails and falls back to word overlap" do
-      let!(:existing_tag) { create(:tag, name: "webdev", short_summary: "Web development topics") }
-      let!(:existing_relationship) { create(:tag_subforem_relationship, tag: existing_tag, subforem: subforem) }
-      let(:mock_ai_response) do
-        <<~RESPONSE
-          webdev: Web development topics including HTML, CSS, JavaScript, and frameworks.
-        RESPONSE
-      end
-      let(:ai_service) { double }
-
-      before do
-        allow(Ai::Base).to receive(:new).and_return(ai_service)
-        # Mock the main tag generation
-        allow(ai_service).to receive(:call).with(/Generate #{described_class::TARGET_TAG_COUNT} tags/o).and_return(mock_ai_response)
-        # Mock the similarity check to fail
-        allow(ai_service).to receive(:call).with(/Compare these two tag descriptions/).and_raise(StandardError,
-                                                                                                 "AI API Error")
-        allow(Rails.logger).to receive(:warn)
-        allow(Rails.logger).to receive(:info)
-      end
-
-      it "falls back to word overlap method" do
-        expect { service.upsert! }.not_to change(Tag, :count)
-        expect { service.upsert! }.not_to change(TagSubforemRelationship, :count)
-
-        expect(Rails.logger).to have_received(:warn).with("AI similarity check failed, falling back to word overlap: AI API Error").twice
-        expect(Rails.logger).to have_received(:info).with("Tag 'webdev' already exists with similar meaning, skipping").twice
       end
     end
   end
@@ -446,4 +378,4 @@ RSpec.describe Ai::ForemTags do
     end
   end
 end
-# rubocop:enable Layout/LineLength, RSpec/AnyInstance, RSpec/LetSetup, RSpec/MultipleExpectations, RSpec/VerifiedDoubles, Style/Send
+# rubocop:enable Layout/LineLength, RSpec/AnyInstance, RSpec/MultipleExpectations, RSpec/VerifiedDoubles, Style/Send

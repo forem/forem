@@ -1,7 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "AhoyEmailClicks" do
   describe "POST /email_clicks" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: author, with_tags: false, with_main_image: false)
+    end
+    let_it_be(:billboard, refind: true) do
+      create(:billboard, placement_area: "digest_first", published: true, approved: true)
+    end
+    let_it_be(:feed_config) { create(:feed_config) }
+
     let(:token) { "test_token" }
     let(:campaign) { "test_campaign" }
     let(:url) { "http://example.com" }
@@ -27,7 +40,7 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "Records billboard event if params[:bb] present" do
-        bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
+        bb_1 = billboard
         # Stub the publish method to prevent external calls
         controller = an_instance_of(Ahoy::EmailClicksController)
         allow(AhoyEmail::Utils).to receive(:publish).and_return(true)
@@ -47,7 +60,7 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "re-tallies the billboard's impressions, clicks, seconds visible and success rate", :aggregate_failures do
-        bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
+        bb_1 = billboard
         create(:billboard_event, billboard: bb_1, category: "impression", counts_for: 3, seconds_visible: 7)
         create(:billboard_event, billboard: bb_1, category: "impression", counts_for: 1, seconds_visible: 5)
         create(:billboard_event, billboard: bb_1, category: "click", counts_for: 1, seconds_visible: 11)
@@ -64,7 +77,7 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "records a zero success rate when the billboard has no impressions", :aggregate_failures do
-        bb_1 = create(:billboard, placement_area: "digest_first", published: true, approved: true)
+        bb_1 = billboard
 
         post ahoy_email_clicks_path, params: { t: token, c: campaign, u: url, s: signature, bb: bb_1.id }
 
@@ -76,8 +89,6 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "records feed event if article with url path exists" do
-        article = create(:article)
-        feed_config = create(:feed_config)
         url = "#{URL.article(article)}?context=digest&fc=#{feed_config.id}"
         signature = AhoyEmail::Utils.signature(token: token, campaign: campaign, url: url)
         controller = an_instance_of(Ahoy::EmailClicksController)
@@ -94,9 +105,7 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "enqueues UpdateUserInterestEmbeddingWorker with weight 0.025 if user and article are present" do
-        user = create(:user)
         create(:email_message, user: user, token: token)
-        article = create(:article)
         url = URL.article(article)
         signature = AhoyEmail::Utils.signature(token: token, campaign: campaign, url: url)
 
@@ -110,7 +119,7 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "updates the user's presence" do
-        user = create(:user, last_presence_at: 2.hours.ago)
+        user.update_column(:last_presence_at, 2.hours.ago)
         create(:email_message, user: user, token: token)
 
         expect { post ahoy_email_clicks_path, params: { t: token, c: campaign, u: url, s: signature } }
@@ -118,7 +127,6 @@ RSpec.describe "AhoyEmailClicks" do
       end
 
       it "enqueues a Users::RecordFieldTestEventWorker" do
-        user = create(:user)
         create(:email_message, user: user, token: token)
 
         sidekiq_assert_enqueued_with(job: Users::RecordFieldTestEventWorker,
@@ -136,10 +144,8 @@ RSpec.describe "AhoyEmailClicks" do
     # through the same journey baseTracking.js sends a real click on.
     context "with a URL built by Emails::AhoyLinkDecorator" do
       it "verifies the signature and records the click", :aggregate_failures do
-        user = create(:user, last_presence_at: 2.hours.ago)
+        user.update_column(:last_presence_at, 2.hours.ago)
         create(:email_message, user: user, token: token)
-        article = create(:article)
-        feed_config = create(:feed_config)
         href = "#{URL.article(article)}?context=digest&fc=#{feed_config.id}"
 
         decorated = Emails::AhoyLinkDecorator.call(

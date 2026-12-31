@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organizations::Delete, type: :service do
-  let(:org) { create(:organization) }
+  let_it_be(:org, refind: true) do
+    RequestStore.clear!
+    create(:organization, name: "ACME")
+  end
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_article) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:org_id) { org.id }
 
   it "deletes an organization" do
@@ -10,7 +16,9 @@ RSpec.describe Organizations::Delete, type: :service do
   end
 
   it "deletes notifications in bounded batches" do
-    create_list(:notification, 5, organization_id: org_id)
+    [nil, "Published", "Reaction", "Moderation", "Mention"].each do |action|
+      create(:notification, organization_id: org_id, notifiable: shared_article, action: action)
+    end
     expect(Notification.where(organization_id: org_id).count).to eq(5)
 
     allow(BulkSqlDelete).to receive(:delete_in_batches).and_call_original
@@ -56,8 +64,10 @@ RSpec.describe Organizations::Delete, type: :service do
   end
 
   context "with credits" do
-    let!(:article) { create(:article, organization_id: org_id) }
-    let!(:notification) { create(:notification, organization_id: org_id) }
+    let!(:article) do
+      create(:article, user: author, organization_id: org_id, with_tags: false, with_main_image: false)
+    end
+    let!(:notification) { create(:notification, organization_id: org_id, notifiable: article) }
 
     before { Credit.add_to(org, 1) }
 
@@ -71,7 +81,9 @@ RSpec.describe Organizations::Delete, type: :service do
   end
 
   context "with articles" do
-    let!(:article) { create(:article, organization_id: org_id) }
+    let!(:article) do
+      create(:article, user: author, organization_id: org_id, with_tags: false, with_main_image: false)
+    end
 
     it "syncs articles" do
       expect(article.cached_organization.name).to eq(org.name)
@@ -81,10 +93,6 @@ RSpec.describe Organizations::Delete, type: :service do
     end
 
     it "removes the organization name from the .reading_list_document after destroy", :aggregate_failures do
-      org.update(name: "ACME")
-
-      sidekiq_perform_enqueued_jobs(only: Organizations::SaveArticleWorker)
-
       expect(article.reload.reading_list_document).to include("acme")
       expect(article.cached_organization.name).to eq("ACME")
 

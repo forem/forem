@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::HandleSpamWorker, type: :worker do
-  let(:article) { create(:article, with_tags: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:worker) { described_class.new }
 
   describe "#perform" do
@@ -94,8 +98,11 @@ RSpec.describe Articles::HandleSpamWorker, type: :worker do
         allow(ai_client).to receive(:call).and_return("0.4", "javascript,webdev", "javascript,webdev")
 
         # Mock the enhancer's get_candidate_tags method to return the actual tags from the database
-        allow_any_instance_of(Ai::ArticleEnhancer).to receive(:get_candidate_tags)
-          .and_return(Tag.where(name: %w[javascript webdev]))
+        allow(Ai::ArticleEnhancer).to receive(:new).and_wrap_original do |original, *args, **kwargs|
+          enhancer = original.call(*args, **kwargs)
+          allow(enhancer).to receive(:get_candidate_tags).and_return(Tag.where(name: %w[javascript webdev]))
+          enhancer
+        end
 
         allow(Spam::Handler).to receive(:handle_article!)
         allow(article).to receive(:update_score)
@@ -119,7 +126,14 @@ RSpec.describe Articles::HandleSpamWorker, type: :worker do
       end
 
       it "does not enqueue HandleSpamWorker for future-scheduled articles until published" do
-        scheduled_article = create(:article, published: true, published_at: 2.days.from_now)
+        scheduled_article = create(
+          :article,
+          user: author,
+          published: true,
+          published_at: 2.days.from_now,
+          with_tags: false,
+          with_main_image: false,
+        )
         allow(described_class).to receive(:perform_async)
 
         scheduled_article.update!(title: "Updated Scheduled Title")
@@ -173,7 +187,11 @@ RSpec.describe Articles::HandleSpamWorker, type: :worker do
     context "when content moderation labeling affects the score" do
       before do
         # Mock the content moderation labeler to return a specific label
-        allow_any_instance_of(Ai::ContentModerationLabeler).to receive(:evaluate).and_return({ label: "clear_and_obvious_harmful", compellingness_score: 0.5 })
+        labeler = instance_double(
+          Ai::ContentModerationLabeler,
+          evaluate: { label: "clear_and_obvious_harmful", compellingness_score: 0.5 },
+        )
+        allow(Ai::ContentModerationLabeler).to receive(:new).and_return(labeler)
         stub_const("Ai::Base::DEFAULT_KEY", "present")
       end
 
@@ -192,7 +210,11 @@ RSpec.describe Articles::HandleSpamWorker, type: :worker do
     context "when content moderation labeling identifies high quality content" do
       before do
         # Mock the content moderation labeler to return a high quality label
-        allow_any_instance_of(Ai::ContentModerationLabeler).to receive(:evaluate).and_return({ label: "great_and_on_topic", compellingness_score: 0.5 })
+        labeler = instance_double(
+          Ai::ContentModerationLabeler,
+          evaluate: { label: "great_and_on_topic", compellingness_score: 0.5 },
+        )
+        allow(Ai::ContentModerationLabeler).to receive(:new).and_return(labeler)
         stub_const("Ai::Base::DEFAULT_KEY", "present")
       end
 

@@ -1,13 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 vcr_option = {
   cassette_name: "se_daily_rss_feed",
   allow_playback_repeats: "true"
 }
 
-RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
-  let(:feed_url) { "http://softwareengineeringdaily.com/feed/podcast/" }
-  let(:podcast) { create(:podcast, feed_url: feed_url) }
+RSpec.describe Podcasts::Feed, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:podcast, refind: true) { create(:podcast, feed_url: "http://softwareengineeringdaily.com/feed/podcast/") }
+  let_it_be(:unpodcast, refind: true) { create(:podcast, feed_url: "http://podcast.example.com/podcast") }
+  let(:un_feed_url) { "http://podcast.example.com/podcast" }
   let(:safe_http_options) { { max_redirects: 7 } }
 
   before do
@@ -19,13 +23,9 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
         .with(host, nil, nil, :STREAM)
         .and_return([instance_double(Addrinfo, ip_address: "203.0.113.10")])
     end
-    podcast
   end
 
   context "when unreachable" do
-    let(:un_feed_url) { "http://podcast.example.com/podcast" }
-    let(:unpodcast) { create(:podcast, feed_url: un_feed_url) }
-
     it "sets reachable and status" do
       stub_request(:get, "http://podcast.example.com/podcast").to_return(status: 200, body: "blah")
       described_class.new(unpodcast).get_episodes(limit: 2)
@@ -105,7 +105,9 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
       allow(SafeHttp).to receive(:head).with("https://podcast.example.com/ep1.mp3", **options).and_raise(error)
 
       episode = create(:podcast_episode, podcast: unpodcast, reachable: true, media_url: "http://podcast.example.com/ep1.mp3")
-      sidekiq_perform_enqueued_jobs { described_class.new(unpodcast).get_episodes }
+      sidekiq_perform_enqueued_jobs(only: PodcastEpisodes::UpdateMediaUrlWorker) do
+        described_class.new(unpodcast).get_episodes
+      end
       episode.reload
 
       expect(episode.reachable).to be false
@@ -123,9 +125,6 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
   end
 
   context "when ssl certificate is not valid" do
-    let(:un_feed_url) { "http://podcast.example.com/podcast" }
-    let(:unpodcast) { create(:podcast, feed_url: un_feed_url) }
-
     it "sets ssl_failed" do
       allow(SafeHttp).to receive(:get).with("http://podcast.example.com/podcast",
                                             **safe_http_options).and_raise(OpenSSL::SSL::SSLError)
@@ -136,7 +135,7 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
     end
   end
 
-  context "when creating" do
+  context "when creating", vcr: vcr_option do
     let(:cache_store) { ActiveSupport::Cache.lookup_store(:redis_cache_store) }
 
     before do
@@ -145,18 +144,13 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
       stub_request(:head, "https://traffic.libsyn.com/sedaily/IFTTT.mp3").to_return(status: 200)
     end
 
-    it "fetches podcast episodes" do
+    it "fetches the expected podcast episodes", :aggregate_failures do
       expect do
-        sidekiq_perform_enqueued_jobs do
+        sidekiq_perform_enqueued_jobs(only: PodcastEpisodes::CreateWorker) do
           described_class.new(podcast).get_episodes(limit: 2)
         end
       end.to change(PodcastEpisode, :count).by(2)
-    end
 
-    it "fetches correct podcasts" do
-      sidekiq_perform_enqueued_jobs do
-        described_class.new(podcast).get_episodes(limit: 2)
-      end
       episodes = podcast.podcast_episodes
       expect(episodes.pluck(:title).sort).to eq(["Analyse Asia with Bernard Leong",
                                                  "IFTTT Architecture with Nicky Leach"])
@@ -165,24 +159,21 @@ RSpec.describe Podcasts::Feed, type: :service, vcr: vcr_option do
     end
   end
 
-  context "when updating" do
+  context "when updating", vcr: vcr_option do
     let!(:episode) do
-      create(:podcast_episode, media_url: "http://traffic.libsyn.com/sedaily/AnalyseAsia.mp3", title: "Old Title",
-                               published_at: nil)
+      create(:podcast_episode, podcast: podcast, media_url: "http://traffic.libsyn.com/sedaily/AnalyseAsia.mp3",
+                               title: "Old Title", published_at: nil)
     end
     let!(:episode2) do
-      create(:podcast_episode, media_url: "http://traffic.libsyn.com/sedaily/IFTTT.mp3", title: "SuperPodcast",
-                               published_at: nil)
+      create(:podcast_episode, podcast: podcast, media_url: "http://traffic.libsyn.com/sedaily/IFTTT.mp3",
+                               title: "SuperPodcast", published_at: nil)
     end
 
-    it "does not refetch already fetched episodes" do
+    it "does not refetch already fetched episodes and updates published_at", :aggregate_failures do
       expect do
         described_class.new(podcast).get_episodes(limit: 2)
       end.not_to change(PodcastEpisode, :count)
-    end
 
-    it "updates published_at for existing episodes" do
-      described_class.new(podcast).get_episodes(limit: 2)
       episode.reload
       episode2.reload
       expect(episode.published_at).to be_truthy

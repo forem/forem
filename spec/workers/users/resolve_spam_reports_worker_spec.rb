@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::ResolveSpamReportsWorker, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   describe "#perform" do
-    let(:user) { create(:user) }
     let(:worker) { subject }
 
     it "calls spam reports resolver when the user is marked spam or suspended" do

@@ -1,8 +1,42 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Organization directory" do
+  before_all { RequestStore.clear! }
+
+  directory_org_keys = %i[
+    name slug summary tag_line directory_intro directory_categories
+    directory_featured directory_priority verified
+  ].freeze
+
+  # Directory listing specs only query Organization columns and never upload avatars;
+  # insert_all! skips per-record CarrierWave setup while preview specs keep the factory.
+  def insert_directory_org(**attrs)
+    now = Time.current
+    slug = attrs.fetch(:slug, "org-#{SecureRandom.hex(6)}")
+    row = {
+      name: attrs.fetch(:name, "Org #{slug}"), slug: slug, secret: SecureRandom.hex(50),
+      summary: attrs.fetch(:summary, "Summary for #{slug}"), tag_line: attrs[:tag_line],
+      directory_intro: attrs[:directory_intro], directory_categories: attrs.fetch(:directory_categories, []),
+      directory_featured: attrs[:directory_featured], directory_priority: attrs.fetch(:directory_priority, 0),
+      verified: attrs.fetch(:verified, false), created_at: now, updated_at: now
+    }
+    Organization.find(Organization.insert_all!([row], returning: %i[id]).rows.first.first)
+  end
+
+  define_method(:create) do |name, *traits, **options|
+    if name == :organization && traits.empty? && !options.delete(:use_factory) &&
+        (options.keys - directory_org_keys).empty?
+      return insert_directory_org(**options)
+    end
+
+    super(name, *traits, **options)
+  end
+
   describe "GET /orgs/:slug/preview" do
-    let(:org) { create(:organization) }
+    let_it_be(:org, refind: true) { create(:organization, use_factory: true) }
+
+    after { FeatureFlag.disable(:org_readme, FeatureFlag::Actor[org]) }
 
     it "renders the main Showcase page and visible tab" do
       create(:page, organization: org, slug: "#{org.slug}/intro", title: "Overview",
@@ -63,7 +97,7 @@ RSpec.describe "Organization directory" do
       create(:page, organization: org, slug: "#{org.slug}/intro", body_markdown: "Safe **markdown**")
       create(:page, organization: org, slug: "#{org.slug}/embed/preview",
                     template: "embed_html", body_html: "<p>Untrusted HTML</p>")
-      member = create(:user)
+      member = create(:user, :without_profile, profile_image: nil)
       create(:organization_membership, user: member, organization: org, type_of_user: "admin")
       FeatureFlag.enable(:org_readme, FeatureFlag::Actor[org])
       member.add_role(:suspended)
@@ -104,7 +138,8 @@ RSpec.describe "Organization directory" do
     end
   end
 
-  it "discovers existing verified profiles and public showcases without requiring directory fields" do
+  it "discovers existing verified profiles and public showcases without requiring directory fields",
+     :aggregate_failures do
     verified = create(:organization, verified: true)
     showcase = create(:organization)
     both = create(:organization, verified: true)
@@ -120,13 +155,13 @@ RSpec.describe "Organization directory" do
     paths = cards.map { |card| card.at_css("a")["href"] }
     expect(paths.first(3)).to contain_exactly(verified.path, showcase.path, both.path)
     expect(paths.last(2)).to contain_exactly(page_only.path, flag_only.path)
-    expect(cards.select { |card| card["data-showcase"] == "true" }.size).to eq(2)
-    expect(cards.select { |card| card["data-verified"] == "true" }.size).to eq(2)
-    both_card = cards.find { |card| card.at_css("a")["href"] == both.path }
+    expect(cards.count { |card| card["data-showcase"] == "true" }).to eq(2)
+    expect(cards.count { |card| card["data-verified"] == "true" }).to eq(2)
+    both_card = cards.detect { |card| card.at_css("a")["href"] == both.path }
     expect(both_card.at_css(".org-dir-card__identity [aria-label='Verified']")).to be_present
     expect(both_card.at_css(".org-dir-card__footer").text).not_to include("Showcase")
     expect(both_card.at_css(".org-dir-card__footer").text).not_to include("Verified")
-    expect(cards.select { |card| card.at_css(".org-dir-card__verified") }.size).to eq(2)
+    expect(cards.count { |card| card.at_css(".org-dir-card__verified") }).to eq(2)
   end
 
   it "applies featured overrides before verified and Showcase status" do
@@ -154,20 +189,22 @@ RSpec.describe "Organization directory" do
 
   it "lists uncategorized organizations and filters the list with featured matches first" do
     ordinary = create(:organization, name: "A Database", directory_categories: ["data_databases"])
-    featured = create(:organization, name: "Z Database", directory_featured: true, directory_categories: ["data_databases"])
+    featured = create(
+      :organization, name: "Z Database", directory_featured: true, directory_categories: ["data_databases"]
+    )
     unrelated = create(:organization, verified: true, directory_categories: ["security"])
     unassigned = create(:organization)
 
     get organization_directory_path
     html = Nokogiri::HTML(response.body)
-    entries = html.css("[data-directory-card] a").map { |link| link["href"] }
+    entries = html.css("[data-directory-card] a").pluck("href")
     expect(entries.first(2)).to contain_exactly(featured.path, unrelated.path)
     expect(entries.last(2)).to contain_exactly(ordinary.path, unassigned.path)
     expect(html.at_css(".org-dir-section h2").text).to eq("Featured")
 
     get organization_directory_path, params: { category: "data_databases" }
     html = Nokogiri::HTML(response.body)
-    expect(html.css("[data-directory-card] a").map { |link| link["href"] }).to eq([featured.path, ordinary.path])
+    expect(html.css("[data-directory-card] a").pluck("href")).to eq([featured.path, ordinary.path])
     expect(html.at_css(".org-dir-pills [aria-current=page]").text).to eq("Data & Databases")
 
     get organization_directory_path, params: { category: "data_databases", status: "verified" }
@@ -201,13 +238,14 @@ RSpec.describe "Organization directory" do
     pills = html.css(".org-dir-pills a")
     expect(pills.map(&:text)).to contain_exactly("All categories", "APIs & Integration", "Data & Databases")
 
-    get pills.find { |link| link.text == "Data & Databases" }["href"]
+    get pills.detect { |link| link.text == "Data & Databases" }["href"]
     html = Nokogiri::HTML(response.body)
     expect(html.css("[data-directory-card] a").pluck("href")).to eq([database.path])
     expect(html.at_css(".org-dir-tabs [aria-current=page]").text).to include("Verified")
     expect(html.at_css(".org-dir-pills [aria-current=page]").text).to eq("Data & Databases")
     expect(html.at_css("form input[name=category]")["value"]).to eq("data_databases")
-    expect(html.at_css(".org-dir-tabs a")["href"]).to eq(organization_directory_path(q: "Signal", category: "data_databases"))
+    expect(html.at_css(".org-dir-tabs a")["href"])
+      .to eq(organization_directory_path(q: "Signal", category: "data_databases"))
     expect(html.at_css(".org-dir-pills a")["href"]).to eq(organization_directory_path(q: "Signal", status: "verified"))
   end
 
@@ -272,7 +310,8 @@ RSpec.describe "Organization directory" do
     end
   end
 
-  it "continues the filtered directory in stable order and offers bounded pages without JavaScript" do
+  it "continues the filtered directory in stable order and offers bounded pages without JavaScript",
+     :aggregate_failures do
     stub_const("OrganizationDirectoryController::BATCH_SIZE", 2)
     featured = create(:organization, directory_featured: true, directory_categories: ["security"])
     matching = [["Zulu", 50], ["bravo:one", 10], ["Bravo:one", 10], ["Alpha", 0], ["Delta", 0]].map do |name, priority|

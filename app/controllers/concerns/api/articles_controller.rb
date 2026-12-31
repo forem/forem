@@ -539,6 +539,8 @@ module Api
         crossposted_sec = extract_epoch_sec(row[6])
         return nil if pub_sec == :invalid || crossposted_sec == :invalid
 
+        crossposted_sec = nil if row[5]&.future?
+
         articles_flat.push(
           row[0], org_idx_by_id[org_id] || -1, base_url_idx, url_path,
           row[2], row[3], row[4], pub_sec, pub_millis, crossposted_sec,

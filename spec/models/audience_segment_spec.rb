@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AudienceSegment do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   subject(:audience_segment) { build(:audience_segment) }
 
   it { is_expected.to define_enum_for(:type_of) }
@@ -8,7 +14,6 @@ RSpec.describe AudienceSegment do
 
   describe "manual audience review" do
     let(:draft) { create(:audience_segment, name: "Preview group", review_state: :draft) }
-    let(:member) { create(:user) }
 
     it "leaves legacy manual and automatic audiences targetable but not approved" do
       manual = create(:audience_segment)
@@ -34,7 +39,7 @@ RSpec.describe AudienceSegment do
     end
 
     it "requires a fresh review even when a membership change preserves the count" do
-      replacement = create(:user)
+      replacement = other_member
       SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id])
       token = draft.reload.review_token
       SegmentedUsers::BulkDelete.call(draft, user_ids: [member.id])
@@ -54,7 +59,7 @@ RSpec.describe AudienceSegment do
 
       expect { SegmentedUsers::BulkDelete.call(earlier, user_ids: [member.id]) }
         .to raise_error(ActiveRecord::RecordInvalid)
-      expect { SegmentedUsers::BulkUpsert.call(earlier, user_ids: [create(:user).id]) }
+      expect { SegmentedUsers::BulkUpsert.call(earlier, user_ids: [other_member.id]) }
         .to raise_error(ActiveRecord::RecordInvalid)
       expect(draft.users).to contain_exactly(member)
     end
@@ -76,7 +81,7 @@ RSpec.describe AudienceSegment do
     end
 
     it "decrements the count and invalidates a review when an account is erased" do
-      other = create(:user)
+      other = other_member
       SegmentedUsers::BulkUpsert.call(draft, user_ids: [member.id, other.id])
       token = draft.reload.review_token
       member.destroy!
@@ -163,7 +168,7 @@ RSpec.describe AudienceSegment do
     end
 
     context "when existing segment has no name" do
-      let(:unnamed_segment) { described_class.create!(type_of: :manual, name: nil) }
+      let_it_be(:unnamed_segment, refind: true) { described_class.create!(type_of: :manual, name: nil) }
 
       it "is valid upon creation" do
         expect(unnamed_segment).to be_valid
@@ -182,7 +187,7 @@ RSpec.describe AudienceSegment do
     end
 
     context "when existing segment has a name" do
-      let(:named_segment) { create(:audience_segment, name: "Initial Name") }
+      let_it_be(:named_segment, refind: true) { create(:audience_segment, name: "Initial Name") }
 
       it "cannot be updated to have a blank name" do
         expect(named_segment.update(name: "")).to be(false)
@@ -221,7 +226,7 @@ RSpec.describe AudienceSegment do
 
   describe "#user_count" do
     let(:segment) { create(:audience_segment) }
-    let(:user) { create(:user) }
+    let(:user) { member }
 
     it "returns the number of segmented users" do
       segment.segmented_users.create!(user: user)
@@ -252,7 +257,7 @@ RSpec.describe AudienceSegment do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)
 
-      user = create(:user)
+      user = member
       manual_b = create(:audience_segment, name: "Beta Group")
       manual_a = create(:audience_segment, name: "Alpha Group")
       system_segment = create(:audience_segment, type_of: :trusted, name: nil)
@@ -284,13 +289,13 @@ RSpec.describe AudienceSegment do
     end
 
     it "cannot be destroyed if associated with approved and published billboards" do
-      create(:billboard, audience_segment: segment, approved: true, published: true)
+      create(:billboard, audience_segment: segment, approved: true, published: true, organization: nil)
       expect { segment.destroy }.not_to change(described_class, :count)
       expect(segment.errors[:base]).to include("Cannot delete audience segment while in use by billboards.")
     end
 
     it "can be destroyed if associated only with unpublished or unapproved billboards" do
-      create(:billboard, audience_segment: segment, approved: false, published: false)
+      create(:billboard, audience_segment: segment, approved: false, published: false, organization: nil)
       expect { segment.destroy }.to change(described_class, :count).by(-1)
     end
 

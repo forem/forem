@@ -1,41 +1,36 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/customization/page_templates" do
-  let(:admin) { create(:user, :admin) }
+  let_it_be(:admin, refind: true) do
+    RequestStore.clear!
+    create(:user, :admin, :without_profile, profile_image: nil)
+  end
 
   before do
     sign_in admin
   end
 
   describe "GET /admin/customization/page_templates" do
-    it "responds with 200 OK" do
-      get admin_page_templates_path
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "displays page templates" do
+    it "displays page templates and links to create a page from each template", :aggregate_failures do
       template = create(:page_template, name: "Test Template")
       get admin_page_templates_path
+
+      expect(response).to have_http_status(:ok)
       expect(response.body).to include("Test Template")
+      expect(response.body).to include(new_admin_page_path(page_template_id: template.id))
     end
   end
 
   describe "GET /admin/customization/page_templates/:id" do
-    it "displays the page template details" do
+    it "displays the page template details and pages using this template", :aggregate_failures do
       template = create(:page_template, name: "Test Template", description: "A test description")
+      create(:page, title: "Test Page", page_template: template, template_data: { "title" => "Hello" })
+
       get admin_page_template_path(template)
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Test Template")
-      expect(response.body).to include("A test description")
-    end
-
-    it "shows pages using this template" do
-      template = create(:page_template, name: "Test Template")
-      page = create(:page, title: "Test Page", page_template: template, template_data: { "title" => "Hello" })
-
-      get admin_page_template_path(template)
-      expect(response.body).to include("Test Page")
+      expect(response.body).to include("Test Template", "A test description", "Test Page")
     end
   end
 
@@ -67,8 +62,8 @@ RSpec.describe "/admin/customization/page_templates" do
           field_names: ["name"],
           field_types: ["text"],
           field_labels: ["Your Name"],
-          field_required: ["1"],
-        },
+          field_required: ["1"]
+        }
       }
 
       expect do
@@ -85,8 +80,8 @@ RSpec.describe "/admin/customization/page_templates" do
       template_params = {
         page_template: {
           name: "",
-          template_type: "contained",
-        },
+          template_type: "contained"
+        }
       }
 
       post admin_page_templates_path, params: template_params
@@ -109,7 +104,7 @@ RSpec.describe "/admin/customization/page_templates" do
       template = create(:page_template, name: "Original Name")
 
       patch admin_page_template_path(template), params: {
-        page_template: { name: "Updated Name" },
+        page_template: { name: "Updated Name" }
       }
 
       expect(response).to redirect_to(admin_page_templates_path)
@@ -142,13 +137,6 @@ RSpec.describe "/admin/customization/page_templates" do
   end
 
   describe "creating pages from templates" do
-    it "links to create a page from template in the index" do
-      template = create(:page_template, name: "Test Template")
-      get admin_page_templates_path
-
-      expect(response.body).to include(new_admin_page_path(page_template_id: template.id))
-    end
-
     it "prefills the new page form with template fields" do
       template = create(:page_template,
                         name: "Test Template",
@@ -188,4 +176,3 @@ RSpec.describe "/admin/customization/page_templates" do
     end
   end
 end
-

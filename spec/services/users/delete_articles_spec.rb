@@ -1,30 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::DeleteArticles, type: :service do
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let(:article2) { create(:article, user: user) }
-  let(:article3) { create(:article, user: user2) }
-
-  # Users::DeleteArticles operates directly on user/article IDs and never reads
-  # user profiles, uploaded avatars, or cover images. It reads an article's
-  # cached_tag_list through discussion?, which can decide whether a home-page
-  # purge is queued. The create helper omits tags by default, so examples that
-  # depend on tags must set tag_list, tags, or with_tags explicitly.
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    if name == :article
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
-    end
-    super
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
   end
-
-  def create_list(name, amount, *traits, **options)
-    Array.new(amount) { create(name, *traits, **options) }
-  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user3, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:article2, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:article3, refind: true) { create(:article, user: user2, with_tags: false, with_main_image: false) }
 
   it "deletes only the specified user's articles", :aggregate_failures do
     article
@@ -120,10 +106,8 @@ RSpec.describe Users::DeleteArticles, type: :service do
   end
 
   it "does nothing when the user has no articles" do
-    user
-
     sidekiq_assert_no_enqueued_jobs do
-      described_class.call(user)
+      described_class.call(user3)
     end
   end
 
@@ -144,7 +128,8 @@ RSpec.describe Users::DeleteArticles, type: :service do
     end
 
     it "enqueues a home page purge when a deleted article was a recent discussion" do
-      create(:article, user: user2, hotness_score: 10)
+      article3.update_columns(hotness_score: 10_000)
+      article2.update_columns(hotness_score: 0, cached_tag_list: "ruby")
       article.update_columns(hotness_score: 0, cached_tag_list: "discuss", published_at: 1.hour.ago)
 
       sidekiq_assert_enqueued_with(job: EdgeCache::PurgeByKeyWorker, args: home_page_purge_args) do
@@ -153,8 +138,9 @@ RSpec.describe Users::DeleteArticles, type: :service do
     end
 
     it "doesn't purge the home page when no deleted article was on it" do
-      create(:article, user: user2, hotness_score: 10)
+      article3.update_columns(hotness_score: 10_000)
       article.update_columns(hotness_score: 0, cached_tag_list: "ruby")
+      article2.update_columns(hotness_score: 0, cached_tag_list: "ruby")
 
       sidekiq_assert_not_enqueued_with(job: EdgeCache::PurgeByKeyWorker, args: home_page_purge_args) do
         described_class.call(user)
@@ -163,8 +149,7 @@ RSpec.describe Users::DeleteArticles, type: :service do
   end
 
   context "with comments" do
-    let(:user3) { create(:user) }
-    let!(:comments) do
+    let_it_be(:comments) do
       create_list(:comment, 2, commentable: article, user: user2) +
         [create(:comment, commentable: article, user: user3)]
     end
@@ -178,14 +163,15 @@ RSpec.describe Users::DeleteArticles, type: :service do
 
     it "deletes comments and reactions, skips inline busts, and enqueues comment and commenter purges",
        :aggregate_failures do
-      create(:reaction, reactable: comments.first, category: "like")
+      article_id = article.id
+      create(:reaction, user: user3, reactable: comments.first, category: "like")
       sorted_comments = comments.sort_by(&:id)
 
       sidekiq_assert_enqueued_jobs(2, only: Users::BustCacheWorker) do
         described_class.call(user)
       end
 
-      expect(Comment.where(commentable_id: article.id, commentable_type: "Article")).not_to exist
+      expect(Comment.where(commentable_id: article_id, commentable_type: "Article")).not_to exist
       expect(Reaction.where(reactable: comments.first)).to be_empty
       expect(EdgeCache::BustComment).not_to have_received(:call)
       expect(EdgeCache::BustUser).not_to have_received(:call)

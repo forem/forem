@@ -835,6 +835,8 @@ RSpec.describe "Api::V1::Articles" do
 
           create(:article, user: user, organization: organization)
           create(:article, user: user, published: false)
+          scheduled_crosspost = create(:article, user: user, published: true, published_at: 2.days.from_now)
+          scheduled_crosspost.update_columns(published_from_feed: true, crossposted_at: 3.days.ago)
           create(:article)
 
           get "/api/articles/me/all", headers: auth_headers
@@ -844,6 +846,8 @@ RSpec.describe "Api::V1::Articles" do
           native_body = response.body
           native_media_type = response.media_type
           native_cache = response.headers["Cache-Control"]
+          scheduled_entry = response.parsed_body.detect { |entry| entry["id"] == scheduled_crosspost.id }
+          expect(scheduled_entry["published_timestamp"]).to eq(scheduled_crosspost.published_at.utc.iso8601)
 
           allow(ForemNative).to receive(:available?).and_return(false)
           get "/api/articles/me/all", headers: auth_headers
@@ -1991,7 +1995,7 @@ RSpec.describe "Api::V1::Articles" do
 
     it "returns CORS headers" do
       origin = "http://example.com"
-      get "/api/articles/search", headers: { origin: origin }
+      get "/api/articles/search", headers: headers.merge({ origin: origin })
 
       expect(response).to have_http_status(:ok)
       expect(response.headers["Access-Control-Allow-Origin"]).to eq(origin)
@@ -2002,7 +2006,7 @@ RSpec.describe "Api::V1::Articles" do
 
     it "sets Fastly Surrogate-Key, 1-hour cache control headers, and flare tag in the response", :aggregate_failures do
       stub_flare_tag
-      get "/api/articles/search"
+      get "/api/articles/search", headers: headers
 
       expect(response).to have_http_status(:ok)
       expect(response.headers["Surrogate-Key"]).to include("articles", article.record_key)
@@ -2056,7 +2060,7 @@ RSpec.describe "Api::V1::Articles" do
       it "has correct keys in the response" do
         stub_flare_tag
         article.update_columns(organization_id: organization.id)
-        get "/api/articles/search"
+        get "/api/articles/search", headers: headers
 
         index_keys = %w[
           type_of id title description cover_image readable_publish_date social_image
@@ -2077,7 +2081,7 @@ RSpec.describe "Api::V1::Articles" do
           search_queries << payload[:sql] if payload[:sql].include?("to_tsquery")
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get "/api/articles/search", params: { q: "Quuxlefrobnicator" }
+          get "/api/articles/search", params: { q: "Quuxlefrobnicator" }, headers: headers
         end
 
         expect(response.parsed_body.pluck("id")).to eq([article.id])
@@ -2093,7 +2097,7 @@ RSpec.describe "Api::V1::Articles" do
           search_queries << payload[:sql] if payload[:sql].include?("to_tsquery")
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get "/api/articles/search", params: { q: "zzznomatchzzz" }
+          get "/api/articles/search", params: { q: "zzznomatchzzz" }, headers: headers
         end
 
         expect(response).to have_http_status(:ok)
@@ -2109,7 +2113,7 @@ RSpec.describe "Api::V1::Articles" do
         article.update_columns(organization_id: organization.id)
         new_article.update_columns(organization_id: organization.id)
 
-        get "/api/articles/search"
+        get "/api/articles/search", headers: headers
 
         keys = %w[
           type_of id title description cover_image readable_publish_date social_image
@@ -2130,7 +2134,7 @@ RSpec.describe "Api::V1::Articles" do
           count_queries << payload[:sql] if payload[:sql].include?("subquery_for_count")
         end
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          get "/api/articles/search"
+          get "/api/articles/search", headers: headers
         end
 
         expect(response.parsed_body.length).to eq(2)
@@ -2140,9 +2144,9 @@ RSpec.describe "Api::V1::Articles" do
 
     it "supports pagination" do
       create_list(:article, 2)
-      get "/api/articles/search", params: { page: 1, per_page: 2 }
+      get "/api/articles/search", params: { page: 1, per_page: 2 }, headers: headers
       expect(response.parsed_body.length).to eq(2)
-      get "/api/articles/search", params: { page: 2, per_page: 2 }
+      get "/api/articles/search", params: { page: 2, per_page: 2 }, headers: headers
       expect(response.parsed_body.length).to eq(1)
     end
 
@@ -2174,7 +2178,7 @@ RSpec.describe "Api::V1::Articles" do
       it "works if both the social image and the main image are missing" do
         article.update_columns(social_image: nil, main_image: nil)
 
-        get "/api/articles/search"
+        get "/api/articles/search", headers: headers
         expect(response).to have_http_status(:ok)
       end
 
@@ -2184,7 +2188,7 @@ RSpec.describe "Api::V1::Articles" do
         allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
 
         create_list(:article, 3, tags: "discuss", public_reactions_count: 1, score: 1, published: true, featured: true)
-        get "/api/articles/search", params: { per_page: 10 }
+        get "/api/articles/search", params: { per_page: 10 }, headers: headers
         expect(response.parsed_body.count).to eq(2)
       end
     end

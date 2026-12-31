@@ -1,17 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Follows #bulk_show" do
-  let(:current_user)      { create(:user) }
-  let(:followed_user)     { create(:user) }
-  let(:not_followed_user) { create(:user) }
-  let(:follow_back_user)  { create(:user) }
-  let(:mutual_follow_user){ create(:user) }
-  let(:followable_type)   { "User" }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:current_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:followed_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:not_followed_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:follow_back_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:mutual_follow_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let(:followable_type) { "User" }
 
   context "when ids are present" do
-    before do
-      sign_in current_user
-
+    before_all do
       # current_user follows…
       current_user.follow(followed_user)
       current_user.follow(mutual_follow_user)
@@ -21,21 +22,23 @@ RSpec.describe "Follows #bulk_show" do
       mutual_follow_user.follow(current_user)
     end
 
+    before { sign_in current_user }
+
     it "returns correct following values" do
       ids = [
         followed_user.id,
         not_followed_user.id,
         current_user.id,
         follow_back_user.id,
-        mutual_follow_user.id
+        mutual_follow_user.id,
       ]
 
       get bulk_show_follows_path,
           params: { ids: ids, followable_type: followable_type }
 
       body = response.parsed_body
-      expect(body[current_user.id.to_s]).to      eq("self")
-      expect(body[followed_user.id.to_s]).to    eq("true")
+      expect(body[current_user.id.to_s]).to eq("self")
+      expect(body[followed_user.id.to_s]).to eq("true")
       expect(body[not_followed_user.id.to_s]).to eq("false")
       expect(body[follow_back_user.id.to_s]).to eq("follow-back")
       expect(body[mutual_follow_user.id.to_s]).to eq("mutual")

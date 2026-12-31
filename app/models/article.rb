@@ -1007,9 +1007,11 @@ class Article < ApplicationRecord
 
   def published_timestamp
     return "" unless published
-    return "" unless (has_attribute?(:crossposted_at) ? crossposted_at : nil) || published_at
 
-    displayable_published_at.utc.iso8601
+    timestamp = displayable_published_at
+    return "" unless timestamp
+
+    timestamp.utc.iso8601
   end
 
   def main_image_background_hex_color
@@ -1153,6 +1155,8 @@ class Article < ApplicationRecord
   end
 
   def displayable_published_at
+    return published_at if has_attribute?(:published_at) && scheduled?
+
     (has_attribute?(:crossposted_at) ? crossposted_at.presence : nil) || published_at
   end
 
@@ -1830,6 +1834,7 @@ class Article < ApplicationRecord
     set_main_image(hash)
     set_ai_disclosure_from_front_matter(hash)
     self.canonical_url = hash["canonical_url"] if hash["canonical_url"].present?
+    set_originally_published_at_from_front_matter(hash)
 
     update_description = hash["description"].present? || hash["title"].present?
     self.description = hash["description"] if update_description
@@ -1873,6 +1878,29 @@ class Article < ApplicationRecord
   def parse_date(date)
     # once published_at exist, it can not be adjusted
     published_at || date || Time.current
+  end
+
+  def set_originally_published_at_from_front_matter(hash)
+    return if hash["date"].blank?
+    return unless published_from_feed || canonical_url.present?
+
+    original_date = cast_front_matter_datetime(hash["date"])
+    return if original_date.blank?
+
+    if published_at.present?
+      return unless original_date < published_at
+    elsif !published_from_feed || original_date.future?
+      return
+    end
+
+    self.originally_published_at = original_date if originally_published_at.blank? || scheduled? || !published
+  end
+
+  def cast_front_matter_datetime(value)
+    return unless value.is_a?(String) || value.is_a?(Date) || value.is_a?(Time)
+
+    cast_value = self.class.type_for_attribute(:originally_published_at).cast(value)
+    cast_value if cast_value.respond_to?(:to_time)
   end
 
   # When an article is saved, it ensures that the tags that were adjusted by moderators and admins
@@ -2195,7 +2223,21 @@ class Article < ApplicationRecord
   end
 
   def set_crossposted_at
-    self.crossposted_at = Time.current if published && crossposted_at.blank? && published_from_feed
+    return unless published_from_feed
+
+    if published && scheduled?
+      self.crossposted_at = published_at
+    elsif !published && (scheduled? || published_at_was&.future?)
+      self.crossposted_at = nil
+    elsif published && refresh_crossposted_at_on_publish?
+      self.crossposted_at = Time.current
+    end
+  end
+
+  def refresh_crossposted_at_on_publish?
+    crossposted_at.blank? ||
+      crossposted_at.future? ||
+      (published_at_changed? && published_at_was&.future?)
   end
 
   def set_last_comment_at

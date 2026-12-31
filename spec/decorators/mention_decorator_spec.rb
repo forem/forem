@@ -1,26 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe MentionDecorator, type: :decorator do
-  let(:user) { create(:user) }
-
   describe "#formatted_mentionable_type" do
-    let(:article) { create(:article) }
-    let(:comment) { create(:comment, user_id: user.id, commentable: article) }
-
     it "returns the correct mentionable type for mentions on articles" do
-      mention = create(:mention, mentionable: article, user: user).decorate
-      expect(mention.decorate.formatted_mentionable_type).to eq("post")
+      mention = Mention.new(mentionable_type: "Article").decorate
+      expect(mention.formatted_mentionable_type).to eq("post")
     end
 
     it "returns the correct mentionable type for mentions on comments" do
-      mention = create(:mention, mentionable: comment, user: user).decorate
-      expect(mention.decorate.formatted_mentionable_type).to eq("comment")
+      mention = Mention.new(mentionable_type: "Comment").decorate
+      expect(mention.formatted_mentionable_type).to eq("comment")
     end
   end
 
   describe "#mentioned_by_blocked_user?" do
-    let(:blocked_user) { create(:user) }
-    let(:mention) { create(:mention, mentionable: user, user: blocked_user) }
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+    let_it_be(:blocked_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:mention, refind: true) { create(:mention, mentionable: user, user: blocked_user) }
 
     it "returns true if mentioned user has blocked the mentioner" do
       create(:user_block, blocker: user, blocked: blocked_user, config: "default")

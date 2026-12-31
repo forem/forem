@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Deliverable do
   before do
@@ -25,16 +26,18 @@ RSpec.describe Deliverable do
   end
 
   context "when CUSTOMERIO_APP_KEY is configured" do
-    let(:user) { create(:user) }
+    let_it_be(:user, refind: true) do
+      RequestStore.clear!
+      create(:user, :without_profile, profile_image: nil)
+    end
+    let_it_be(:user_identity) do
+      create(:identity, provider: "mlh", user: user, uid: "core-99",
+                        auth_data_dump: OmniauthHelpers::OMNIAUTH_PAYLOAD_MLH.dup)
+    end
 
     before do
       allow(ApplicationConfig).to receive(:[]).and_call_original
       allow(ApplicationConfig).to receive(:[]).with("CUSTOMERIO_APP_KEY").and_return("app-key")
-      # The :identity factory's auth_data_dump reads OmniAuth.config.mock_auth,
-      # which has no built-in :mlh payload; register one (as other mlh-identity
-      # specs do) so the factory doesn't raise KeyError.
-      omniauth_mock_mlh_payload
-      create(:identity, provider: "mlh", user: user, uid: "core-99")
     end
 
     after { FeatureFlag.remove(Deliverable::CUSTOMERIO_FLAG) }
@@ -65,7 +68,7 @@ RSpec.describe Deliverable do
     end
 
     describe "a user recipient without an mlh identity yet" do
-      let(:unlinked) { create(:user) }
+      let_it_be(:unlinked, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
       before { FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[unlinked]) }
 
@@ -99,7 +102,7 @@ RSpec.describe Deliverable do
     end
 
     describe "security mail to a confirmed, unlinked account outside the DEV -> Core sync" do
-      let(:changer) { create(:user) }
+      let_it_be(:changer, refind: true) { create(:user, :without_profile, profile_image: nil) }
       let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
 
       before do
@@ -134,7 +137,7 @@ RSpec.describe Deliverable do
     end
 
     describe "security mail to a confirmed, unlinked account in the DEV -> Core sync" do
-      let(:changer) { create(:user) }
+      let_it_be(:changer, refind: true) { create(:user, :without_profile, profile_image: nil) }
       let(:new_email) { "changed-#{SecureRandom.hex(4)}@example.com" }
 
       before do
@@ -198,7 +201,8 @@ RSpec.describe Deliverable do
     end
 
     it "falls back to SMTP when the flag is not enabled for the recipient" do
-      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[create(:user)])
+      other_user = create(:user, :without_profile, profile_image: nil)
+      FeatureFlag.enable(Deliverable::CUSTOMERIO_FLAG, FeatureFlag::Actor[other_user])
 
       message = built_message(to: user.email)
 

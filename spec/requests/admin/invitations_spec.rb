@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/member_manager/invitations" do
-  let(:user) { create(:user) }
-  let(:admin) { create(:user, :super_admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:invited_user, refind: true) { create(:user, :without_profile, profile_image: nil, registered: false) }
 
   before do
     sign_in(admin)
@@ -10,14 +13,7 @@ RSpec.describe "/admin/member_manager/invitations" do
   end
 
   describe "GET /admin/member_manager/invitations" do
-    it "renders to appropriate page" do
-      user.update_column(:registered, false)
-      get admin_invitations_path
-      expect(response.body).to include(user.username)
-    end
-
-    it "selects only required columns without DISTINCT on users" do
-      invited = create(:user, registered: false)
+    it "renders invited users and selects only required columns without DISTINCT on users", :aggregate_failures do
       user_queries = []
       callback = lambda do |*, payload|
         sql = payload[:sql]
@@ -31,7 +27,7 @@ RSpec.describe "/admin/member_manager/invitations" do
       end
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include(invited.username, invited.email)
+      expect(response.body).to include(invited_user.username, invited_user.email)
       expect(user_queries).not_to include(a_string_matching(/DISTINCT/i))
       expect(user_queries).not_to include(a_string_matching(/SELECT "users"\.\*/i))
       expected_select = 'SELECT "users"."id", "users"."username", "users"."name", ' \
@@ -40,9 +36,12 @@ RSpec.describe "/admin/member_manager/invitations" do
     end
 
     it "filters invited users by search query and excludes registered users" do
-      matching_invited = create(:user, registered: false, username: "pending_invite_match")
-      other_invited = create(:user, registered: false, username: "unrelated_invite_member")
-      registered_match = create(:user, registered: true, username: "pending_invite_registered")
+      matching_invited = create(:user, :without_profile, profile_image: nil, registered: false,
+                                                         username: "pending_invite_match")
+      other_invited = create(:user, :without_profile, profile_image: nil, registered: false,
+                                                      username: "unrelated_invite_member")
+      registered_match = create(:user, :without_profile, profile_image: nil, registered: true,
+                                                         username: "pending_invite_registered")
 
       get admin_invitations_path, params: { search: "pending_invite" }
 
@@ -55,10 +54,12 @@ RSpec.describe "/admin/member_manager/invitations" do
     it "filters invited users by role subquery without duplicating multi-resource role holders" do
       tag_a = create(:tag, name: "invitetaga")
       tag_b = create(:tag, name: "invitetagb")
-      mod_invited = create(:user, registered: false, username: "mod_invited_member")
+      mod_invited = create(:user, :without_profile, profile_image: nil, registered: false,
+                                                    username: "mod_invited_member")
       mod_invited.add_role(:tag_moderator, tag_a)
       mod_invited.add_role(:tag_moderator, tag_b)
-      plain_invited = create(:user, registered: false, username: "plain_invited_member")
+      plain_invited = create(:user, :without_profile, profile_image: nil, registered: false,
+                                                      username: "plain_invited_member")
       plain_invited.add_role(:trusted)
 
       get admin_invitations_path, params: { role: "tag_moderator", roles: ["Trusted"] }
@@ -78,18 +79,16 @@ RSpec.describe "/admin/member_manager/invitations" do
   end
 
   describe "POST /admin/member_manager/invitations" do
-    it "creates new invitation" do
-      post admin_invitations_path,
-           params: { user: { email: "hey#{rand(1000)}@email.co" } }
-      expect(User.last.registered).to be false
-    end
+    it "creates a new invitation and enqueues an invitation email", :aggregate_failures do
+      email = "hey#{rand(1000)}@email.co"
 
-    it "enqueues an invitation email to be sent", :aggregate_failures do
-      assert_enqueued_with(job: Devise.mailer.delivery_job) do
-        post admin_invitations_path,
-             params: { user: { email: "hey#{rand(1000)}@email.co" } }
-      end
+      expect do
+        assert_enqueued_with(job: Devise.mailer.delivery_job) do
+          post admin_invitations_path, params: { user: { email: email } }
+        end
+      end.to change(User, :count).by(1)
 
+      expect(User.order(:id).last).to have_attributes(email: email, registered: false)
       expect(enqueued_jobs.first[:args]).to match(array_including("invitation_instructions"))
     end
 
@@ -124,26 +123,18 @@ RSpec.describe "/admin/member_manager/invitations" do
   end
 
   describe "POST /admin/member_manager/invitations/:id/resend" do
-    let!(:invitation) { create(:user, registered: false) }
-
     it "enqueues an invitation email to be resent" do
       assert_enqueued_with(job: Devise.mailer.delivery_job) do
-        post resend_admin_invitation_path(invitation.id)
+        post resend_admin_invitation_path(invited_user.id)
       end
       expect(enqueued_jobs.last[:args]).to match(array_including("invitation_instructions"))
     end
   end
 
   describe "DELETE /admin/member_manager/invitations" do
-    let!(:invitation) { create(:user, registered: false) }
-
-    before do
-      sign_in admin
-    end
-
     it "deletes the invitation" do
       expect do
-        delete admin_invitation_path(invitation.id)
+        delete admin_invitation_path(invited_user.id)
       end.to change(User, :count).by(-1)
       expect(response.body).to redirect_to admin_invitations_path
     end

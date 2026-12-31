@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Role do
   it { is_expected.to belong_to(:resource).optional }
@@ -8,16 +9,17 @@ RSpec.describe Role do
   describe "::ROLES" do
     it "contains the correct values" do
       expected_roles = %w[
-        admin base_subscriber impending_base_subscriber_cancellation codeland_admin comment_suspended limited podcast_admin
-        restricted_liquid_tag single_resource_admin super_admin support_admin suspended spam tag_moderator tech_admin
-        trusted warned creator super_moderator subforem_moderator community_leader_level_1 community_leader_level_2
+        admin base_subscriber impending_base_subscriber_cancellation codeland_admin comment_suspended limited
+        podcast_admin restricted_liquid_tag single_resource_admin super_admin support_admin suspended spam
+        tag_moderator tech_admin trusted warned creator super_moderator subforem_moderator
+        community_leader_level_1 community_leader_level_2
       ]
       expect(described_class::ROLES).to match_array(expected_roles)
     end
   end
 
   describe "#super_admin?" do
-    let(:role) { create(:role, name: role_name) }
+    let(:role) { described_class.new(name: role_name) }
     let(:role_name) { "super_admin" }
 
     it "has a visible method" do
@@ -38,21 +40,25 @@ RSpec.describe Role do
   end
 
   describe "#name_labelize" do
-    subject { user.roles.last.name_labelize }
+    subject { role.name_labelize }
 
-    let(:user) { create(:user, :admin) }
+    let(:role) { described_class.new(name: "admin") }
 
     it { is_expected.to eq "admin" }
 
     context "when role is single_resource_admin" do
-      let(:user) { create(:user, :single_resource_admin, resource: Badge) }
+      let(:role) { described_class.new(name: "single_resource_admin", resource_type: "Badge") }
 
       it { is_expected.to eq "Resource Admin: Badge" }
     end
   end
 
   describe "#resource_name" do
-    let(:user) { create(:user) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:tag) { create(:tag) }
+    let_it_be(:podcast, refind: true) { create(:podcast) }
 
     it "returns the resource type when there is no resource id" do
       role = described_class.new(name: "single_resource_admin", resource_type: "Badge")
@@ -65,7 +71,6 @@ RSpec.describe Role do
     end
 
     it "returns the tag name for a tag moderator role" do
-      tag = create(:tag)
       user.add_role(:tag_moderator, tag)
 
       expect(user.roles.find_by(name: "tag_moderator").resource_name).to eq(tag.name)
@@ -79,7 +84,6 @@ RSpec.describe Role do
     end
 
     it "does not return an unrelated tag's name when a subforem shares the tag's id" do
-      tag = create(:tag)
       subforem = create(:subforem, id: tag.id)
       user.add_role(:subforem_moderator, subforem)
 
@@ -87,7 +91,6 @@ RSpec.describe Role do
     end
 
     it "returns the podcast title for a podcast admin role" do
-      podcast = create(:podcast)
       user.add_role(:podcast_admin, podcast)
 
       expect(user.roles.find_by(name: "podcast_admin").resource_name).to eq(podcast.title)
@@ -101,7 +104,6 @@ RSpec.describe Role do
     end
 
     it "falls back to the type and id when the resource no longer exists" do
-      podcast = create(:podcast)
       user.add_role(:podcast_admin, podcast)
       role = user.roles.find_by(name: "podcast_admin")
       podcast.delete
@@ -110,7 +112,6 @@ RSpec.describe Role do
     end
 
     it "looks up a tag for a legacy role with a resource id but no resource type" do
-      tag = create(:tag)
       role = create(:role, name: "tag_moderator", resource_id: tag.id)
 
       expect(role.resource_name).to eq(tag.name)

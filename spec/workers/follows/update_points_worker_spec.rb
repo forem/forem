@@ -1,28 +1,32 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Follows::UpdatePointsWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
   describe "#perform" do
-    let(:worker) { subject }
+    before_all { RequestStore.clear! }
 
-    let(:user) { create(:user) }
-    let(:tag) { create(:tag, name: "tag") }
-    let(:second_tag) { create(:tag, name: "secondtag") }
-    let(:third_tag) { create(:tag, name: "thirdtag") }
-    let(:article) { create(:article, tags: [tag.name]) }
-    let(:second_article) { create(:article, tags: [tag.name]) }
-    let(:reaction) { create(:reaction, reactable: article, user: user) }
-    let(:page_view) { create(:page_view, user: user, article: article, time_tracked_in_seconds: 100) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:tag, refind: true) { create(:tag, name: "tag") }
+    let_it_be(:second_tag, refind: true) { create(:tag, name: "secondtag") }
+    let_it_be(:third_tag) { create(:tag, name: "thirdtag") }
+    let_it_be(:article) { create(:article, user: author, tags: [tag.name], with_main_image: false) }
+    let_it_be(:second_article) { create(:article, user: author, tags: [tag.name], with_main_image: false) }
+    let_it_be(:reaction) { create(:reaction, reactable: article, user: user) }
+    let_it_be(:page_view) { create(:page_view, user: user, article: article, time_tracked_in_seconds: 100) }
+
+    before_all do
+      user.follow(second_tag)
+      user.follow(tag)
+    end
+
+    let(:worker) { subject }
 
     before do
       Rails.cache.clear
       allow(worker).to receive(:cached_app_wide_top_tag_names).and_return([tag.name, second_tag.name, third_tag.name])
-      page_view
-
-      user.follow(second_tag)
-      user.follow(tag)
-      article.save
     end
 
     it "calculates scores", :aggregate_failures do
@@ -65,7 +69,8 @@ RSpec.describe Follows::UpdatePointsWorker, type: :worker do
 
     it "avoids querying taggings and bounds reaction and page_view queries with fenced SQL limits" do
       create(:reaction, reactable: second_article, user: user)
-      create(:page_view, user: user, article: create(:article, tags: [second_tag.name]), time_tracked_in_seconds: 100)
+      second_tag_article = create(:article, user: author, tags: [second_tag.name], with_main_image: false)
+      create(:page_view, user: user, article: second_tag_article, time_tracked_in_seconds: 100)
 
       queries = []
       callback = lambda do |*, payload|
@@ -83,7 +88,7 @@ RSpec.describe Follows::UpdatePointsWorker, type: :worker do
     end
 
     it "hoists recent_tag_counts once per job across multiple followed tags" do
-      multi_tag_article = create(:article, tags: [tag.name, second_tag.name])
+      multi_tag_article = create(:article, user: author, tags: [tag.name, second_tag.name], with_main_image: false)
       queries = []
       callback = lambda do |*, payload|
         queries << payload[:sql]
@@ -98,11 +103,11 @@ RSpec.describe Follows::UpdatePointsWorker, type: :worker do
     end
 
     it "counts only the newest 100 qualifying reactions and page views per source", :aggregate_failures do
-      fresh_user = create(:user)
-      old_reaction_article = create(:article, tags: [third_tag.name])
-      newest_reaction_article = create(:article, tags: [second_tag.name])
-      old_view_article = create(:article, tags: [third_tag.name])
-      newest_view_article = create(:article, tags: [tag.name])
+      fresh_user = create(:user, :without_profile, profile_image: nil)
+      old_reaction_article = create(:article, user: author, tags: [third_tag.name], with_main_image: false)
+      newest_reaction_article = create(:article, user: author, tags: [second_tag.name], with_main_image: false)
+      old_view_article = create(:article, user: author, tags: [third_tag.name], with_main_image: false)
+      newest_view_article = create(:article, user: author, tags: [tag.name], with_main_image: false)
       now = Time.current
 
       reaction_rows = [

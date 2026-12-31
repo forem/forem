@@ -1,13 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Follows::SendEmailNotificationWorker, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   let(:worker) { subject }
   let(:mailer_class) { NotifyMailer }
   let(:mailer) { double }
   let(:message_delivery) { double }
-
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
 
   describe "#perform" do
     before do

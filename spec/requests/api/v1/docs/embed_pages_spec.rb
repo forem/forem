@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "swagger_helper"
 
 # rubocop:disable RSpec/EmptyExampleGroup
@@ -6,9 +7,11 @@ require "swagger_helper"
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "api/v1/embed_pages" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
   let(:embed_pages_enabled) { true }
 
   before do
@@ -188,7 +191,7 @@ RSpec.describe "api/v1/embed_pages" do
   end
 
   path "/api/embed_pages/{id}" do
-    let!(:existing_embed) do
+    let_it_be(:existing_embed, refind: true) do
       create(
         :page,
         user: user,

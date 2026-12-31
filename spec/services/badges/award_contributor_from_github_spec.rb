@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardContributorFromGithub, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:identity) do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:identity, refind: true) do
     create(:identity, user: user, provider: "github", uid: "123456",
                       auth_data_dump: { "info" => { "nickname" => "francistrdev" } })
   end
@@ -219,10 +223,10 @@ RSpec.describe Badges::AwardContributorFromGithub, type: :service do
     end
 
     context "when a recent merged PR author is rate limited during per-user PR counting" do
-      let!(:dev_contributor_badge) { create(:badge, title: "dev-contributor") }
+      let_it_be(:dev_contributor_badge) { create(:badge, title: "dev-contributor") }
+      let_it_be(:four_x_commit_badge) { create(:badge, title: "4x-commit-club") }
 
       before do
-        create(:badge, title: "4x-commit-club")
         allow(github_client).to receive_messages(commits: [], contributors: [])
         allow(github_client).to receive(:search_issues)
           .with(/is:pr is:merged merged:/, any_args)
@@ -245,8 +249,8 @@ RSpec.describe Badges::AwardContributorFromGithub, type: :service do
     end
 
     context "when a PR search left pending by an earlier rate-limited run is retried" do
-      let!(:dev_contributor_badge) { create(:badge, title: "dev-contributor") }
-      let!(:sixteen_x_commit_badge) { create(:badge, title: "16x-commit-club") }
+      let_it_be(:dev_contributor_badge) { create(:badge, title: "dev-contributor") }
+      let_it_be(:sixteen_x_commit_badge) { create(:badge, title: "16x-commit-club") }
 
       before do
         allow(github_client).to receive_messages(commits: [], contributors: [])

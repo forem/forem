@@ -1,16 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UnifiedEmbed::Registry do
   subject(:unified_embed) { described_class }
 
-  let(:article) { create(:article) }
-  let(:organization) { create(:organization) }
-  let(:podcast) { create(:podcast) }
-  let(:podcast_episode) do
-    create(:podcast_episode, podcast_id: podcast.id)
-  end
-  let(:tag) { create(:tag) }
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:article_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: article_author, with_tags: false, with_main_image: false) }
+  let(:organization) { build_stubbed(:organization, profile_image: nil) }
+  let(:podcast) { build_stubbed(:podcast, image: nil) }
+  let(:podcast_episode) { build_stubbed(:podcast_episode, podcast: podcast) }
+  let(:tag) { build_stubbed(:tag) }
+  let(:user) { build_stubbed(:user, :without_profile, profile_image: nil) }
 
   describe ".find_liquid_tag_for" do
     valid_blogcast_url_formats = [
@@ -415,14 +417,10 @@ RSpec.describe UnifiedEmbed::Registry do
         .to eq(LinkTag)
     end
 
-    it "returns link tag for another subforem-matching link and https" do
+    it "returns link tag for another subforem-matching link over https and http", :aggregate_failures do
       subforem = create(:subforem)
       expect(described_class.find_liquid_tag_for(link: "https://#{subforem.domain}#{article.path}"))
         .to eq(LinkTag)
-    end
-
-    it "returns link tag for another subforem-matching link and http" do
-      subforem = create(:subforem)
       expect(described_class.find_liquid_tag_for(link: "http://#{subforem.domain}#{article.path}"))
         .to eq(LinkTag)
     end

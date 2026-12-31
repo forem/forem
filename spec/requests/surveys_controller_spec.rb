@@ -1,12 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "SurveysController", type: :request do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey, allow_resubmission: true) }
-  let(:poll1) { create(:poll, survey: survey, type_of: :single_choice) }
-  let(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
-  let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
-  let(:option2) { create(:poll_option, poll: poll1, markdown: "Option 2") }
+RSpec.describe "SurveysController" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:survey, refind: true) { create(:survey, allow_resubmission: true) }
+  let_it_be(:poll1) { create(:poll, survey: survey, type_of: :single_choice) }
+  let_it_be(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
+  let_it_be(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
 
   before do
     sign_in user
@@ -14,6 +16,9 @@ RSpec.describe "SurveysController", type: :request do
 
   context "with a draft survey" do
     let(:survey) { create(:survey, draft: true) }
+    let(:poll1) { create(:poll, survey: survey, type_of: :single_choice) }
+    let(:poll2) { create(:poll, survey: survey, type_of: :text_input) }
+    let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
 
     before { FeatureFlag.enable(:survey_drafts) }
 
@@ -81,20 +86,20 @@ RSpec.describe "SurveysController", type: :request do
     it "redirects when using an old slug" do
       old_slug = survey.slug
       survey.update(slug: "new-slug")
-      
+
       get "/survey/#{old_slug}"
       expect(response).to redirect_to("/survey/new-slug")
-      expect(response.status).to eq(301)
+      expect(response).to have_http_status(:moved_permanently)
     end
 
     it "redirects when using an old old slug" do
       slug1 = survey.slug
       survey.update(slug: "slug-2")
       survey.update(slug: "slug-3")
-      
+
       get "/survey/#{slug1}"
       expect(response).to redirect_to("/survey/slug-3")
-      expect(response.status).to eq(301)
+      expect(response).to have_http_status(:moved_permanently)
     end
 
     it "returns 404 for non-existent survey" do
@@ -120,7 +125,7 @@ RSpec.describe "SurveysController", type: :request do
         get "/surveys/#{survey.id}/votes"
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
 
         expect(json_response["votes"]).to be_empty
         expect(json_response["can_submit"]).to be true
@@ -140,7 +145,7 @@ RSpec.describe "SurveysController", type: :request do
         get "/surveys/#{survey.id}/votes"
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
 
         expect(json_response["votes"]).to be_empty
         expect(json_response["can_submit"]).to be true
@@ -151,9 +156,8 @@ RSpec.describe "SurveysController", type: :request do
     end
 
     context "when user has completed the survey with resubmission not allowed" do
-      let(:survey) { create(:survey, allow_resubmission: false) }
-
       before do
+        survey.update!(allow_resubmission: false)
         # Create votes for the user to complete the survey
         create(:poll_vote, user: user, poll: poll1, poll_option: option1, session_start: 1)
         create(:poll_text_response, user: user, poll: poll2, text_content: "Test response", session_start: 1)
@@ -163,10 +167,10 @@ RSpec.describe "SurveysController", type: :request do
         get "/surveys/#{survey.id}/votes"
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
 
-        expect(json_response["votes"]).to include("#{poll1.id}" => option1.id)
-        expect(json_response["votes"]).to include("#{poll2.id}" => "Test response")
+        expect(json_response["votes"]).to include(poll1.id.to_s => option1.id)
+        expect(json_response["votes"]).to include(poll2.id.to_s => "Test response")
         expect(json_response["can_submit"]).to be false
         expect(json_response["completed"]).to be true
         expect(json_response["allow_resubmission"]).to be false

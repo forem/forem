@@ -1,7 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe FeedbackMessagePolicy, type: :policy do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:unrestricted) do
+    create(:user, :single_resource_admin, :without_profile, profile_image: nil, resource: FeedbackMessage)
+  end
 
   describe "#read? and #resolve?" do
     it "denies ordinary and nil users", :aggregate_failures do
@@ -12,10 +20,6 @@ RSpec.describe FeedbackMessagePolicy, type: :policy do
 
     it "allows admin, super_admin, and legacy unrestricted FeedbackMessage grants to read and resolve",
        :aggregate_failures do
-      admin = create(:user, :admin)
-      super_admin = create(:user, :super_admin)
-      unrestricted = create(:user, :single_resource_admin, resource: FeedbackMessage)
-
       [admin, super_admin, unrestricted].each do |actor|
         policy = described_class.new(actor, :feedback_message)
         expect(policy.read?).to be(true)

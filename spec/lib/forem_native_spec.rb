@@ -7614,7 +7614,7 @@ RSpec.describe ForemNative do
         rng = Random.new(20_261_111)
         parse_hex_rgb = ->(hex) { [hex[1..2].to_i(16), hex[3..4].to_i(16), hex[5..6].to_i(16)] }
 
-        1_000.times do |iteration|
+        combinations = Array.new(1_000) do
           palette = Images::ProfileImageGenerator::PALETTES.sample(random: rng)
           traits = {
             palette: rng.rand(2).zero? ? palette : palette.transform_keys(&:to_s),
@@ -7629,8 +7629,18 @@ RSpec.describe ForemNative do
             mouth: Images::ProfileImageGenerator::MOUTH_STYLES.sample(random: rng)
           }
           traits = traits.transform_keys(&:to_s) if rng.rand(3).zero?
+          [palette, traits]
+        end
 
-          png = described_class.render_profile_image_png(traits)
+        # The native renderer releases the GVL, so the 1,000 renders run on four threads while every
+        # assertion stays on the main thread. The sequential re-render below then also proves that
+        # renders made concurrently are byte-identical to sequential ones.
+        pngs = combinations.each_slice(250).map do |slice|
+          Thread.new { slice.map { |(_palette, traits)| described_class.render_profile_image_png(traits) } }
+        end.flat_map(&:value)
+        expect(pngs.size).to eq(1_000)
+
+        combinations.zip(pngs).each_with_index do |((palette, traits), png), iteration|
           expect(png.byteslice(0, 8)).to eq("\x89PNG\r\n\x1A\n".b), "iteration #{iteration} invalid PNG magic"
           # Width=400, Height=400, BitDepth=8, ColorType=2 (RGB), non-blank compressed payload
           expect(png.byteslice(16, 10).unpack("NNC2")).to eq([400, 400, 8, 2]),

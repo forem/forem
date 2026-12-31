@@ -1,17 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Token authentication security" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:mobile_token) { Authentication::AuthToken.encode_mobile_api(user) }
   let(:legacy_mobile_token) do
     JWT.encode({ user_id: user.id, exp: 30.days.from_now.to_i }, Rails.application.secret_key_base, "HS256")
   end
 
-  before do
-    create(:notification, user: user, read: false)
-  end
-
   describe "GET /notifications/counts" do
+    let_it_be(:notification) { create(:notification, user: user, notifiable: article, read: false) }
     it "does not accept a JWT passed via the ?jwt= query parameter" do
       get "/notifications/counts", params: { jwt: mobile_token }
 
@@ -139,7 +142,6 @@ RSpec.describe "Token authentication security" do
   end
 
   describe "POST /feed_events (ForemApp FeedTracker compatibility & URL JWT rejection)" do
-    let(:article) { create(:article) }
     let(:event_params) do
       {
         article_id: article.id,

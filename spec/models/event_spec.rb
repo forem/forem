@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Event do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   describe "challenge schedule delivery" do
-    let(:challenge) { create(:event, type_of: :challenge) }
+    let_it_be(:challenge, refind: true) { create(:event, type_of: :challenge) }
     let(:worker) { Trackable::DispatchWorker }
 
     before do
@@ -132,7 +137,7 @@ RSpec.describe Event do
 
   describe "enums" do
     it do
-      expect(subject).to define_enum_for(:type_of).with_values(
+      expect(described_class.new).to define_enum_for(:type_of).with_values(
         live_stream: 0,
         takeover: 1,
         other: 2,
@@ -143,7 +148,7 @@ RSpec.describe Event do
     end
 
     it do
-      expect(subject).to define_enum_for(:broadcast_config).with_values(
+      expect(described_class.new).to define_enum_for(:broadcast_config).with_values(
         no_broadcast: 0,
         tagged_broadcast: 1,
         global_broadcast: 2,
@@ -152,7 +157,7 @@ RSpec.describe Event do
   end
 
   describe "validations" do
-    let(:subject) { build(:event, event_name_slug: "test-event", event_variation_slug: "v1") }
+    subject { build(:event, event_name_slug: "test-event", event_variation_slug: "v1") }
 
     it { is_expected.to validate_presence_of(:title) }
     it { is_expected.to validate_presence_of(:start_time) }
@@ -247,8 +252,8 @@ RSpec.describe Event do
       expect(event.billboards).to be_empty
     end
 
-    it "generates fully formulated HTML billboards containing dynamic parameters for a takeover" do
-      user = create(:user)
+    it "generates fully formulated HTML billboards containing dynamic parameters for a takeover",
+       :aggregate_failures do
       event = create(:event,
                      broadcast_config: "global_broadcast",
                      type_of: "takeover",
@@ -257,7 +262,7 @@ RSpec.describe Event do
                      event_name_slug: "test-html-event",
                      event_variation_slug: "v1",
                      data: { "image_url" => "https://dummyimage.com/img.jpg" },
-                     user: user)
+                     user: shared_user)
 
       # 2 billboards (feed_first, post_fixed_bottom)
       expect(event.billboards.count).to eq(2)
@@ -294,8 +299,7 @@ RSpec.describe Event do
       expect(post_bb.body_markdown).to include("id=\"event-takeover-image\"")
     end
 
-    it "generates persistent on-post billboard with minimized HTML for a live_stream event" do
-      user = create(:user)
+    it "generates persistent on-post billboard with minimized HTML for a live_stream event", :aggregate_failures do
       event = create(:event,
                      broadcast_config: "global_broadcast",
                      type_of: "live_stream",
@@ -303,7 +307,7 @@ RSpec.describe Event do
                      description: "A live broadcast summary",
                      event_name_slug: "test-live-stream",
                      event_variation_slug: "v1",
-                     user: user)
+                     user: shared_user)
 
       expect(event.billboards.count).to eq(2)
 
@@ -325,7 +329,7 @@ RSpec.describe Event do
 
   describe "Callbacks" do
     it "registers #bust_upcoming_events_cache as an after_commit callback" do
-      callback_names = described_class._commit_callbacks.select { |cb| cb.kind == :after }.map(&:filter)
+      callback_names = described_class._commit_callbacks.filter_map { |cb| cb.filter if cb.kind == :after }
       expect(callback_names).to include(:bust_upcoming_events_cache)
     end
   end
@@ -375,7 +379,7 @@ RSpec.describe Event do
       Rails.cache.write("upcoming_elevated_events", ["cached_data"])
       expect(Rails.cache.read("upcoming_elevated_events")).to eq(["cached_data"])
 
-      build(:event).send(:bust_upcoming_events_cache)
+      build(:event).__send__(:bust_upcoming_events_cache)
 
       expect(Rails.cache.read("upcoming_elevated_events")).to be_nil
     end
@@ -394,8 +398,9 @@ RSpec.describe Event do
   end
 
   describe "#set_default_bg_color_hex" do
+    let_it_be(:supported_tag) { create(:tag, name: "ruby", supported: true, bg_color_hex: "#CC342D") }
+
     it "preserves explicitly assigned bg_color_hex" do
-      supported_tag = create(:tag, name: "ruby", supported: true, bg_color_hex: "#CC342D")
       event = create(:event, bg_color_hex: "#7C3AED")
       event.tags << supported_tag
       event.save!
@@ -404,7 +409,6 @@ RSpec.describe Event do
     end
 
     it "auto-populates bg_color_hex from the first supported tag on save when blank" do
-      supported_tag = create(:tag, name: "ruby", supported: true, bg_color_hex: "#CC342D")
       event = build(:event, bg_color_hex: nil)
       event.tags << supported_tag
       event.save!
@@ -579,7 +583,7 @@ RSpec.describe Event do
   end
 
   describe "owned pages" do
-    it "orders markdown pages, embed pages, showcase, and syncs page slugs on rename" do
+    it "orders markdown pages, embed pages, showcase, and syncs page slugs on rename", :aggregate_failures do
       event = create(:event, event_name_slug: "summit", event_variation_slug: "v1")
       second = create(:page, event: event, slug: event.page_slug_for("second"), position: 2)
       first = create(:page, event: event, slug: event.page_slug_for("first"), position: 1, show_in_navigation: false)
@@ -711,11 +715,13 @@ RSpec.describe Event do
     end
 
     it "returns visible_articles only when allow_articles is true and the event has started" do
-      admin = create(:user, :super_admin)
+      shared_user.add_role(:super_admin)
       upcoming = create(:event, published: true, allow_articles: true,
                                 start_time: 1.hour.from_now, end_time: 3.hours.from_now)
-      published_article = create(:article, user: admin, event: upcoming, published: true)
-      draft_article = create(:article, user: admin, event: upcoming, published: false)
+      published_article = create(:article, user: shared_user, event: upcoming, published: true,
+                                           with_tags: false, with_main_image: false)
+      draft_article = create(:article, user: shared_user, event: upcoming, published: false,
+                                       with_tags: false, with_main_image: false)
 
       expect(upcoming.visible_articles).to be_empty
 
@@ -728,10 +734,10 @@ RSpec.describe Event do
     end
 
     it "nullifies associated articles without deleting them when destroyed" do
-      user = create(:user)
       event = create(:event, published: true, allow_articles: true,
                              start_time: 1.hour.ago, end_time: 1.hour.from_now)
-      article = create(:article, user: user, event: event, published: true)
+      article = create(:article, user: shared_user, event: event, published: true,
+                                 with_tags: false, with_main_image: false)
 
       event.destroy!
 

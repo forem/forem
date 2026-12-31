@@ -1,15 +1,26 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticleDecorator, type: :decorator do
-  def create_article(*args)
-    article = create(:article, *args)
-    article.decorate
+  let_it_be(:shared_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: shared_user, published: true, with_tags: false, with_main_image: false)
+  end
+
+  def create_article(*args, **kwargs)
+    kwargs[:user] = shared_user unless kwargs.key?(:user) || kwargs.key?(:user_id)
+    kwargs[:with_tags] = false unless kwargs.key?(:body_markdown) || kwargs.key?(:tags) || kwargs.key?(:with_tags)
+    kwargs[:with_main_image] = false unless kwargs.key?(:main_image) || kwargs.key?(:with_main_image)
+    create(:article, *args, **kwargs).decorate
   end
 
   # The article factory otherwise creates its author even with the build strategy.
-  let(:user) { build_stubbed(:user) }
-  let(:article) { build(:article, user: user) }
-  let(:published_article) { create_article(published: true) }
+  let(:user) { build_stubbed(:user, profile_image: nil) }
+  let(:article) { build(:article, user: user, with_tags: false, with_main_image: false) }
+  let(:published_article) { shared_article.decorate }
   let(:organization) { build(:organization) }
 
   context "with serialization" do
@@ -86,8 +97,10 @@ RSpec.describe ArticleDecorator, type: :decorator do
   end
 
   describe "#processed_canonical_url for an organization with a custom domain" do
-    let(:organization) { create(:organization, custom_domain: "blog.example.com") }
-    let(:article) { create(:article, organization: organization) }
+    let_it_be(:organization, refind: true) { create(:organization, custom_domain: "blog.example.com") }
+    let_it_be(:article, refind: true) do
+      create(:article, user: shared_user, organization: organization, with_tags: false, with_main_image: false)
+    end
 
     context "when the org_custom_domain feature flag is enabled" do
       before do
@@ -196,11 +209,12 @@ RSpec.describe ArticleDecorator, type: :decorator do
 
   describe "#video_metadata" do
     it "responds with a hash representation of video metadata" do
-      article_with_video = create(:article,
-                                  video_code: "ABC",
-                                  video_source_url: "https://cdn.com/ABC.m3u8",
-                                  video_thumbnail_url: "https://cdn.com/ABC.png",
-                                  video_closed_caption_track_url: "https://cdn.com/ABC_captions")
+      article_with_video = build_stubbed(:article,
+                                         user: user, with_tags: false, with_main_image: false,
+                                         video_code: "ABC",
+                                         video_source_url: "https://cdn.com/ABC.m3u8",
+                                         video_thumbnail_url: "https://cdn.com/ABC.png",
+                                         video_closed_caption_track_url: "https://cdn.com/ABC_captions")
 
       expect(article_with_video.decorate.video_metadata).to eq(
         {
@@ -245,7 +259,7 @@ RSpec.describe ArticleDecorator, type: :decorator do
 
     it "matches StoriesController::LONG_MARKDOWN_PROJECTION across length and Unicode whitespace edge cases",
        :aggregate_failures do
-      record = create(:article, published: true, with_tags: false, with_main_image: false)
+      record = shared_article
       markdown_cases = [
         nil, "", "a" * 900, "a" * 901, "word " * 200, " " * 950, "\u00A0" * 950, "#{' ' * 901}x"
       ]
@@ -285,10 +299,10 @@ RSpec.describe ArticleDecorator, type: :decorator do
   end
 
   describe "#pinned?" do
-    let(:article) { create(:article) }
+    let(:article) { shared_article }
 
     it "returns false for an unsaved article" do
-      article = build(:article)
+      article = build(:article, user: user, with_tags: false, with_main_image: false)
 
       expect(article.decorate.pinned?).to be(false)
     end
@@ -298,7 +312,7 @@ RSpec.describe ArticleDecorator, type: :decorator do
     end
 
     it "returns false if another article is pinned" do
-      PinnedArticle.set(create(:article))
+      PinnedArticle.set(create(:article, user: shared_user, with_tags: false, with_main_image: false))
 
       expect(article.decorate.pinned?).to be(false)
     end
@@ -311,7 +325,9 @@ RSpec.describe ArticleDecorator, type: :decorator do
   end
 
   describe "#permit_adjacent_sponsors" do
-    let(:user) { create(:user) }
+    let_it_be(:co_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let(:user) { shared_user }
+    let(:article) { shared_article }
 
     it "returns true if there is a no user id" do
       expect(described_class.new(nil).permit_adjacent_sponsors?).to be(true)
@@ -323,21 +339,17 @@ RSpec.describe ArticleDecorator, type: :decorator do
     end
 
     it "returns false if the author's permit_adjacent_sponsors setting is nil" do
-      article.save!
       article.user.setting.update_column(:permit_adjacent_sponsors, nil)
       expect(article.decorate.permit_adjacent_sponsors?).to be(false)
     end
 
     it "returns false if a co-author's permit_adjacent_sponsors setting is nil" do
-      co_author = create(:user)
       co_author.setting.update_column(:permit_adjacent_sponsors, nil)
-      article.co_author_ids = [co_author.id]
-      article.save!
+      article.update!(co_author_ids: [co_author.id])
       expect(article.decorate.permit_adjacent_sponsors?).to be(false)
     end
 
     it "memoizes the result across repeated calls on the same decorated instance" do
-      article.save!
       article.user.setting.update!(permit_adjacent_sponsors: false)
       decorated = Article.find(article.id).decorate
       allow(Users::Setting).to receive(:exists?).and_call_original
@@ -353,7 +365,6 @@ RSpec.describe ArticleDecorator, type: :decorator do
       end
 
       before do
-        article.save!
         allow(Users::Setting).to receive(:exists?).and_call_original
       end
 
@@ -372,7 +383,6 @@ RSpec.describe ArticleDecorator, type: :decorator do
       end
 
       it "still queries co-authors' settings" do
-        co_author = create(:user)
         co_author.setting.update_column(:permit_adjacent_sponsors, nil)
         article.update!(co_author_ids: [co_author.id])
 
@@ -488,7 +498,7 @@ RSpec.describe ArticleDecorator, type: :decorator do
   describe "#co_author_name_and_path" do
     it "HTML-escapes co-author names to prevent stored XSS", :aggregate_failures do
       xss_payload = '<img src=x onerror="alert(1)">'
-      co_author = create(:user, name: xss_payload)
+      co_author = create(:user, :without_profile, profile_image: nil, name: xss_payload)
       article = create_article(published: true, co_author_ids: [co_author.id])
 
       result = article.co_author_name_and_path
@@ -500,8 +510,8 @@ RSpec.describe ArticleDecorator, type: :decorator do
     end
 
     it "preserves co_author_ids order and formats multiple co-authors as a sentence" do
-      first = create(:user, name: "Alice & Co")
-      second = create(:user, name: "Bob")
+      first = create(:user, :without_profile, profile_image: nil, name: "Alice & Co")
+      second = create(:user, :without_profile, profile_image: nil, name: "Bob")
       article = create_article(published: true, co_author_ids: [second.id, first.id])
 
       result = article.co_author_name_and_path

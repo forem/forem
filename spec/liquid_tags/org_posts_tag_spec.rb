@@ -1,8 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe OrgPostsTag, type: :liquid_tag do
-  let(:organization) { create(:organization) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:dated_organization) { create(:organization) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_author) { create(:user, :without_profile, profile_image: nil) }
+  # Shared read-only posts across limit, since, and combined filter examples.
+  let_it_be(:dated_posts) do
+    [[Date.new(2024, 6, 1), 20, author], [60.days.ago, 1, other_author],
+     [5.days.ago, 1, author], [5.days.ago, 15, other_author]].map do |published_at, reactions, post_author|
+      create(:article, :past, user: post_author, organization: dated_organization, past_published_at: published_at,
+                              with_tags: false, with_main_image: false)
+        .tap { |post| post.update_columns(public_reactions_count: reactions) }
+    end
+  end
   let(:liquid_tag_options) { { source: organization, user: nil } }
 
   def create_post(*traits, user: author, **attributes)
@@ -29,7 +43,7 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
 
   context "when given a valid organization slug" do
     it "renders published articles" do
-      article = create(:article, organization: organization, published: true, title: "A reader's guide")
+      article = create_post(title: "A reader's guide")
       expect(rendered_titles).to eq([article.title])
     end
 
@@ -57,13 +71,14 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
   end
 
   describe "limit option" do
-    it "limits the rendered cards to five when requested and eight by default", :aggregate_failures do
-      other_author = create(:user, :without_profile, profile_image: nil)
-      5.times { create_post }
-      4.times { create_post(user: other_author) }
+    let(:organization) { dated_organization }
 
-      expect(rendered_titles("limit=5").size).to eq(5)
-      expect(rendered_titles.size).to eq(8)
+    it "truncates rendered cards to an explicit limit and to DEFAULT_LIMIT by default", :aggregate_failures do
+      expect(described_class::DEFAULT_LIMIT).to eq(8)
+      stub_const("OrgPostsTag::DEFAULT_LIMIT", 3)
+
+      expect(rendered_titles("limit=2").size).to eq(2)
+      expect(rendered_titles.size).to eq(3)
     end
 
     it "rejects out-of-range and non-integer limits", :aggregate_failures do
@@ -111,22 +126,18 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
   end
 
   describe "since option" do
-    it "filters posts older than relative duration" do
-      old_article = create_post(:past, past_published_at: 60.days.ago)
-      recent_article = create_post(:past, past_published_at: 10.days.ago)
+    let(:organization) { dated_organization }
 
+    it "filters posts older than relative duration" do
       titles = rendered_titles("since=30d")
-      expect(titles).to include(recent_article.title)
-      expect(titles).not_to include(old_article.title)
+      expect(titles).to include(dated_posts[2].title, dated_posts[3].title)
+      expect(titles).not_to include(dated_posts[1].title, dated_posts[0].title)
     end
 
     it "filters posts before an absolute date" do
-      old_article = create_post(:past, past_published_at: Date.new(2024, 6, 1))
-      recent_article = create_post(:past, past_published_at: Date.new(2025, 6, 1))
-
       titles = rendered_titles("since=2025-01-01")
-      expect(titles).to include(recent_article.title)
-      expect(titles).not_to include(old_article.title)
+      expect(titles).to include(dated_posts[1].title, dated_posts[2].title, dated_posts[3].title)
+      expect(titles).not_to include(dated_posts[0].title)
     end
 
     it "raises an error for invalid since format" do
@@ -137,20 +148,12 @@ RSpec.describe OrgPostsTag, type: :liquid_tag do
   end
 
   describe "combined filters" do
+    let(:organization) { dated_organization }
+
     it "applies multiple filters together" do
-      old_popular = create_post(:past, past_published_at: 120.days.ago)
-      old_popular.update_columns(public_reactions_count: 20)
-
-      recent_low = create_post(:past, past_published_at: 5.days.ago)
-      recent_low.update_columns(public_reactions_count: 1)
-
-      matching = create_post(:past, past_published_at: 5.days.ago)
-      matching.update_columns(public_reactions_count: 15)
-
       titles = rendered_titles("limit=5 sort=reactions min_reactions=10 since=90d")
-      expect(titles).to include(matching.title)
-      expect(titles).not_to include(old_popular.title)
-      expect(titles).not_to include(recent_low.title)
+      expect(titles).to eq([dated_posts[3].title])
+      expect(titles).not_to include(dated_posts[0].title, dated_posts[2].title, dated_posts[1].title)
     end
   end
 

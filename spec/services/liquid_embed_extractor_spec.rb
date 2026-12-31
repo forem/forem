@@ -1,6 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe LiquidEmbedExtractor do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_user, refind: true) { create(:user, :without_profile, username: "alice_embed", profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, username: "bob_embed", profile_image: nil) }
+  let_it_be(:shared_org, refind: true) { create(:organization, slug: "test_org") }
+  let_it_be(:second_org) { create(:organization, slug: "sharedslug") }
+  let_it_be(:shared_article, refind: true) do
+    create(:article, user: shared_user, title: "Test Article", with_tags: false, with_main_image: false)
+  end
+  let_it_be(:shared_org_article, refind: true) do
+    create(:article, user: second_user, organization: shared_org, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:shared_comment) { create(:comment, commentable: shared_article, user: second_user) }
+
   # Only reference targets need persistence; extraction reads the source's markdown directly.
   describe ".extract" do
     it "returns an empty array if the record has no markdown" do
@@ -42,7 +57,7 @@ RSpec.describe LiquidEmbedExtractor do
 
     it "captures internal explicit Ruby ApplicationRecord instances into polymorphic references sequentially" do
       # UserTag explicitly scopes User objects from records
-      user_record = create(:user, username: "benhalpern")
+      user_record = shared_user.tap { |u| u.update_columns(username: "benhalpern") }
 
       body = <<~MARKDOWN
         {% user benhalpern %}
@@ -58,7 +73,7 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "correctly captures org_posts and explicit organization Liquid Tags into polymorphic references sequentially" do
-      org = create(:organization, slug: "test_org")
+      org = shared_org
 
       body = <<~MARKDOWN
         {% organization test_org %}
@@ -77,8 +92,8 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves internal DEV Article links wrapped in UnifiedEmbeds into polymorphic relationships" do
-      user = create(:user, username: "testuser")
-      dev_article = create(:article, user: user, title: "Test Article")
+      shared_user.update_columns(username: "testuser")
+      dev_article = shared_article.tap { |a| a.update_columns(path: "/testuser/#{a.slug}") }
 
       domain = Settings::General.app_domain || "localhost:3000"
       article_url = "http://#{domain}/testuser/#{dev_article.slug}"
@@ -101,7 +116,7 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "correctly resolves direct Comment tags into native polymorphic relationships" do
-      target_comment = create(:comment)
+      target_comment = shared_comment
 
       body = <<~MARKDOWN
         {% comment #{target_comment.id_code} %}
@@ -138,8 +153,8 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "batches reference resolution queries by tag type and skips tags inside codeblocks" do
-      user1 = create(:user, username: "alice_embed")
-      user2 = create(:user, username: "bob_embed")
+      user1 = shared_user
+      user2 = second_user
 
       body = <<~MARKDOWN
         {% user alice_embed %}
@@ -184,11 +199,10 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves {% link %} and {% post %} tags for both user and organization articles (including legacy org slugs)" do
-      user = create(:user, username: "linkauthor")
-      user_article = create(:article, user: user)
-      org = create(:organization, slug: "currentorg")
-      org.update_columns(old_slug: "legacyorg")
-      org_article = create(:article, organization: org)
+      shared_user.update_columns(username: "linkauthor")
+      user_article = shared_article.tap { |a| a.update_columns(path: "/linkauthor/#{a.slug}") }
+      shared_org.update_columns(slug: "currentorg", old_slug: "legacyorg")
+      org_article = shared_org_article.tap { |a| a.update_columns(path: "/currentorg/#{a.slug}") }
       domain = Settings::General.app_domain || "localhost:3000"
 
       body = <<~MARKDOWN
@@ -226,9 +240,9 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves {% embed %} for organization articles, minimal mode, and subforem domains" do
-      org = create(:organization, slug: "embedorg")
-      org_article = create(:article, organization: org)
-      subforem_article = create(:article)
+      shared_org.update_columns(slug: "embedorg")
+      org_article = shared_org_article.tap { |a| a.update_columns(path: "/embedorg/#{a.slug}") }
+      subforem_article = shared_article
       allow(Subforem).to receive(:cached_domains).and_return(["sub.example.test"])
 
       domain = Settings::General.app_domain || "localhost:3000"
@@ -262,7 +276,7 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves {% feed %} references for organizations and tags" do
-      org = create(:organization, slug: "feedorg")
+      org = shared_org.tap { |o| o.update_columns(slug: "feedorg") }
       ruby_tag = create(:tag, name: "rubyfeed")
       rails_tag = create(:tag, name: "railsfeed")
 
@@ -300,8 +314,8 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves {% org %} and {% devcomment %} aliases" do
-      org = create(:organization, slug: "aliasorg")
-      target_comment = create(:comment)
+      org = shared_org.tap { |o| o.update_columns(slug: "aliasorg") }
+      target_comment = shared_comment
 
       holder = Article.new(body_markdown: "{% org aliasorg %}\n{% devcomment #{target_comment.id_code} %}")
 
@@ -324,9 +338,9 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "extracts embeds from body and minimized markdown on forem_markdown Billboards and skips raw mode" do
-      article1 = create(:article)
-      article2 = create(:article)
-      org = create(:organization, slug: "bbfeedorg")
+      article1 = shared_article
+      article2 = shared_org_article
+      org = shared_org.tap { |o| o.update_columns(slug: "bbfeedorg") }
 
       billboard = build(
         :billboard,
@@ -364,9 +378,9 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "resolves organization-owned articles via both organization path and author username path" do
-      author = create(:user, username: "orgpostauthor")
-      org = create(:organization, slug: "owningorg")
-      org_article = create(:article, user: author, organization: org)
+      author = second_user.tap { |u| u.update_columns(username: "orgpostauthor") }
+      org = shared_org.tap { |o| o.update_columns(slug: "owningorg") }
+      org_article = shared_org_article.tap { |a| a.update_columns(path: "/owningorg/#{a.slug}") }
       domain = Settings::General.app_domain || "localhost:3000"
 
       author_url = "https://#{domain}/#{author.username}/#{org_article.slug}"
@@ -404,9 +418,9 @@ RSpec.describe LiquidEmbedExtractor do
     end
 
     it "preserves global current-slug precedence over legacy slugs across organizations" do
-      current_org = create(:organization, slug: "sharedslug")
-      legacy_org = create(:organization, slug: "renamedslug")
-      legacy_org.update_columns(old_slug: "sharedslug")
+      # Seed the legacy-slug holder with a smaller PK so a naive PK-ordered scan would pick the wrong org.
+      current_org = second_org
+      shared_org.update_columns(slug: "renamedslug", old_slug: "sharedslug")
 
       holder = Article.new(body_markdown: "{% feed org=sharedslug %}")
 

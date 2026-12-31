@@ -1,6 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
+# Shares Api::FollowsController with V1; organization/multi-user follow creation and
+# unfollowed-tag exclusion checks live in spec/requests/api/v1/follows_spec.rb.
 RSpec.describe "Api::V0::FollowsController" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:target_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   describe "POST /api/follows" do
     it "returns unauthorized if user is not signed in" do
       post "/api/follows", params: { users: [] }
@@ -8,25 +16,21 @@ RSpec.describe "Api::V0::FollowsController" do
     end
 
     context "when user is authorized" do
-      let(:user) { create(:user) }
-      let(:users_hash) { [{ id: create(:user).id }, { id: create(:user).id }] }
+      let(:users_hash) { [{ id: target_user.id }] }
 
       before do
         sign_in user
       end
 
-      it "returns the number of followed users" do
-        post "/api/follows", params: { users: users_hash }
-        expect(response.parsed_body["outcome"]).to include("#{users_hash.size} users")
-      end
-
-      it "creates follows" do
-        sign_in user
+      it "creates follows and returns the followed count", :aggregate_failures do
         expect do
-          sidekiq_perform_enqueued_jobs do
+          sidekiq_perform_enqueued_jobs(only: Users::FollowWorker) do
             post "/api/follows", params: { users: users_hash }
           end
         end.to change(Follow, :count).by(users_hash.size)
+        expect(controller).to be_a(Api::V0::FollowsController)
+        expect(response.parsed_body["outcome"]).to eq("followed 1 user")
+        expect(user.following?(target_user)).to be(true)
       end
     end
   end
@@ -38,10 +42,8 @@ RSpec.describe "Api::V0::FollowsController" do
     end
 
     context "when user is authorized" do
-      let!(:user) { create(:user) }
       let(:tag1) { create(:tag) }
       let(:tag2) { create(:tag) }
-      let(:tag3) { create(:tag) }
 
       let(:tag1_json) { { id: tag1.id, name: tag1.name, points: 1.0 } }
       let(:tag2_json) { { id: tag2.id, name: tag2.name, points: 1.0 } }
@@ -51,23 +53,18 @@ RSpec.describe "Api::V0::FollowsController" do
         [tag1, tag2].each { |tag| user.follow(tag) }
       end
 
-      it "returns only the tags the user follows", :aggregate_failures do
-        get "/api/follows/tags"
-        body = JSON.parse(response.body, symbolize_names: true)
-        expect(body).to include(tag1_json)
-        expect(body).to include(tag2_json)
-      end
-
-      it "matches Jbuilder byte-for-byte via ForemNative", :aggregate_failures do
+      it "returns followed tags and matches Jbuilder byte-for-byte via ForemNative", :aggregate_failures do
         native_results = []
         allow(ForemNative).to receive(:serialize_api_followed_tags_json).and_wrap_original do |method, *args, **kwargs|
           method.call(*args, **kwargs).tap { |res| native_results << res }
         end
 
         get "/api/follows/tags"
+        expect(controller).to be_a(Api::V0::FollowsController)
         native_body = response.body
         expect(native_results.length).to eq(1)
         expect(native_results.first).to be_a(String)
+        expect(JSON.parse(native_body, symbolize_names: true)).to contain_exactly(tag1_json, tag2_json)
 
         allow(ForemNative).to receive(:serialize_api_followed_tags_json).and_return(nil)
         get "/api/follows/tags"

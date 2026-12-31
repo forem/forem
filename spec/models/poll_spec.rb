@@ -1,7 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe Poll, type: :model do
-  let(:poll) { create(:poll) }
+RSpec.describe Poll do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:poll, refind: true) { create(:poll, article: article) }
 
   describe "factory" do
     it "returns attributes before Active Record generates column readers" do
@@ -38,10 +46,10 @@ RSpec.describe Poll, type: :model do
   end
 
   describe "enums" do
-    it {
-      expect(subject).to define_enum_for(:type_of).with_values(single_choice: 0, multiple_choice: 1, scale: 2,
-                                                               text_input: 3)
-    }
+    it do
+      expect(described_class.new).to define_enum_for(:type_of)
+        .with_values(single_choice: 0, multiple_choice: 1, scale: 2, text_input: 3)
+    end
   end
 
   describe "callbacks" do
@@ -53,7 +61,7 @@ RSpec.describe Poll, type: :model do
 
     it "creates poll options after create" do
       poll_options_input_array = ["Option 1", "Option 2", "Option 3"]
-      poll = build(:poll, poll_options_input_array: poll_options_input_array)
+      poll = build(:poll, article: article, poll_options_input_array: poll_options_input_array)
       poll.save!
       expect(poll.poll_options.count).to eq(3)
       expect(poll.poll_options.pluck(:markdown)).to eq(poll_options_input_array)
@@ -62,9 +70,11 @@ RSpec.describe Poll, type: :model do
     it "creates poll options with supplementary text after create" do
       poll_options_input_array = ["Option 1", "Option 2", "Option 3"]
       poll_options_supplementary_text_array = ["Desc 1", "Desc 2", "Desc 3"]
-      poll = build(:poll, 
+      poll = build(
+        :poll,
+        article: article,
         poll_options_input_array: poll_options_input_array,
-        poll_options_supplementary_text_array: poll_options_supplementary_text_array
+        poll_options_supplementary_text_array: poll_options_supplementary_text_array,
       )
       poll.save!
       expect(poll.poll_options.count).to eq(3)
@@ -76,19 +86,17 @@ RSpec.describe Poll, type: :model do
       survey = create(:survey)
       poll1 = create(:poll, survey: survey, position: nil)
       poll2 = create(:poll, survey: survey, position: nil)
-      
+
       # Reload to get the actual positions from the database
       poll1.reload
       poll2.reload
-      
+
       expect(poll1.position).to eq(0)
       expect(poll2.position).to eq(1)
     end
   end
 
   describe "#vote_previously_recorded_for?" do
-    let(:user) { create(:user) }
-
     context "when user has voted" do
       before do
         poll_option = poll.poll_options.first
@@ -122,9 +130,11 @@ RSpec.describe Poll, type: :model do
     let(:poll_option2) { poll.poll_options.second }
 
     before do
-      create(:poll_vote, poll: poll, poll_option: poll_option1)
-      create(:poll_vote, poll: poll, poll_option: poll_option1)
-      create(:poll_vote, poll: poll, poll_option: poll_option2)
+      voter1 = create(:user, :without_profile, profile_image: nil)
+      voter2 = create(:user, :without_profile, profile_image: nil)
+      create(:poll_vote, user: user, poll: poll, poll_option: poll_option1)
+      create(:poll_vote, user: voter1, poll: poll, poll_option: poll_option1)
+      create(:poll_vote, user: voter2, poll: poll, poll_option: poll_option2)
       # Update the poll's vote count to match the created votes
       poll.update_column(:poll_votes_count, 3)
       poll_option1.update_column(:poll_votes_count, 2)
@@ -146,17 +156,17 @@ RSpec.describe Poll, type: :model do
       end
 
       it "returns true for multiple choice polls" do
-        multiple_choice_poll = create(:poll, :multiple_choice)
+        multiple_choice_poll = build_stubbed(:poll, :multiple_choice, article: nil)
         expect(multiple_choice_poll.allows_multiple_votes?).to be true
       end
 
       it "returns true for scale polls" do
-        scale_poll = create(:poll, :scale)
+        scale_poll = build_stubbed(:poll, :scale, article: nil)
         expect(scale_poll.allows_multiple_votes?).to be true
       end
 
       it "returns true for text input polls" do
-        text_input_poll = create(:poll, :text_input)
+        text_input_poll = build_stubbed(:poll, :text_input, article: nil)
         expect(text_input_poll.allows_multiple_votes?).to be true
       end
     end
@@ -164,12 +174,12 @@ RSpec.describe Poll, type: :model do
     describe "#scale_poll?" do
       it "returns false for non-scale polls" do
         expect(poll.scale_poll?).to be false
-        expect(create(:poll, :multiple_choice).scale_poll?).to be false
-        expect(create(:poll, :text_input).scale_poll?).to be false
+        expect(build_stubbed(:poll, :multiple_choice, article: nil).scale_poll?).to be false
+        expect(build_stubbed(:poll, :text_input, article: nil).scale_poll?).to be false
       end
 
       it "returns true for scale polls" do
-        scale_poll = create(:poll, :scale)
+        scale_poll = build_stubbed(:poll, :scale, article: nil)
         expect(scale_poll.scale_poll?).to be true
       end
     end
@@ -177,12 +187,12 @@ RSpec.describe Poll, type: :model do
     describe "#text_input_poll?" do
       it "returns false for non-text-input polls" do
         expect(poll.text_input_poll?).to be false
-        expect(create(:poll, :multiple_choice).text_input_poll?).to be false
-        expect(create(:poll, :scale).text_input_poll?).to be false
+        expect(build_stubbed(:poll, :multiple_choice, article: nil).text_input_poll?).to be false
+        expect(build_stubbed(:poll, :scale, article: nil).text_input_poll?).to be false
       end
 
       it "returns true for text input polls" do
-        text_input_poll = create(:poll, :text_input)
+        text_input_poll = build_stubbed(:poll, :text_input, article: nil)
         expect(text_input_poll.text_input_poll?).to be true
       end
     end
@@ -193,38 +203,36 @@ RSpec.describe Poll, type: :model do
       end
 
       it "returns scale range for scale polls" do
-        scale_poll = create(:poll, :scale)
+        scale_poll = create(:poll, :scale, article: article)
         expect(scale_poll.scale_range).to eq([1, 2, 3, 4, 5])
       end
     end
   end
 
   describe "#move_to_position" do
-    let(:survey) { create(:survey) }
-    let!(:poll1) { create(:poll, survey: survey, position: 0) }
-    let!(:poll2) { create(:poll, survey: survey, position: 1) }
-    let!(:poll3) { create(:poll, survey: survey, position: 2) }
+    let_it_be(:survey, refind: true) { create(:survey) }
+    let_it_be(:poll1, refind: true) { create(:poll, survey: survey, position: 0) }
+    let_it_be(:poll2, refind: true) { create(:poll, survey: survey, position: 1) }
+    let_it_be(:poll3, refind: true) { create(:poll, survey: survey, position: 2) }
 
     it "moves poll to new position and bumps others" do
       poll1.move_to_position(2)
-      
+
       expect(poll1.reload.position).to eq(2)
       expect(poll2.reload.position).to eq(0)
       expect(poll3.reload.position).to eq(1)
     end
 
     it "does nothing when moving to same position" do
-      original_positions = [poll1.position, poll2.position, poll3.position]
       poll1.move_to_position(0)
-      
+
       expect(poll1.reload.position).to eq(0)
       expect(poll2.reload.position).to eq(1)
       expect(poll3.reload.position).to eq(2)
     end
 
     it "returns early when poll has no survey" do
-      poll_without_survey = create(:poll, survey: nil)
-      expect { poll_without_survey.move_to_position(1) }.not_to change { poll_without_survey.reload.position }
+      expect { poll.move_to_position(1) }.not_to change { poll.reload.position }
     end
   end
 end

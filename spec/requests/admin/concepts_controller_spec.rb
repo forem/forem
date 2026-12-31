@@ -1,10 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/internal_policy_dependant_request"
 
 RSpec.describe "Admin::ConceptsController" do
-  let(:admin) { create(:user, :super_admin) }
-  let(:embedding) { Array.new(768, 0.1) }
-  let!(:concept) { create(:concept, anchor_embedding: embedding) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:embedding) { Array.new(768, 0.1).freeze }
+  let_it_be(:concept, refind: true) { create(:concept, anchor_embedding: embedding) }
+  let_it_be(:shared_article) { create(:article, user: admin, with_tags: false, with_main_image: false) }
 
   def collect_sql_queries(&block)
     queries = []
@@ -18,6 +23,7 @@ RSpec.describe "Admin::ConceptsController" do
   end
 
   it_behaves_like "an InternalPolicy dependant request", Concept do
+    let(:user) { regular_user }
     let(:request) { get admin_concepts_path }
   end
 
@@ -31,7 +37,7 @@ RSpec.describe "Admin::ConceptsController" do
 
     it "wires parent concepts in memory and omits anchor_embedding from concept queries" do
       child_concept = create(:concept, name: "Child Concept", parent: concept, anchor_embedding: embedding)
-      create(:concept_membership, concept: child_concept)
+      create(:concept_membership, concept: child_concept, record: shared_article)
 
       concept_queries = collect_sql_queries { get admin_concepts_path }.grep(/FROM "concepts"/)
 
@@ -43,12 +49,10 @@ RSpec.describe "Admin::ConceptsController" do
   end
 
   describe "GET /admin/content_manager/concepts/:id" do
-    before do
-      sign_in admin
-      create(:concept_daily_metric, concept: concept)
-    end
+    let_it_be(:daily_metric) { create(:concept_daily_metric, concept: concept) }
+    let_it_be(:membership) { create(:concept_membership, concept: concept, record: shared_article) }
 
-    let!(:membership) { create(:concept_membership, concept: concept) }
+    before { sign_in admin }
 
     it "returns a successful response and renders details, chart, and memberships" do
       get admin_concept_path(concept)
@@ -62,9 +66,13 @@ RSpec.describe "Admin::ConceptsController" do
       parent_concept = create(:concept, name: "Parent Concept", anchor_embedding: embedding)
       concept.update!(parent: parent_concept)
 
-      comment_articles = create_list(:article, 3)
-      comment_articles.each do |article|
-        comment = create(:comment, commentable: article, body_markdown: "Comment on #{article.title}")
+      authors = [admin, regular_user]
+      comment_articles = Array.new(3) do |index|
+        create(:article, user: authors[index % 2], with_tags: false, with_main_image: false)
+      end
+      comment_articles.each_with_index do |comment_article, index|
+        comment = create(:comment, user: authors[(index + 1) % 2], commentable: comment_article,
+                                   body_markdown: "Comment on #{comment_article.title}")
         create(:concept_membership, concept: concept, record: comment, distance: 0.12)
       end
 

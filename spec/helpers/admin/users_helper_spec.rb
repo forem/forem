@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 describe Admin::UsersHelper do
-  describe "#role_options" do
-    let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
 
+  describe "#role_options" do
     it "returns base roles as statuses", :aggregate_failures do
       user.add_role(:admin)
       roles = helper.role_options(user)
@@ -55,8 +59,6 @@ describe Admin::UsersHelper do
   end
 
   describe "#cascading_high_level_roles" do
-    let(:user) { create(:user) }
-
     it "renders the proper role for a Super Admin" do
       user.add_role(:super_admin)
       role = helper.cascading_high_level_roles(user)
@@ -76,15 +78,12 @@ describe Admin::UsersHelper do
     end
 
     it "renders the proper role for a user that isn't a Super Admin, Admin, or Resource Admin" do
-      user = create(:user)
       role = helper.cascading_high_level_roles(user)
       expect(role).to be_nil
     end
   end
 
   describe "#format_role_tooltip" do
-    let(:user) { create(:user) }
-
     it "renders the proper tooltip for a Super Admin" do
       user.add_role(:super_admin)
       role = helper.format_role_tooltip(user)
@@ -119,44 +118,43 @@ describe Admin::UsersHelper do
 
   describe "#user_status" do
     it "renders the proper status for a user that is suspended" do
-      suspended_user = create(:user, :suspended)
-      status = helper.user_status(suspended_user)
+      user.add_role(:suspended)
+      status = helper.user_status(user)
       expect(status).to eq "Suspended"
     end
 
     it "renders the proper status for a user that is spam" do
-      spam_user = create(:user, :spam)
-      status = helper.user_status(spam_user)
+      user.add_role(:spam)
+      status = helper.user_status(user)
       expect(status).to eq "Spam"
     end
 
     it "renders the proper status for a user that is warned" do
-      warned_user = create(:user, :warned)
-      status = helper.user_status(warned_user)
+      user.add_role(:warned)
+      status = helper.user_status(user)
       expect(status).to eq "Warned"
     end
 
     it "renders the proper status for a user that is comment suspended" do
-      comment_suspended_user = create(:user, :comment_suspended)
-      status = helper.user_status(comment_suspended_user)
+      user.add_role(:comment_suspended)
+      status = helper.user_status(user)
       expect(status).to eq "Comment Suspended"
     end
 
     it "renders the proper status for a user that is limited" do
-      limited_user = create(:user, :limited)
-      status = helper.user_status(limited_user)
+      user.add_role(:limited)
+      status = helper.user_status(user)
       expect(status).to eq "Limited"
     end
 
     it "renders the proper status for a user that is trusted" do
-      trusted_user = create(:user, :trusted)
-      status = helper.user_status(trusted_user)
+      user.add_role(:trusted)
+      status = helper.user_status(user)
       expect(status).to eq "Trusted"
     end
 
     it "renders the proper status for a user that is good standing" do
-      good_standing_user = create(:user)
-      status = helper.user_status(good_standing_user)
+      status = helper.user_status(user)
       expect(status).to eq "Good Standing"
     end
   end

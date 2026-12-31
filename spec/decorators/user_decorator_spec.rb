@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserDecorator, type: :decorator do
-  let(:saved_user) { create(:user) }
-  let(:user) { create(:user) }
+  let_it_be(:saved_user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let(:user) { saved_user }
 
   context "with serialization" do
     it "serializes both the decorated object IDs and decorated methods" do
@@ -20,7 +24,6 @@ RSpec.describe UserDecorator, type: :decorator do
   end
 
   describe "#cached_followed_tags" do
-    let(:saved_user) { create(:user) }
     let(:tag1) { create(:tag) }
     let(:tag2) { create(:tag) }
 
@@ -162,8 +165,6 @@ RSpec.describe UserDecorator, type: :decorator do
     end
 
     context "when user with roles" do
-      let(:user) { create(:user) }
-
       it "creates proper body class with trusted user" do
         user.add_role(:trusted)
 
@@ -188,7 +189,7 @@ RSpec.describe UserDecorator, type: :decorator do
   end
 
   describe "#considered_new?" do
-    let(:decorated_user) { user.decorate }
+    let(:decorated_user) { build_stubbed(:user, profile_image: nil).decorate }
 
     it "delegates to Settings::RateLimit.considered_new?" do
       allow(Settings::RateLimit).to receive(:user_considered_new?).with(user: decorated_user).and_return(true)
@@ -199,20 +200,20 @@ RSpec.describe UserDecorator, type: :decorator do
 
   # START: Added tests for ordered_subforems
   describe "#ordered_subforems" do
-    let(:decorated_user) { user.decorate }
-    let(:activity_store) { instance_double("UserActivity") }
+    let(:decorated_user) { build_stubbed(:user, profile_image: nil).decorate }
+    let(:activity_store) { instance_double(UserActivity) }
 
-    # Create some subforems to work with
-    let!(:sf1) { create(:subforem) }
-    let!(:sf2) { create(:subforem) }
-    let!(:sf3) { create(:subforem) }
-    let!(:sf4) { create(:subforem) }
-    let!(:sf5) { create(:subforem) }
+    # Stubbed subforem IDs avoid unnecessary DB rows since Subforem.cached_discoverable_ids is mocked.
+    let(:sf1) { build_stubbed(:subforem) }
+    let(:sf2) { build_stubbed(:subforem) }
+    let(:sf3) { build_stubbed(:subforem) }
+    let(:sf4) { build_stubbed(:subforem) }
+    let(:sf5) { build_stubbed(:subforem) }
 
     before do
       # Mock the user_activity call to return our test double
       allow(decorated_user).to receive(:user_activity).and_return(activity_store)
-      
+
       # Mock the class method to get all discoverable subforems
       all_ids = [sf1.id, sf2.id, sf3.id, sf4.id, sf5.id]
       allow(Subforem).to receive(:cached_discoverable_ids).and_return(all_ids)
@@ -225,9 +226,11 @@ RSpec.describe UserDecorator, type: :decorator do
         # sf2 score: 10 (followed) = 10
         # Expected user order: sf1, sf2, sf3
         # Expected final order: sf1, sf2, sf3, sf4, sf5
-        allow(activity_store).to receive(:recent_subforems).and_return([sf1.id, sf1.id, sf3.id])
-        allow(activity_store).to receive(:alltime_subforems).and_return([sf1.id, sf2.id])
-        
+        allow(activity_store).to receive_messages(
+          recent_subforems: [sf1.id, sf1.id, sf3.id],
+          alltime_subforems: [sf1.id, sf2.id],
+        )
+
         expected_order = [sf1.id, sf2.id, sf3.id, sf4.id, sf5.id]
         expect(decorated_user.ordered_subforems).to eq(expected_order)
       end
@@ -239,8 +242,7 @@ RSpec.describe UserDecorator, type: :decorator do
         # sf1 score: 1
         # Expected user order: sf2, sf1
         # Expected final order: sf2, sf1, sf3, sf4, sf5
-        allow(activity_store).to receive(:recent_subforems).and_return([sf2.id, sf1.id, sf2.id])
-        allow(activity_store).to receive(:alltime_subforems).and_return([])
+        allow(activity_store).to receive_messages(recent_subforems: [sf2.id, sf1.id, sf2.id], alltime_subforems: [])
 
         expected_order = [sf2.id, sf1.id, sf3.id, sf4.id, sf5.id]
         expect(decorated_user.ordered_subforems).to eq(expected_order)
@@ -249,22 +251,23 @@ RSpec.describe UserDecorator, type: :decorator do
 
     context "when user has no activity" do
       it "returns the default list of discoverable subforems" do
-        allow(activity_store).to receive(:recent_subforems).and_return([])
-        allow(activity_store).to receive(:alltime_subforems).and_return([])
+        allow(activity_store).to receive_messages(recent_subforems: [], alltime_subforems: [])
 
         expected_order = [sf1.id, sf2.id, sf3.id, sf4.id, sf5.id]
         expect(decorated_user.ordered_subforems).to eq(expected_order)
       end
     end
-    
+
     context "when activity store returns nil values" do
       it "compacts the arrays and calculates scores correctly" do
         # sf1 score: 1 (recent) + 10 (followed) = 11
         # sf2 score: 10 (followed) = 10
         # Expected user order: sf1, sf2
         # Expected final order: sf1, sf2, sf3, sf4, sf5
-        allow(activity_store).to receive(:recent_subforems).and_return([sf1.id, nil])
-        allow(activity_store).to receive(:alltime_subforems).and_return([sf2.id, nil, sf1.id])
+        allow(activity_store).to receive_messages(
+          recent_subforems: [sf1.id, nil],
+          alltime_subforems: [sf2.id, nil, sf1.id],
+        )
 
         expected_order = [sf1.id, sf2.id, sf3.id, sf4.id, sf5.id]
         expect(decorated_user.ordered_subforems).to eq(expected_order)

@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ArticleNoticePolicy do
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:author) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:site_notice) { article.article_notices.build(body_markdown: "Site guidance.", placement: "body") }
 
   it "permits admins and super admins to manage site notices on published articles", :aggregate_failures do
@@ -32,7 +36,7 @@ RSpec.describe ArticleNoticePolicy do
 
   it "blocks creating or updating on drafts while allowing admins to destroy stale site notices",
      :aggregate_failures do
-    draft = create(:unpublished_article, user: author)
+    draft = build(:unpublished_article, user: author)
     draft_notice = draft.article_notices.build(body_markdown: "Old notice.", placement: "body")
     policy = described_class.new(admin, draft_notice)
 
@@ -45,7 +49,7 @@ RSpec.describe ArticleNoticePolicy do
 
   it "blocks managing organization-owned or user-owned notices through site-notice policy rules", :aggregate_failures do
     org_notice = article.article_notices.build(
-      owner: create(:organization), body_markdown: "Org notice.", placement: "body",
+      owner: build_stubbed(:organization), body_markdown: "Org notice.", placement: "body",
     )
     user_notice = article.article_notices.build(
       owner: author, body_markdown: "User notice.", placement: "body",
@@ -60,16 +64,19 @@ RSpec.describe ArticleNoticePolicy do
   end
 
   describe "organization notices" do
-    let(:organization) { create(:organization) }
-    let(:org_admin) { create(:user, :without_profile, profile_image: nil) }
-    let(:org_article) do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:other_org) { create(:organization) }
+    let_it_be(:org_admin, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap do |u|
+        create(:organization_membership, organization: organization, user: u, type_of_user: "admin")
+      end
+    end
+    let_it_be(:org_article, refind: true) do
       create(:article, user: author, organization: organization, with_tags: false, with_main_image: false)
     end
     let(:org_notice) do
       org_article.article_notices.build(owner: organization, body_markdown: "Org guidance.", placement: "body")
     end
-
-    before { create(:organization_membership, organization: organization, user: org_admin, type_of_user: "admin") }
 
     it "lets an admin of the publishing organization manage its notice but not site notices", :aggregate_failures do
       policy = described_class.new(org_admin, org_notice)
@@ -83,7 +90,7 @@ RSpec.describe ArticleNoticePolicy do
       member = create(:user, :without_profile, profile_image: nil)
       create(:organization_membership, organization: organization, user: member, type_of_user: "member")
       outsider = create(:user, :without_profile, profile_image: nil)
-      create(:organization_membership, organization: create(:organization), user: outsider, type_of_user: "admin")
+      create(:organization_membership, organization: other_org, user: outsider, type_of_user: "admin")
       suspended = create(:user, :without_profile, profile_image: nil)
       create(:organization_membership, organization: organization, user: suspended, type_of_user: "admin")
       suspended.add_role(:suspended)
@@ -96,7 +103,6 @@ RSpec.describe ArticleNoticePolicy do
     end
 
     it "blocks a notice issued for an organization that does not publish the article", :aggregate_failures do
-      other_org = create(:organization)
       create(:organization_membership, organization: other_org, user: org_admin, type_of_user: "admin")
       foreign = org_article.article_notices.build(owner: other_org, body_markdown: "Hello.", placement: "body")
 

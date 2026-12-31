@@ -1,17 +1,29 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Api::V1::Notifications" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:issuer_user_id) { SecureRandom.uuid }
+  let_it_be(:identity_provider) { Authentication::Providers.available.first.to_s }
+  let_it_be(:identity) { Identity.create!(user: user, provider: identity_provider, uid: issuer_user_id) }
+  let_it_be(:notifiables) do
+    Array.new(4) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  end
+  let(:notifiable_pool) { notifiables.dup }
   let(:signing_key) { DelegatedAccessTestKeys.primary_key }
-  let(:user) { create(:user) }
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
-  let(:issuer_user_id) { SecureRandom.uuid }
   let(:jwks_client) { instance_double(DelegatedAccess::JwksClient) }
   let(:delegated_config) do
     ActiveSupport::OrderedOptions.new.tap do |config|
       config.enabled = true
       config.issuer = "https://issuer.example.test"
       config.audience = "https://community.example.test"
-      config.identity_provider = Authentication::Providers.available.first.to_s
+      config.identity_provider = identity_provider
       config.owner_claim = "https://issuer.example.test/claims/user_id"
       config.verifier = DelegatedAccess::Verifier.new(
         issuer: config.issuer, audience: config.audience, owner_claim: config.owner_claim,
@@ -40,26 +52,26 @@ RSpec.describe "Api::V1::Notifications" do
   end
 
   def create_notification(recipient, read: false, subforem: nil)
-    create(:notification, user: recipient, notifiable: create(:article), action: "Published", read: read)
+    create(:notification, user: recipient, notifiable: notifiable_pool.shift, action: "Published", read: read)
       .tap { |notification| notification.update_column(:subforem_id, subforem&.id) }
   end
 
   before do
     jwk = JWT::JWK.new(signing_key.public_key, "active-key").export.transform_keys(&:to_s)
       .merge("use" => "sig", "alg" => "RS256")
-    Identity.create!(user: user, provider: delegated_config.identity_provider, uid: issuer_user_id)
     allow(Rails.application.config.x).to receive(:delegated_access).and_return(delegated_config)
     allow(jwks_client).to receive(:fetch).and_return({ "keys" => [jwk] }.to_json)
   end
 
   describe "GET /api/notifications/count" do
-    it "returns the token owner's unread count" do
+    it "returns the token owner's unread count", :aggregate_failures do
       2.times { create_notification(user) }
       create_notification(user, read: true)
-      create_notification(create(:user))
+      create_notification(other_user)
 
       get "/api/notifications/count", headers: bearer
 
+      expect(controller).to be_a(Api::V1::NotificationsController)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to eq("count" => 2)
     end
@@ -79,10 +91,9 @@ RSpec.describe "Api::V1::Notifications" do
     end
 
     it "takes the user from the owner claim, never from a parameter" do
-      other = create(:user)
-      create_notification(other)
+      create_notification(other_user)
 
-      get "/api/notifications/count", params: { user_id: other.id }, headers: bearer
+      get "/api/notifications/count", params: { user_id: other_user.id }, headers: bearer
 
       expect(response.parsed_body).to eq("count" => 0)
     end
@@ -90,7 +101,7 @@ RSpec.describe "Api::V1::Notifications" do
     it "also accepts the user's own api-key" do
       create_notification(user)
 
-      get "/api/notifications/count", headers: v1_headers.merge("api-key" => create(:api_secret, user: user).secret)
+      get "/api/notifications/count", headers: v1_headers.merge("api-key" => api_secret.secret)
 
       expect(response.parsed_body).to eq("count" => 1)
     end

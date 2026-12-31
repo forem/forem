@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Subforem do
   let(:subforem) { create(:subforem) }
@@ -9,21 +10,26 @@ RSpec.describe Subforem do
 
   describe "validations" do
     it "calls subforem_default_idods after save" do
-      expect(subforem).to receive(:bust_caches)
+      allow(subforem).to receive(:bust_caches)
       subforem.save!
+      expect(subforem).to have_received(:bust_caches)
     end
 
     it "downcases domain before validation" do
-      subforem.domain = "EXAMPLE.COM"
-      subforem.valid?
-      expect(subforem.domain).to eq("example.com")
+      built_subforem = build(:subforem, domain: "EXAMPLE.COM")
+      built_subforem.valid?
+      expect(built_subforem.domain).to eq("example.com")
     end
 
     it "calculates score and hotness_score correctly" do
-      # Create some articles with scores
-      create(:article, :past, subforem: subforem, score: 10)
-      create(:article, :past, subforem: subforem, score: 20)
-      create(:article, :past, subforem: subforem, score: 30)
+      author = create(:user, :without_profile, profile_image: nil)
+      now = Time.current
+      Article.insert_all!(
+        [10, 20, 30].map do |score|
+          { user_id: author.id, subforem_id: subforem.id, published: true,
+            published_at: 1.hour.ago, score: score, created_at: now, updated_at: now }
+        end,
+      )
 
       subforem.update_scores!
 
@@ -35,30 +41,30 @@ RSpec.describe Subforem do
   describe "misc subforem functionality" do
     it "finds misc subforem" do
       misc_subforem = create(:subforem, misc: true, domain: "misc.example.com")
-      regular_subforem = create(:subforem, misc: false, domain: "regular.example.com")
+      create(:subforem, misc: false, domain: "regular.example.com")
 
-      expect(Subforem.misc_subforem).to eq(misc_subforem)
-      expect(Subforem.cached_misc_subforem_id).to eq(misc_subforem.id)
+      expect(described_class.misc_subforem).to eq(misc_subforem)
+      expect(described_class.cached_misc_subforem_id).to eq(misc_subforem.id)
     end
 
     it "returns nil when no misc subforem exists" do
       create(:subforem, misc: false, domain: "regular.example.com")
 
-      expect(Subforem.misc_subforem).to be_nil
-      expect(Subforem.cached_misc_subforem_id).to be_nil
+      expect(described_class.misc_subforem).to be_nil
+      expect(described_class.cached_misc_subforem_id).to be_nil
     end
 
     it "busts misc subforem cache when subforem is updated" do
       misc_subforem = create(:subforem, misc: true, domain: "misc.example.com")
 
       # Verify cache is populated
-      expect(Subforem.cached_misc_subforem_id).to eq(misc_subforem.id)
+      expect(described_class.cached_misc_subforem_id).to eq(misc_subforem.id)
 
       # Update the subforem
       misc_subforem.update!(domain: "updated.example.com")
 
       # Cache should be busted and repopulated
-      expect(Subforem.cached_misc_subforem_id).to eq(misc_subforem.id)
+      expect(described_class.cached_misc_subforem_id).to eq(misc_subforem.id)
     end
   end
 
@@ -109,9 +115,9 @@ RSpec.describe Subforem do
           logo_url: logo_url,
           bg_image_url: bg_image_url,
         )
-      end.to change(Subforem, :count).by(1)
+      end.to change(described_class, :count).by(1)
 
-      subforem = Subforem.last
+      subforem = described_class.last
       expect(subforem.domain).to eq(domain)
 
       expect(Subforems::CreateFromScratchWorker).to have_received(:perform_async).with(
@@ -132,9 +138,9 @@ RSpec.describe Subforem do
           name: name,
           logo_url: logo_url,
         )
-      end.to change(Subforem, :count).by(1)
+      end.to change(described_class, :count).by(1)
 
-      subforem = Subforem.last
+      subforem = described_class.last
       expect(Subforems::CreateFromScratchWorker).to have_received(:perform_async).with(
         subforem.id,
         brain_dump,
@@ -153,18 +159,24 @@ RSpec.describe Subforem do
         logo_url: logo_url,
       )
 
-      expect(result).to be_a(Subforem)
+      expect(result).to be_a(described_class)
       expect(result.domain).to eq(domain)
     end
   end
 
   describe ".disabled_by_env? and .multiple_subforems_enabled?" do
-    let!(:default_subforem) { create(:subforem, domain: "dev.to", discoverable: true) }
-    let!(:other_subforem) { create(:subforem, domain: "other.dev.to", discoverable: true) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:default_subforem) { create(:subforem, domain: "dev.to", discoverable: true) }
+    let_it_be(:other_subforem) { create(:subforem, domain: "other.dev.to", discoverable: true) }
 
     before do
       MemoryFirstCache.delete("subforem_default_id")
+      MemoryFirstCache.delete("subforem_default_domain")
       MemoryFirstCache.delete("subforem_discoverable_ids")
+      MemoryFirstCache.delete("subforem_domains")
+      MemoryFirstCache.delete("subforem_all_domains")
+      MemoryFirstCache.delete("subforem_id_to_domain_hash")
     end
 
     it "returns true for multiple_subforems_enabled? when > 1 discoverable subforem exists and env flags are off" do
@@ -172,7 +184,7 @@ RSpec.describe Subforem do
       expect(described_class.multiple_subforems_enabled?).to be(true)
     end
 
-    it "returns false for multiple_subforems_enabled? and limits cached_discoverable_ids to default when disabled by env" do
+    it "disables multiple_subforems_enabled? and limits cached_discoverable_ids to default when disabled by env" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("SKIP_SUBFOREM_REASSIGNMENT").and_return("yes")
 

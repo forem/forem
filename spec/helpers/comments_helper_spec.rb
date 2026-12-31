@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommentsHelper do
   def create(name, *traits, **options)
@@ -19,11 +20,15 @@ RSpec.describe CommentsHelper do
     super
   end
 
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+
   describe "#commenter_organization_membership" do
-    let(:user) { create(:user) }
-    let(:organization) { create(:organization) }
-    let(:article) { create(:article, user: user, organization: organization) }
-    let(:comment) { create(:comment, user: user, commentable: article) }
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:article, refind: true) { create(:article, user: user, organization: organization) }
+    let_it_be(:comment, refind: true) { create(:comment, user: user, commentable: article) }
 
     it "returns the organization name for members and admins and nil for non-members", :aggregate_failures do
       expect(helper.commenter_organization_membership(comment, article)).to be_nil
@@ -92,8 +97,7 @@ RSpec.describe CommentsHelper do
   end
 
   describe "#any_negative_comments?" do
-    let(:user) { create(:user) }
-    let(:article) { create(:article, user: user) }
+    let_it_be(:article, refind: true) { create(:article, user: user) }
 
     it "returns false without querying comments when the article has no comments" do
       empty_article = build_stubbed(:article, comments_count: 0, displayed_comments_count: 0)
@@ -234,11 +238,20 @@ RSpec.describe CommentsHelper do
   end
 
   describe "#nested_comments" do
-    let(:organization) { create(:organization, name: "Forem & Co <Test>") }
-    let(:author_user) { create(:user, name: "Alice <Author> & Co") }
-    let(:replier_user) { create(:user, name: "Bob \"Replier\" O'Connor") }
-    let(:staff_user) { create(:user, name: "Staff User") }
-    let(:article) { create(:article, user: author_user, organization: organization, tags: "ama, ruby") }
+    let_it_be(:organization) { create(:organization, name: "Forem & Co <Test>") }
+    let_it_be(:author_user, refind: true) do
+      RequestStore.clear!
+      create(:user, name: "Alice <Author> & Co", _skip_creating_profile: false)
+    end
+    let_it_be(:replier_user, refind: true) do
+      create(:user, name: "Bob \"Replier\" O'Connor", _skip_creating_profile: false)
+    end
+    let_it_be(:staff_user, refind: true) { create(:user, name: "Staff User", _skip_creating_profile: false) }
+    let_it_be(:article, refind: true) do
+      create(:article, user: author_user, organization: organization, tags: "ama, ruby")
+    end
+    let_it_be(:plain_article, refind: true) { create(:article, user: author_user) }
+    let_it_be(:plain_comment, refind: true) { create(:comment, user: author_user, commentable: plain_article) }
 
     before do
       allow(InlineSvg::IdGenerator::Randomness).to receive(:call).and_return("fixed")
@@ -424,9 +437,6 @@ RSpec.describe CommentsHelper do
     end
 
     it "renders multiple root threads identically together or separately", :aggregate_failures do
-      Profile.find_or_create_by!(user: author_user)
-      Profile.find_or_create_by!(user: replier_user)
-      plain_article = create(:article, user: author_user)
       roots = Array.new(2) { create(:comment, user: author_user, commentable: plain_article) }
       reply = create(:comment, user: replier_user, commentable: plain_article, parent: roots.first)
       tree = { roots[0] => { reply => {} }, roots[1] => {} }
@@ -453,10 +463,7 @@ RSpec.describe CommentsHelper do
     end
 
     it "falls back to legacy_nested_comments when ForemNative.render_comment_tree returns nil" do
-      Profile.find_or_create_by!(user: author_user)
-      plain_article = create(:article, user: author_user)
-      comment = create(:comment, user: author_user, commentable: plain_article)
-      tree = { comment => {} }
+      tree = { plain_comment => {} }
       helper.instance_variable_set(:@article, plain_article)
 
       expected = helper.__send__(
@@ -474,11 +481,8 @@ RSpec.describe CommentsHelper do
 
     it "uses ForemNative.render_comment_tree when commentable is an ArticleDecorator with preloaded commentable",
        :aggregate_failures do
-      Profile.find_or_create_by!(user: author_user)
-      plain_article = create(:article, user: author_user)
-      comment = create(:comment, user: author_user, commentable: plain_article)
       loaded_comment = Comment.includes(:commentable,
-                                        user: %i[setting profile organization_memberships]).find(comment.id)
+                                        user: %i[setting profile organization_memberships]).find(plain_comment.id)
       decorated_article = plain_article.decorate
       tree = { loaded_comment => {} }
       helper.instance_variable_set(:@article, decorated_article)

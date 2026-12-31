@@ -1,16 +1,16 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::Readinglist" do
-  let(:api_secret) { create(:api_secret) }
-  let(:user) { api_secret.user }
-  let(:readinglist) { create_list(:reading_reaction, 3, user: user) }
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
+  before_all { RequestStore.clear! }
 
-  before { user.add_role(:admin) }
+  let_it_be(:user, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: user) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
 
   describe "GET /readinglist" do
     path "/api/readinglist" do

@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::ProfileModerationLabeler, type: :service do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
 
   before do
     allow(Settings::RateLimit).to receive(:internal_content_description_spec).and_return(nil)
@@ -105,7 +109,7 @@ RSpec.describe Ai::ProfileModerationLabeler, type: :service do
     end
 
     it "checks recent articles when the user has published" do
-      create(:article, user: user, published: true)
+      create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       requests = stub_jev(spam_articles: 0.9)
 
       expect(described_class.new(user).label).to eq("clear_and_obvious_spam")

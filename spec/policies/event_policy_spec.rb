@@ -1,24 +1,30 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe EventPolicy do
-  let(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
-  let(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
-  let(:unrestricted_event_admin) do
+  let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:unrestricted_event_admin) do
     create(:user, :without_profile, profile_image: nil).tap do |u|
       u.add_role(:single_resource_admin, Event)
     end
   end
-  let(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:restricted_admins_by_clauses) do
+    [[], %w[publish], %w[delete]].index_with do |clauses|
+      create(:user, :without_profile, profile_image: nil).tap do |u|
+        u.add_role(:single_resource_admin, Event)
+        SubPermissions.update_grant(
+          user: u,
+          resource_type: "Event",
+          sub_permissions: SubPermissions.build(allow: clauses),
+        )
+      end
+    end
+  end
 
   def restricted_event_admin(*clauses)
-    create(:user, :without_profile, profile_image: nil).tap do |u|
-      u.add_role(:single_resource_admin, Event)
-      SubPermissions.update_grant(
-        user: u,
-        resource_type: "Event",
-        sub_permissions: SubPermissions.build(allow: clauses),
-      )
-    end
+    restricted_admins_by_clauses.fetch(clauses)
   end
 
   describe "full-access roles (super_admin, admin, unrestricted Event admin)" do
@@ -83,7 +89,7 @@ RSpec.describe EventPolicy do
     end
 
     it "gates publish, elevate, broadcast, and manage_embed_pages on create", :aggregate_failures do
-      page = create(:page)
+      page = build_stubbed(:page)
       event = build(
         :event,
         published: true,

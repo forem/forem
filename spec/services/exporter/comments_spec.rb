@@ -1,12 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Exporter::Comments, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user: other_user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment) { create(:comment, user: user, commentable: article) }
   let(:podcast_episode) { create(:podcast_episode) }
-  let(:comment) { create(:comment, user: user, commentable: article) }
   let(:podcast_episode_comment) { create(:comment, user: user, commentable: podcast_episode) }
-  let(:other_user) { create(:user) }
   let(:other_user_comment) { create(:comment, user: other_user, commentable: article) }
 
   def valid_instance(user)
@@ -80,7 +83,7 @@ RSpec.describe Exporter::Comments, type: :service do
 
     context "when all comments are requested" do
       it "returns all the comments as json" do
-        exporter = valid_instance(comment.user)
+        exporter = valid_instance(user)
         result = exporter.export
         comments = load_comments(result)
         user.reload
@@ -88,7 +91,7 @@ RSpec.describe Exporter::Comments, type: :service do
       end
 
       it "returns only expected fields for the comment" do
-        exporter = valid_instance(comment.user)
+        exporter = valid_instance(user)
         result = exporter.export
         comments = load_comments(result)
         expect(comments.first.keys).to match_array(expected_fields)

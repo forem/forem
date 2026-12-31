@@ -1,10 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe FlareTag, type: :labor do
-  let(:ama_tag) { create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc") }
-  let(:explainlikeimfive_tag) { create(:tag, name: "explainlikeimfive") }
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user_id: user.id) }
+  let_it_be(:ama_tag, refind: true) do
+    RequestStore.clear!
+    create(:tag, name: "ama", bg_color_hex: "#f3f3f3", text_color_hex: "#cccccc")
+  end
+  let_it_be(:explainlikeimfive_tag) { create(:tag, name: "explainlikeimfive") }
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article) { create(:article, user_id: user.id, with_main_image: false) }
+  let_it_be(:ama_article) { create(:article, user_id: user.id, tags: "ama", with_main_image: false) }
+  let_it_be(:eli5_article) { create(:article, user_id: user.id, tags: "explainlikeimfive", with_main_image: false) }
+  let_it_be(:ama_eli5_article) do
+    create(:article, user_id: user.id, tags: %w[ama explainlikeimfive], with_main_image: false)
+  end
+  let_it_be(:eli5_ama_article) do
+    create(:article, user_id: user.id, tags: %w[explainlikeimfive ama], with_main_image: false)
+  end
 
   before do
     stub_const(
@@ -19,31 +31,27 @@ RSpec.describe FlareTag, type: :labor do
     end
 
     it "returns a flare tag if there is a flare tag in the list" do
-      valid_article = create(:article, tags: "ama")
-      expect(described_class.new(valid_article).tag.name).to eq("ama")
+      expect(described_class.new(ama_article).tag.name).to eq("ama")
     end
 
     it "returns nil if an except is provided" do
-      valid_article = create(:article, tags: "explainlikeimfive")
-      expect(described_class.new(valid_article, "explainlikeimfive").tag).to be_nil
+      expect(described_class.new(eli5_article, "explainlikeimfive").tag).to be_nil
     end
 
     it "returns first found flare tag if there are 2 flare tags in the list" do
-      valid_article = create(:article, tags: %w[ama explainlikeimfive])
-      expect(described_class.new(valid_article).tag.name).to eq("ama")
+      expect(described_class.new(ama_eli5_article).tag.name).to eq("ama")
     end
 
     it "returns the tag's colors" do
-      valid_article = create(:article, tags: "ama")
-      expect(described_class.new(valid_article).tag.slice(:bg_color_hex, :text_color_hex))
+      expect(described_class.new(ama_article).tag.slice(:bg_color_hex, :text_color_hex))
         .to eq("bg_color_hex" => "#f3f3f3", "text_color_hex" => "#cccccc")
     end
 
     it "loads the flare tags once per request across articles" do
-      articles = [create(:article, tags: "ama"), create(:article, tags: "explainlikeimfive"), article]
+      articles = [ama_article, eli5_article, article]
       RequestStore.clear!
       queries = []
-      callback = lambda { |*, payload| queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
       names = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         articles.map { |a| described_class.new(a).tag&.name }
       end
@@ -54,8 +62,7 @@ RSpec.describe FlareTag, type: :labor do
   end
 
   describe ".tags_by_article_id" do
-    let(:ama_article) { create(:article, tags: "ama") }
-    let(:both_article) { create(:article, tags: %w[explainlikeimfive ama]) }
+    let(:both_article) { eli5_ama_article }
     let(:articles) { [article, ama_article, both_article] }
 
     it "returns an empty hash when no article has a flare tag" do
@@ -82,7 +89,7 @@ RSpec.describe FlareTag, type: :labor do
       articles
       RequestStore.clear!
       queries = []
-      callback = lambda { |*, payload| queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
         described_class.tags_by_article_id(articles)
       end
@@ -134,7 +141,7 @@ RSpec.describe FlareTag, type: :labor do
   end
 
   describe "#tag_hash" do
-    let(:valid_article) { create(:article, tags: ama_tag.name) }
+    let(:valid_article) { ama_article }
 
     it "returns nil if an article doesn't have a flare tag" do
       expect(described_class.new(article).tag_hash).to be_nil

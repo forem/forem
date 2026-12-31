@@ -1,10 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization) { create(:organization) }
+  let(:article) { build_stubbed(:article) }
   let(:applicator) { described_class.new(user: user) }
+
+  def build_stubbed(*args, **options)
+    super(*args, **options.reverse_merge(user: author, with_tags: false, with_main_image: false))
+  end
 
   describe "#score_followed_user" do
     context "when article is written by a followed user" do
@@ -23,8 +31,7 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
   end
 
   describe "#score_followed_organization" do
-    let(:organization) { create(:organization) }
-    let(:article) { create(:article, organization: organization) }
+    let(:article) { build_stubbed(:article, organization: organization) }
 
     context "when article is from a followed organization" do
       before { user.follow(organization) }
@@ -41,7 +48,7 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when article has no organization" do
-      let(:article) { create(:article) }
+      let(:article) { build_stubbed(:article, organization: nil) }
 
       it "returns a score of 0" do
         expect(applicator.score_followed_organization(article)).to eq 0
@@ -50,11 +57,11 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
   end
 
   describe "#score_followed_tags" do
-    let(:tag) { create(:tag) }
-    let(:unfollowed_tag) { create(:tag) }
+    let_it_be(:tag) { create(:tag) }
+    let_it_be(:unfollowed_tag) { create(:tag) }
 
     context "when article includes a followed tag" do
-      let(:article) { create(:article, tags: tag.name) }
+      let(:article) { build_stubbed(:article, cached_tag_list: tag.name) }
 
       before do
         user.follow(tag)
@@ -68,8 +75,8 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when article includes multiple followed tags" do
-      let(:tag2) { create(:tag) }
-      let(:article) { create(:article, tags: "#{tag.name}, #{tag2.name}") }
+      let_it_be(:tag2) { create(:tag) }
+      let(:article) { build_stubbed(:article, cached_tag_list: "#{tag.name}, #{tag2.name}") }
 
       before do
         user.follow(tag)
@@ -84,7 +91,7 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when article includes an unfollowed tag" do
-      let(:article) { create(:article, tags: "#{tag.name}, #{unfollowed_tag.name}") }
+      let(:article) { build_stubbed(:article, cached_tag_list: "#{tag.name}, #{unfollowed_tag.name}") }
 
       before do
         user.follow(tag)
@@ -97,7 +104,7 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when article doesn't include any followed tags" do
-      let(:article) { create(:article, tags: unfollowed_tag.name) }
+      let(:article) { build_stubbed(:article, cached_tag_list: unfollowed_tag.name) }
 
       it "returns 0" do
         expect(applicator.score_followed_tags(article)).to eq 0
@@ -116,8 +123,6 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     let(:article) { build_stubbed(:article, experience_level_rating: 7) }
 
     context "when user has a further experience level" do
-      let(:user) { create(:user) }
-
       before do
         user.setting.update(experience_level: 1)
       end
@@ -133,8 +138,6 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when user has a closer experience level" do
-      let(:user) { create(:user) }
-
       before do
         user.setting.update(experience_level: 9)
       end
@@ -145,8 +148,6 @@ RSpec.describe Articles::Feeds::ArticleScoreCalculatorForUser, type: :service do
     end
 
     context "when the user does not have an experience level set" do
-      let(:user) { create(:user) }
-
       before do
         user.setting.update(experience_level: nil)
       end

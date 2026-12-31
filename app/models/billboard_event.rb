@@ -7,6 +7,8 @@ class BillboardEvent < ApplicationRecord
   # We also have an article_id param, but not belongs_to because it is not indexed and not designed to be
   # consistently referenced within the application.
 
+  before_validation :strip_null_bytes
+
   validate :unique_on_user_if_type_of_conversion_category, on: :create
   validate :only_recent_registrations, on: :create
 
@@ -178,5 +180,39 @@ class BillboardEvent < ApplicationRecord
     return unless user.registered_at < 1.day.ago
 
     errors.add(:user_id, "is not a recent registration")
+  end
+
+  private
+
+  # PostgreSQL varchar columns reject NUL bytes (and invalid UTF-8), which raises
+  # ArgumentError ("string contains null byte") inside PG::Connection#escape when
+  # quoting values for INSERT.
+  def strip_null_bytes
+    strip_attribute_null_bytes(:geolocation, :geolocation=)
+    strip_attribute_null_bytes(:user_agent, :user_agent=)
+  end
+
+  def strip_attribute_null_bytes(getter, setter)
+    current = public_send(getter)
+    cleaned = sanitize_string_attribute(current)
+    public_send(setter, cleaned) unless cleaned.equal?(current)
+  end
+
+  def sanitize_string_attribute(value)
+    return value unless value.is_a?(String)
+
+    sanitized = normalize_utf8(value)
+    sanitized.include?("\0") ? sanitized.delete("\0") : sanitized
+  end
+
+  def normalize_utf8(value)
+    case value.encoding
+    when Encoding::UTF_8
+      value.valid_encoding? ? value : value.scrub("")
+    when Encoding::BINARY
+      value.dup.force_encoding(Encoding::UTF_8).scrub("")
+    else
+      value.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "")
+    end
   end
 end

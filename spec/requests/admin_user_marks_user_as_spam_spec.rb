@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Spam Toggling for User", type: :request do
-  let!(:user) { create(:user) }
-  let!(:admin) { create(:user, :admin) }
-  let!(:non_admin) { create(:user) }
-  let!(:spam_user) { create(:user, :spam) }
+RSpec.describe "Spam Toggling for User" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:non_admin, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:spam_user, refind: true) { create(:user, :spam, :without_profile, profile_image: nil) }
 
   describe "PUT /users/:id/spam" do
     context "when user exists" do
@@ -75,7 +79,7 @@ RSpec.describe "Spam Toggling for User", type: :request do
   end
 
   context "with restricted UserModeration mark_spam grant" do
-    let!(:restricted_mod) { create(:user) }
+    let(:restricted_mod) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       restricted_mod.add_role(:single_resource_admin, UserModeration)
@@ -102,7 +106,7 @@ RSpec.describe "Spam Toggling for User", type: :request do
   end
 
   context "with unrestricted UserModeration grant" do
-    let!(:unrestricted_mod) { create(:user) }
+    let(:unrestricted_mod) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       unrestricted_mod.add_role(:single_resource_admin, UserModeration)

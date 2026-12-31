@@ -3,7 +3,7 @@ require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboard do
   let(:organization) { build_stubbed(:organization, profile_image: nil) }
-  let(:billboard) { build(:billboard, organization: nil) }
+  let(:billboard) { build(:billboard) }
 
   let_it_be(:user, refind: true) do
     RequestStore.clear!
@@ -14,7 +14,6 @@ RSpec.describe Billboard do
     overrides = traits_and_overrides.extract_options!
     case name
     when :billboard
-      overrides[:organization] = nil unless overrides.key?(:organization) || overrides.key?(:organization_id)
       overrides[:name] = "Billboard" unless overrides.key?(:name)
     when :article
       overrides[:user] = user unless overrides.key?(:user) || overrides.key?(:user_id)
@@ -28,11 +27,7 @@ RSpec.describe Billboard do
 
   def build(name, *traits_and_overrides, &block)
     overrides = traits_and_overrides.extract_options!
-    if name == :billboard
-      overrides[:organization] = nil unless overrides.key?(:organization) || overrides.key?(:organization_id)
-    elsif name == :user
-      overrides[:profile_image] = nil unless overrides.key?(:profile_image)
-    end
+    overrides[:profile_image] = nil if name == :user && !overrides.key?(:profile_image)
     super(name, *traits_and_overrides, **overrides, &block)
   end
 
@@ -43,6 +38,44 @@ RSpec.describe Billboard do
   end
 
   it_behaves_like "Taggable"
+
+  describe "factory" do
+    it "returns attributes before column readers exist without persisting organizations", :aggregate_failures do
+      described_class.reset_column_information
+
+      expect do
+        expect(attributes_for(:billboard)).to include(placement_area: "sidebar_left")
+        expect(attributes_for(:billboard, type_of: :community)).to include(type_of: :community)
+      end.not_to change(Organization, :count)
+    end
+
+    it "skips implicit organizations for non-community billboards and supplies them for community ones",
+       :aggregate_failures do
+      expect do
+        [
+          build(:billboard),
+          build_stubbed(:billboard),
+          create(:billboard),
+          create(:billboard, type_of: :external),
+        ].each { |record| expect(record.organization_id).to be_nil }
+        expect(build(:billboard, type_of: :community).organization).to be_an(Organization)
+        expect(build_stubbed(:billboard, type_of: :community).organization).to be_an(Organization)
+        expect(build(:billboard, type_of: described_class.type_ofs[:community]).organization)
+          .to be_an(Organization)
+        expect(build(:billboard, type_of: :community, organization: nil)).not_to be_valid
+      end.not_to change(Organization, :count)
+
+      community_bb = nil
+      expect { community_bb = create(:billboard, type_of: :community) }.to change(Organization, :count).by(1)
+      existing_org = community_bb.organization
+      expect do
+        expect(create(:billboard, type_of: :community, organization: existing_org).organization_id)
+          .to eq(existing_org.id)
+        expect(create(:billboard, type_of: :community, organization_id: existing_org.id).organization_id)
+          .to eq(existing_org.id)
+      end.not_to change(Organization, :count)
+    end
+  end
 
   describe "#update_links_with_bb_param" do
     let_it_be(:billboard, refind: true) do

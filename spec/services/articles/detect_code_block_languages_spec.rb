@@ -1,7 +1,19 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
-  let(:article) { create(:published_article, title: "Code block article", body_markdown: markdown) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:single_block_article, refind: true) do
+    create(:published_article, user: author, title: "Code block article", tag_list: "",
+                               body_markdown: "```\ndef hello\n  puts 'hi'\nend\n```")
+  end
+  let_it_be(:multi_block_article, refind: true) do
+    create(:published_article, user: author, title: "Multi-block code article", tag_list: "",
+                               body_markdown: "```\ndef hello\n  puts 'hi'\nend\n```\n\nText\n\n```\nconst x = 1;\n```")
+  end
+
   let(:ai_client) { instance_double(Ai::Base) }
   let(:service) { described_class.new(article, ai_client: ai_client) }
 
@@ -16,7 +28,7 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
   end
 
   describe "#call" do
-    let(:markdown) { "```\ndef hello\n  puts 'hi'\nend\n```" }
+    let(:article) { single_block_article }
 
     before do
       allow(ai_client).to receive(:call).and_return('["ruby"]')
@@ -87,7 +99,7 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
   end
 
   describe "#call with Jev selected" do
-    let(:markdown) { "```\ndef hello\n  puts 'hi'\nend\n```\n\nText\n\n```\nconst x = 1;\n```" }
+    let(:article) { multi_block_article }
     let(:service) { described_class.new(article) }
 
     before { enable_jev_for(:code_block_language_detection) }
@@ -126,7 +138,7 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
   end
 
   describe "#call with Gemini Decision selected" do
-    let(:markdown) { "```\ndef hello\n  puts 'hi'\nend\n```\n\nText\n\n```\nconst x = 1;\n```" }
+    let(:article) { multi_block_article }
     let(:service) { described_class.new(article) }
 
     before { enable_gemini_decision_for(:code_block_language_detection) }
@@ -151,8 +163,6 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
   end
 
   describe ".language_criteria and language normalization" do
-    let(:markdown) { "```\nputs 1\n```" }
-
     it "exposes all 228 canonical Rouge tags and human-readable titles", :aggregate_failures do
       expect(described_class::SUPPORTED_LANGUAGE_TAGS.size).to eq(228)
       expect(described_class::SUPPORTED_LANGUAGE_TAGS).to eq(described_class::SUPPORTED_LANGUAGE_TAGS.uniq.sort)
@@ -165,7 +175,7 @@ RSpec.describe Articles::DetectCodeBlockLanguages, type: :service do
     end
 
     it "normalizes fence info strings, markdown fences, aliases, and unknown hints", :aggregate_failures do
-      instance = described_class.new(article, ai_client: ai_client)
+      instance = described_class.new(Article.new, ai_client: ai_client)
       expect(instance.__send__(:normalize_language, "```ts\n")).to eq("typescript")
       expect(instance.__send__(:normalize_language, "  Py  ")).to eq("python")
       expect(instance.__send__(:normalize_language, "sh extra_arg")).to eq("shell")

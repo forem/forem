@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "OrganizationInvitations" do
-  let(:invitee) { create(:user) }
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:invitee, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:html_organization, refind: true) { create(:organization, name: "Acme <b>Labs</b> & Co") }
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let!(:membership) do
     create(:organization_membership, user: invitee, organization: organization, type_of_user: "pending")
   end
@@ -37,7 +42,7 @@ RSpec.describe "OrganizationInvitations" do
     end
 
     context "when the organization name contains HTML characters" do
-      let(:organization) { create(:organization, name: "Acme <b>Labs</b> & Co") }
+      let(:organization) { html_organization }
 
       before { sign_in invitee }
 
@@ -51,7 +56,7 @@ RSpec.describe "OrganizationInvitations" do
     end
 
     it "does not let another user answer the invitation", :aggregate_failures do
-      sign_in create(:user)
+      sign_in other_user
 
       expect { patch accept_organization_invitation_path(membership) }.to raise_error(ActiveRecord::RecordNotFound)
       expect(membership.reload.type_of_user).to eq("pending")
@@ -77,7 +82,7 @@ RSpec.describe "OrganizationInvitations" do
     end
 
     context "when the organization name contains HTML characters" do
-      let(:organization) { create(:organization, name: "Acme <b>Labs</b> & Co") }
+      let(:organization) { html_organization }
 
       it "escapes the organization name in the global notice banner", :aggregate_failures do
         patch decline_organization_invitation_path(membership)
@@ -102,7 +107,7 @@ RSpec.describe "OrganizationInvitations" do
   end
 
   describe "POST /users/remove_from_org" do
-    let(:admin) { create(:user) }
+    let(:admin) { other_user }
 
     before do
       create(:organization_membership, user: admin, organization: organization, type_of_user: "admin")

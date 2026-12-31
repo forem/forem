@@ -1,9 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comments::CalculateScore, type: :service do
-  let(:article) { create(:article) }
-  let(:comment) { create(:comment, commentable: article) }
-  let(:user) { instance_double(User, spam?: false) }
+  let_it_be(:author) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:commenter, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: commenter) }
 
   before do
     allow(BlackBox).to receive(:comment_quality_score).and_return(7)
@@ -16,7 +21,7 @@ RSpec.describe Comments::CalculateScore, type: :service do
   end
 
   context "when comment is favorited" do
-    let(:favoriter) { create(:user) }
+    let_it_be(:favoriter) { create(:user, :without_profile, profile_image: nil) }
 
     before do
       comment.update_columns(favorited_by_user_id: favoriter.id, favorited_at: Time.current)
@@ -65,8 +70,9 @@ RSpec.describe Comments::CalculateScore, type: :service do
     end
 
     it "updates article displayed comments count" do
-      other_comment = create(:comment, commentable: article)
-      create(:comment, commentable: article, parent: other_comment)
+      other_comment = create(:comment, commentable: article, user: author)
+      replier = create(:user, :without_profile, profile_image: nil)
+      create(:comment, commentable: article, user: replier, parent: other_comment)
       described_class.call(comment)
       article.reload
       expect(article.comments_count).to eq(3)

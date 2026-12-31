@@ -1,28 +1,36 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Concepts::Classifier do
-  let(:embedding1) { Array.new(768, 0.1) }
-  let(:embedding2) { Array.new(768) { |i| i < 118 ? 0.0 : 0.1 } }
-  let(:embedding3) { Array.new(768) { |i| i.even? ? 0.1 : -0.1 } } # orthogonal/far away
+  before_all { RequestStore.clear! }
 
-  let!(:concept1) { create(:concept, anchor_embedding: embedding1) }
-  let!(:concept2) { create(:concept, anchor_embedding: embedding2) }
+  let_it_be(:embedding1) { Array.new(768, 0.1) }
+  let_it_be(:embedding2) { Array.new(768) { |i| i < 118 ? 0.0 : 0.1 } }
+  let_it_be(:embedding3) { Array.new(768) { |i| i.even? ? 0.1 : -0.1 } } # orthogonal/far away
+
+  let_it_be(:concept1, refind: true) { create(:concept, anchor_embedding: embedding1) }
+  let_it_be(:concept2, refind: true) { create(:concept, anchor_embedding: embedding2) }
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false, semantic_embedding: embedding1)
+  end
+  let_it_be(:comment, refind: true) do
+    create(:comment, user: author, commentable: article, semantic_embedding: embedding1)
+  end
 
   describe "#call" do
     context "with an article" do
       it "creates concept memberships for matching concepts" do
-        article = create(:article, semantic_embedding: embedding1)
         classifier = described_class.new(article)
 
-        expect {
+        expect do
           classifier.call(threshold: 0.14)
-        }.to change(ConceptMembership, :count).by(2)
+        end.to change(ConceptMembership, :count).by(2)
 
         expect(article.concepts).to contain_exactly(concept1, concept2)
       end
 
       it "removes concept memberships that no longer qualify" do
-        article = create(:article, semantic_embedding: embedding1)
         create(:concept_membership, concept: concept1, record: article, distance: 0.0)
         create(:concept_membership, concept: concept2, record: article, distance: 0.05)
 
@@ -31,21 +39,20 @@ RSpec.describe Concepts::Classifier do
         article.reload
         classifier = described_class.new(article)
 
-        expect {
+        expect do
           classifier.call(threshold: 0.14)
-        }.to change(ConceptMembership, :count).by(-2)
+        end.to change(ConceptMembership, :count).by(-2)
 
         expect(article.concepts).to be_empty
       end
 
       it "updates the distance of existing memberships without duplicating them" do
-        article = create(:article, semantic_embedding: embedding1)
         membership = create(:concept_membership, concept: concept1, record: article, distance: 0.5)
         classifier = described_class.new(article)
 
-        expect {
+        expect do
           classifier.call(threshold: 0.14)
-        }.to change(ConceptMembership, :count).by(1)
+        end.to change(ConceptMembership, :count).by(1)
 
         expect(membership.reload.distance).to be_within(0.0001).of(0.0)
         expect(article.concepts).to contain_exactly(concept1, concept2)
@@ -54,18 +61,16 @@ RSpec.describe Concepts::Classifier do
 
     context "with a comment" do
       it "creates concept memberships for matching concepts" do
-        comment = create(:comment, semantic_embedding: embedding1)
         classifier = described_class.new(comment)
 
-        expect {
+        expect do
           classifier.call(threshold: 0.14)
-        }.to change(ConceptMembership, :count).by(2)
+        end.to change(ConceptMembership, :count).by(2)
 
         expect(comment.concepts).to contain_exactly(concept1, concept2)
       end
 
       it "removes concept memberships that no longer qualify" do
-        comment = create(:comment, semantic_embedding: embedding1)
         create(:concept_membership, concept: concept1, record: comment, distance: 0.0)
         create(:concept_membership, concept: concept2, record: comment, distance: 0.05)
 
@@ -74,9 +79,9 @@ RSpec.describe Concepts::Classifier do
         comment.reload
         classifier = described_class.new(comment)
 
-        expect {
+        expect do
           classifier.call(threshold: 0.14)
-        }.to change(ConceptMembership, :count).by(-2)
+        end.to change(ConceptMembership, :count).by(-2)
 
         expect(comment.concepts).to be_empty
       end
@@ -89,7 +94,6 @@ RSpec.describe Concepts::Classifier do
         # embedding1 and embedding2 are slightly different.
         # concept_with_custom has custom threshold 0.005, which is too strict for embedding1.
         # It should not match, while concept1 matches with distance 0.0.
-        article = create(:article, semantic_embedding: embedding1)
         classifier = described_class.new(article)
 
         classifier.call

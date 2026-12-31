@@ -1639,9 +1639,131 @@ RSpec.describe Article do
       expect(article.crossposted_at).to be_nil
     end
 
-    it "does have crossposted_at if not published_from_feed" do
+    it "does have crossposted_at if published_from_feed" do
       article.update(published_from_feed: true)
       expect(article.crossposted_at).not_to be_nil
+    end
+
+    it "syncs crossposted_at with the scheduled date, reschedule, unpublish, and immediate publish",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        original_date = Time.utc(2026, 12, 25, 10, 0, 0)
+        scheduled_date = Time.utc(2027, 1, 1, 10, 0, 0)
+        rescheduled_date = Time.utc(2027, 1, 5, 10, 0, 0)
+
+        rss_draft = create(
+          :article,
+          user: user,
+          published: false,
+          published_at: nil,
+          published_from_feed: true,
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: false\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+
+        expect(rss_draft.crossposted_at).to be_nil
+        expect(rss_draft.originally_published_at).to eq(original_date)
+
+        rss_draft.update!(
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: true\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "published_at: #{scheduled_date.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+        expect(rss_draft.published_at).to eq(scheduled_date)
+        expect(rss_draft.crossposted_at).to eq(scheduled_date)
+        expect(rss_draft.originally_published_at).to eq(original_date)
+
+        rss_draft.update!(
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: true\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "published_at: #{rescheduled_date.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+        expect(rss_draft.crossposted_at).to eq(rescheduled_date)
+
+        rss_draft.update!(
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: false\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+        expect(rss_draft.crossposted_at).to be_nil
+
+        rss_draft.update!(
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: true\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "published_at: #{scheduled_date.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+        expect(rss_draft.crossposted_at).to eq(scheduled_date)
+
+        rss_draft.update!(
+          body_markdown: "---\ntitle: Crosspost Draft\npublished: true\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "published_at: #{Time.current.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/original-post\n---\n\nBody text",
+        )
+        expect(rss_draft.crossposted_at).to be_within(1.second).of(Time.current)
+        expect(rss_draft.originally_published_at).to eq(original_date)
+      end
+    end
+
+    it "refreshes crossposted_at when publishing a pre-deploy scheduled feed article early, " \
+       "but preserves it on ordinary edits after natural go-live", :aggregate_failures do
+      scheduled_date = Time.utc(2027, 1, 1, 10, 0, 0)
+      stale_crossposted_at = Time.utc(2026, 12, 25, 10, 0, 0)
+      naturally_live = nil
+
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        early_published = create(:article, user: user, published: true, published_at: scheduled_date)
+        early_published.update_columns(published_from_feed: true, crossposted_at: stale_crossposted_at)
+        early_published.reload
+
+        early_published.update!(published: true, published_at: nil)
+        expect(early_published.published_at).to be_within(1.second).of(Time.current)
+        expect(early_published.crossposted_at).to be_within(1.second).of(Time.current)
+        expect(early_published.displayable_published_at).to be_within(1.second).of(Time.current)
+
+        naturally_live = create(:article, user: user, published: true, published_at: scheduled_date)
+        naturally_live.update_columns(published_from_feed: true, crossposted_at: scheduled_date)
+        naturally_live.reload
+      end
+
+      Timecop.freeze(Time.utc(2027, 1, 2, 12, 0, 0)) do
+        naturally_live.update!(body_markdown: "---\ntitle: Updated Live Crosspost\npublished: true\n---\n\nEdited")
+        expect(naturally_live.crossposted_at).to eq(scheduled_date)
+      end
+    end
+
+    it "saves frontmatter date in originally_published_at for canonical scheduled crossposts and ignores bad values",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        original_date = Time.utc(2026, 12, 25, 10, 0, 0)
+        scheduled_date = Time.utc(2027, 1, 1, 10, 0, 0)
+
+        canonical_crosspost = create(
+          :article,
+          user: user,
+          body_markdown: "---\ntitle: Manual Crosspost\npublished: true\n" \
+                         "date: #{original_date.strftime('%Y-%m-%d %H:%M:%S UTC')}\n" \
+                         "published_at: #{scheduled_date.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/manual-crosspost\n---\n\nBody text",
+        )
+        expect(canonical_crosspost.originally_published_at).to eq(original_date)
+        expect(canonical_crosspost.published_at).to eq(scheduled_date)
+
+        malformed = build(
+          :article,
+          user: user,
+          body_markdown: "---\ntitle: Malformed Date Crosspost\npublished: true\n" \
+                         "date:\n  nested: value\n" \
+                         "published_at: #{scheduled_date.strftime('%Y-%m-%d %H:%M %z')}\n" \
+                         "canonical_url: https://example.com/malformed-date\n---\n\nBody text",
+        )
+        expect(malformed).to be_valid
+        expect(malformed.originally_published_at).to be_nil
+      end
     end
   end
 
@@ -1801,6 +1923,23 @@ RSpec.describe Article do
       article.crossposted_at = nil
       article.published_at = published_at
       expect(article.published_timestamp).to eq(published_at.utc.iso8601)
+    end
+
+    it "prefers the future scheduled published_at over an earlier crossposted_at across a year boundary",
+       :aggregate_failures do
+      Timecop.freeze(Time.utc(2026, 12, 30, 12, 0, 0)) do
+        Time.use_zone("UTC") do
+          crossposted_at = Time.utc(2026, 12, 25, 12, 0, 0)
+          published_at = Time.utc(2027, 1, 1, 12, 0, 0)
+          article.published = true
+          article.crossposted_at = crossposted_at
+          article.published_at = published_at
+
+          expect(article.displayable_published_at).to eq(published_at)
+          expect(article.published_timestamp).to eq(published_at.utc.iso8601)
+          expect(article.readable_publish_date).to eq("Jan 1 '27")
+        end
+      end
     end
   end
 

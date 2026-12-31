@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe OrgTeamTag, type: :liquid_tag do
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:members, refind: true) { create_list(:user, 5, :without_profile, profile_image: nil) }
   let(:liquid_tag_options) { { source: organization, user: nil } }
 
   def parse_tag(input, options = liquid_tag_options)
@@ -18,7 +22,7 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
 
   context "when given a valid organization slug" do
     it "renders team members" do
-      member = create(:user)
+      member = members.first
       create(:organization_membership, organization: organization, user: member, type_of_user: "member")
       liquid = parse_tag(organization.slug)
       rendered = liquid.render
@@ -41,19 +45,16 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
   end
 
   context "when used outside Organization context" do
-    let(:article_source) { create(:article) }
-
     it "raises an InvalidParseContext error" do
       expect do
-        parse_tag(organization.slug, { source: article_source, user: nil })
+        parse_tag(organization.slug, { source: Article.new, user: nil })
       end.to raise_error(LiquidTags::Errors::InvalidParseContext)
     end
   end
 
   describe "limit option" do
     it "limits the number of members returned" do
-      5.times do
-        user = create(:user)
+      members.each do |user|
         create(:organization_membership, organization: organization, user: user, type_of_user: "member")
       end
       liquid = parse_tag("#{organization.slug} limit=3")
@@ -62,8 +63,7 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
     end
 
     it "defaults to 50 members" do
-      2.times do
-        user = create(:user)
+      members.first(2).each do |user|
         create(:organization_membership, organization: organization, user: user, type_of_user: "member")
       end
       liquid = parse_tag(organization.slug)
@@ -91,20 +91,14 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
   end
 
   describe "role option" do
-    let!(:admin_user) do
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
-      user
-    end
-    let!(:member_user) do
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "member")
-      user
-    end
-    let!(:guest_user) do
-      user = create(:user)
-      create(:organization_membership, organization: organization, user: user, type_of_user: "guest")
-      user
+    let(:admin_user) { members[0] }
+    let(:member_user) { members[1] }
+    let(:guest_user) { members[2] }
+
+    before do
+      create(:organization_membership, organization: organization, user: admin_user, type_of_user: "admin")
+      create(:organization_membership, organization: organization, user: member_user, type_of_user: "member")
+      create(:organization_membership, organization: organization, user: guest_user, type_of_user: "guest")
     end
 
     it "does not expose membership roles through filtering" do
@@ -134,9 +128,9 @@ RSpec.describe OrgTeamTag, type: :liquid_tag do
 
   describe "combined options" do
     it "applies limit without filtering by role even when a non-admin sorts first" do
-      member = create(:user, badge_achievements_count: 10)
+      member = members[0].tap { |u| u.update_columns(badge_achievements_count: 10) }
       create(:organization_membership, organization: organization, user: member, type_of_user: "member")
-      admin = create(:user, badge_achievements_count: 1)
+      admin = members[1].tap { |u| u.update_columns(badge_achievements_count: 1) }
       create(:organization_membership, organization: organization, user: admin, type_of_user: "admin")
 
       liquid = parse_tag("#{organization.slug} role=admins limit=1")

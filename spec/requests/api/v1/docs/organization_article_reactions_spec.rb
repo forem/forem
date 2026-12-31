@@ -1,17 +1,31 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Api::V1::Docs::OrganizationArticleReactions" do
+  let_it_be(:organization) do
+    RequestStore.clear!
+    create(:organization)
+  end
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:unauthorized_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
+  let_it_be(:unauthorized_api_secret) { create(:api_secret, user: unauthorized_user) }
+  let_it_be(:membership) do
+    create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
+  end
+  let_it_be(:article) do
+    create(:article, organization: organization, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:reaction) { create(:reaction, reactable: article, user: reactor) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:user) { create(:user) }
-  let(:"api-key") { create(:api_secret, user: user).secret }
-  let(:organization) { create(:organization) }
+  let(:"api-key") { api_secret.secret }
   let(:organization_id) { organization.id }
 
   before do
-    create(:organization_membership, organization: organization, user: user, type_of_user: "admin")
-    create(:reaction, reactable: create(:article, organization: organization))
     FeatureFlag.enable(:org_article_reactions, FeatureFlag::Actor[organization])
   end
 
@@ -63,7 +77,7 @@ RSpec.describe "Api::V1::Docs::OrganizationArticleReactions" do
       end
 
       response "401", "Organization admin access or feature access required" do
-        let(:"api-key") { create(:api_secret).secret }
+        let(:"api-key") { unauthorized_api_secret.secret }
         run_test!
       end
 

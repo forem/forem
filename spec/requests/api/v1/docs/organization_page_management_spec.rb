@@ -1,11 +1,16 @@
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Organization page management settings" do
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) do
+    create(:user, :single_resource_admin, :without_profile, resource: OrganizationPageManagement, profile_image: nil)
+  end
+  let_it_be(:api_secret) { create(:api_secret, user: user) }
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:id) { create(:organization).id }
-  let(:user) { create(:user, :single_resource_admin, resource: OrganizationPageManagement) }
-  let(:"api-key") { create(:api_secret, user: user).secret }
+  let(:id) { organization.id }
+  let(:"api-key") { api_secret.secret }
   let(:settings) { { bg_color_hex: "#123456" } }
 
   path "/api/organizations/{id}/page_management" do
@@ -50,7 +55,7 @@ RSpec.describe "Organization page management settings" do
       end
 
       response "403", "Field or role denied" do
-        let(:user) { create(:user) }
+        let(:"api-key") { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)).secret }
         run_test!
       end
 

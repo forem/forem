@@ -1,34 +1,37 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require Rails.root.join(
   "lib/data_update_scripts/20210722135549_profile_website_url_format.rb",
 )
 
 describe DataUpdateScripts::ProfileWebsiteUrlFormat do
-  let(:nil_profile) { create(:profile, website_url: nil) }
+  before_all { RequestStore.clear! }
+  let_it_be(:profile, refind: true) { create(:profile, user: create(:user, :without_profile, profile_image: nil)) }
+
+  let(:nil_profile) { make_profile_for(nil) }
   let(:invalid_profile) { make_profile_for("www.example.com") }
   let(:unfixable_profile) { make_profile_for("/local.html") }
   let(:email_profile) { make_profile_for("dan@forem.com") }
   let(:spacey_profile) { make_profile_for("  example.com  ") }
   let(:unparseable_profile) { make_profile_for("this will not parse") }
-  let(:empty_profile) { create(:profile, website_url: "") }
-  let(:valid_profile) { create(:profile, website_url: "https://www.example.com") }
+  let(:empty_profile) { make_profile_for("") }
+  let(:valid_profile) { make_profile_for("https://www.example.com") }
 
   def make_profile_for(website_url)
-    build(:profile, website_url: website_url).tap do |profile|
-      profile.save(validate: false)
-    end
+    profile.update_columns(website_url: website_url)
+    profile
   end
 
   it "does not modify profiles where website url is null" do
-    expect { described_class.new.run }.not_to change(nil_profile, :website_url)
+    expect { described_class.new.run }.not_to change { nil_profile.reload.website_url }
   end
 
   it "does not modify profiles where website url is empty" do
-    expect { described_class.new.run }.not_to change(empty_profile, :website_url)
+    expect { described_class.new.run }.not_to change { empty_profile.reload.website_url }
   end
 
   it "does not modify profiles where website url is valid" do
-    expect { described_class.new.run }.not_to change(valid_profile, :website_url)
+    expect { described_class.new.run }.not_to change { valid_profile.reload.website_url }
   end
 
   it "prepends https:// to invalid urls to make a valid url from hostnames" do

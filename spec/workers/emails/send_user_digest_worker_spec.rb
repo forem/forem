@@ -1,15 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Emails::SendUserDigestWorker, type: :worker do
-  let(:worker) { subject }
-  let(:user) do
-    u = create(:user, :without_profile, profile_image: nil)
-    u.notification_setting.update_column(:email_digest_periodic, true)
-    u
+  let_it_be(:default_subforem) do
+    RequestStore.clear!
+    create(:subforem, domain: "default.test")
   end
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:tag)    { create(:tag) }
-  let(:default_subforem) { build_stubbed(:subforem, domain: "default.test") }
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, profile_image: nil).tap do |u|
+      u.notification_setting.update_column(:email_digest_periodic, true)
+    end
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag, refind: true)    { create(:tag) }
+  let_it_be(:hot_articles, refind: true) do
+    create_list(:article, 3, user_id: author.id, subforem_id: default_subforem.id,
+                             public_reactions_count: 20, score: 20,
+                             tag_list: [tag.name], with_main_image: false)
+  end
+
+  let(:worker) { subject }
   let(:mailer)           { double }
   let(:message_delivery) { double }
   let(:stubbed_author)   { build_stubbed(:user, :without_profile, profile_image: nil) }
@@ -74,8 +84,6 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
         allow(ApplicationRecord).to receive(:with_synchronous_commit_off).and_call_original
         user.follow(author)
         user.follow(tag)
-        create_list(:article, 3, user_id: author.id, public_reactions_count: 20, score: 20,
-                                 tag_list: [tag.name], with_main_image: false)
 
         worker.perform(user.id)
 
@@ -140,7 +148,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
       end
 
       context "when there's a preferred paired billboard" do
-        let!(:bb_1) do
+        let_it_be(:bb_1, refind: true) do
           create(
             :billboard,
             placement_area: "digest_first",
@@ -149,7 +157,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
             organization: nil,
           )
         end
-        let!(:paired_bb) do
+        let_it_be(:paired_bb, refind: true) do
           create(
             :billboard,
             placement_area: "digest_second",
@@ -159,7 +167,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
             organization: nil,
           )
         end
-        let!(:other_bb) do
+        let_it_be(:other_bb, refind: true) do
           create(
             :billboard,
             placement_area: "digest_second",
@@ -235,7 +243,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
       end
 
       context "with missing per-article AI summaries" do
-        let(:article) do
+        let_it_be(:article, refind: true) do
           create(:article, user_id: author.id, public_reactions_count: 30, score: 30,
                            ai_summary: nil, ai_summary_generated_at: nil, with_tags: false, with_main_image: false)
         end
@@ -296,9 +304,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
         let(:feed_config) { create(:feed_config) }
 
         it "creates FeedEvent impressions and refreshes counters through committed feedback" do
-          articles = create_list(:article, 3, user_id: author.id, public_reactions_count: 20,
-                                              score: 20, with_tags: false, with_main_image: false)
-          stub_collector_articles(articles, feed_config_id: feed_config.id)
+          stub_collector_articles(hot_articles, feed_config_id: feed_config.id)
           allow(FeedEvents::BulkUpsert).to receive(:call).and_call_original
           allow(FeedEvents::FeedbackWorker).to receive(:perform_async) do |ids|
             FeedEvents::FeedbackWorker.new.perform(ids)
@@ -324,7 +330,7 @@ RSpec.describe Emails::SendUserDigestWorker, type: :worker do
           events = FeedEvent.where(feed_config_id: feed_config.id, category: "impression")
           expect(events.count).to eq(3)
           expect(events.pluck(:article_id, :article_position)).to match_array(
-            articles.map.with_index(1) { |article, position| [article.id, position] },
+            hot_articles.map.with_index(1) { |article, position| [article.id, position] },
           )
         end
       end

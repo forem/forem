@@ -1,11 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CommunityLeaders::PruneInactive, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:base_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:inactivity_days) { Settings::UserExperience.community_leader_inactivity_days }
   let(:long_ago) { (inactivity_days + 1).days.ago }
 
-  def stale_leader(level = :community_leader_level_1, **activity)
-    leader = create(:user, level)
+  def appoint_leader(user = base_user, level = :community_leader_level_1)
+    user.add_role(level)
+    user
+  end
+
+  def stale_leader(level = :community_leader_level_1, user: base_user, **activity)
+    leader = appoint_leader(user, level)
     leader.update_columns(created_at: long_ago, **User::ACTIVITY_TIMESTAMP_KEYS
       .index_with { nil }.symbolize_keys.merge(activity))
     backdate_roles(leader, long_ago)
@@ -29,7 +39,7 @@ RSpec.describe CommunityLeaders::PruneInactive, type: :service do
   end
 
   it "reports how many leaders it pruned" do
-    2.times { stale_leader }
+    [base_user, second_user].each { |u| stale_leader(user: u) }
 
     expect(described_class.call.pruned_count).to eq(2)
   end
@@ -59,7 +69,7 @@ RSpec.describe CommunityLeaders::PruneInactive, type: :service do
   end
 
   it "spares a newly appointed leader with no activity history" do
-    leader = create(:user, :community_leader_level_1)
+    leader = appoint_leader
     leader.update_columns(User::ACTIVITY_TIMESTAMP_KEYS.index_with { nil }.symbolize_keys)
 
     described_class.call
@@ -68,7 +78,7 @@ RSpec.describe CommunityLeaders::PruneInactive, type: :service do
   end
 
   it "spares a long-dormant member recently appointed as leader" do
-    leader = create(:user, :community_leader_level_1)
+    leader = appoint_leader
     leader.update_columns(created_at: long_ago, **User::ACTIVITY_TIMESTAMP_KEYS
       .index_with { nil }.symbolize_keys.merge(last_sign_in_at: long_ago))
 
@@ -78,7 +88,7 @@ RSpec.describe CommunityLeaders::PruneInactive, type: :service do
   end
 
   it "prunes that same leader once the window has passed since appointment" do
-    leader = create(:user, :community_leader_level_1)
+    leader = appoint_leader
     leader.update_columns(created_at: long_ago, **User::ACTIVITY_TIMESTAMP_KEYS
       .index_with { nil }.symbolize_keys.merge(last_sign_in_at: long_ago))
     backdate_roles(leader, long_ago)

@@ -1,8 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "PollTextResponses", type: :request do
-  let(:user) { create(:user) }
-  let(:poll) { create(:poll, :text_input) }
+RSpec.describe "PollTextResponses" do
+  before_all { RequestStore.clear! }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:poll, refind: true) { create(:poll, :text_input, article: nil) }
 
   before do
     sign_in user
@@ -20,7 +22,7 @@ RSpec.describe "PollTextResponses", type: :request do
         end.to change(PollTextResponse, :count).by(1)
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
         expect(json_response["message"]).to eq("Text response submitted successfully")
       end
@@ -37,7 +39,7 @@ RSpec.describe "PollTextResponses", type: :request do
         end.not_to change(PollTextResponse, :count)
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
       end
 
@@ -51,7 +53,7 @@ RSpec.describe "PollTextResponses", type: :request do
         end.not_to change(PollTextResponse, :count)
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
       end
 
@@ -68,7 +70,7 @@ RSpec.describe "PollTextResponses", type: :request do
         end.to change(PollTextResponse, :count).by(1)
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
         expect(json_response["message"]).to eq("Text response submitted successfully")
 

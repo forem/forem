@@ -4,7 +4,7 @@ FactoryBot.define do
   factory :badge do
     sequence(:title) { |n| "#{Faker::Book.title}-#{n}" }
     description { Faker::Lorem.sentence }
-    badge_image { Rack::Test::UploadedFile.new(image_path, "image/jpeg") }
+    badge_image { CarrierWave::SanitizedFile.new(image_path) }
     allow_multiple_awards { false }
   end
 end

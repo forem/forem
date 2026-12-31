@@ -1,15 +1,23 @@
 require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
-require "requests/shared_examples/featured_api_article"
 
+# Api::V0::ArticlesController and Api::V1::ArticlesController share Api::ArticlesController.
+# Shared pagination, API_PER_PAGE_MAX, /me filtering/ordering, and /search depth-limit matrices live in
+# spec/requests/api/v1/articles_spec.rb; V0 covers routing, Warning headers, V0 auth, and V0 views.
 RSpec.describe "Api::V0::Articles" do
   let_it_be(:default_user, refind: true) do
     RequestStore.clear!
     create(:user, profile_image: nil)
   end
+  let_it_be(:api_user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:api_secret, refind: true) { create(:api_secret, user: api_user) }
   let_it_be(:organization, refind: true) { create(:organization) }
   let_it_be(:tag, refind: true) { Tag.find_by(name: "discuss") || create(:tag, name: "discuss") }
-  let(:article) { create(:article, featured: true, tags: "discuss") }
+  let_it_be(:featured_article, refind: true) do
+    create(:article, user: default_user, featured: true, tags: "discuss", with_main_image: false)
+  end
+  let(:user) { api_user }
+  let(:article) { featured_article }
   let(:new_article) { create(:article) }
 
   def create(name, *traits, **options)
@@ -33,15 +41,6 @@ RSpec.describe "Api::V0::Articles" do
     return Array.new(amount) { create(name, *traits, **options) } if %i[user api_secret article].include?(name)
 
     super
-  end
-
-  shared_context "with an API secret" do
-    let_it_be(:api_user, refind: true) do
-      RequestStore.clear!
-      create(:user, profile_image: nil)
-    end
-    let_it_be(:api_secret, refind: true) { create(:api_secret, user: api_user) }
-    let(:user) { api_user }
   end
 
   def stub_flare_tag
@@ -69,8 +68,6 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles" do
-    include_context "with a featured API article"
-
     it "returns CORS headers" do
       origin = "http://example.com"
       get api_articles_path, headers: { origin: origin }
@@ -170,6 +167,8 @@ RSpec.describe "Api::V0::Articles" do
         get api_articles_path
 
         expect(response.media_type).to eq("application/json")
+        expect(controller).to be_a(Api::V0::ArticlesController)
+        expect(response.headers["Warning"]).to include("V0 (beta) API")
         expect(response.parsed_body.size).to eq(1)
         response_article = response.parsed_body.first
         expect(response_article["tag_list"]).to be_a Array
@@ -185,14 +184,6 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body.size).to eq(0)
       end
 
-      it "supports pagination" do
-        create_list(:article, 2, featured: true)
-        get api_articles_path, params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path, params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
-      end
-
       it "rejects requests with page greater than 1000 without an API key" do
         get api_articles_path, params: { page: 1001 }
         expect(response).to have_http_status(:unauthorized)
@@ -202,8 +193,6 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "allows requests with page greater than 1000 with a valid API key" do
-        user = create(:user)
-        api_secret = create(:api_secret, user: user)
         get api_articles_path, params: { page: 1001 }, headers: { "api-key" => api_secret.secret }
         expect(response).to have_http_status(:ok)
       end
@@ -225,8 +214,6 @@ RSpec.describe "Api::V0::Articles" do
       end
 
       it "allows requests whose pagination offset exceeds 30000 with a valid API key" do
-        user = create(:user)
-        api_secret = create(:api_secret, user: user)
         get "/api/articles/latest", params: { page: 32, per_page: 1000 }, headers: { "api-key" => api_secret.secret }
         expect(response).to have_http_status(:ok)
       end
@@ -248,14 +235,6 @@ RSpec.describe "Api::V0::Articles" do
         create(:article, user: article.user, organization: organization)
         get api_articles_path(username: organization.slug)
         expect(response.parsed_body.size).to eq(1)
-      end
-
-      it "supports pagination" do
-        create_list(:article, 2, user: article.user)
-        get api_articles_path(username: article.user.username), params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path(username: article.user.username), params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
       end
 
       it "sets the correct edge caching surrogate key" do
@@ -285,14 +264,6 @@ RSpec.describe "Api::V0::Articles" do
 
         get api_articles_path(tag: tag.name)
         expect(response.parsed_body.size).to eq(0)
-      end
-
-      it "supports pagination" do
-        create_list(:article, 2, tags: "discuss")
-        get api_articles_path(tag: article.tag_list.first), params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path(tag: article.tag_list.first), params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
       end
 
       it "sets the correct edge caching surrogate key" do
@@ -415,17 +386,6 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body.size).to eq(1)
       end
 
-      it "supports pagination" do
-        old_articles = create_list(:article, 2, featured: true)
-        old_articles.each do |old_article|
-          old_article.update_column(:published_at, 10.days.ago)
-        end
-        get api_articles_path(top: "11"), params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path(top: "11"), params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
-      end
-
       it "sets the correct edge caching surrogate key" do
         get api_articles_path(top: "7")
 
@@ -440,19 +400,6 @@ RSpec.describe "Api::V0::Articles" do
         article.update_columns(collection_id: collection.id)
         get api_articles_path(collection_id: collection.id)
         expect(response.parsed_body[0]["collection_id"]).to eq collection.id
-      end
-
-      it "supports pagination" do
-        collection = create(:collection, user: article.user)
-        article.update_columns(collection_id: collection.id)
-        collection_articles = create_list(:article, 2, featured: true)
-        collection_articles.each do |collection_article|
-          collection_article.update_columns(collection_id: collection.id)
-        end
-        get api_articles_path(collection_id: collection.id), params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path(collection_id: collection.id), params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
       end
 
       it "sets the correct edge caching surrogate key" do
@@ -496,15 +443,6 @@ RSpec.describe "Api::V0::Articles" do
         expect(response.parsed_body).to be_empty
       end
 
-      it "supports pagination" do
-        create_list(:article, 2, tags: "discuss", public_reactions_count: 1, score: 1)
-
-        get api_articles_path(state: "fresh"), params: { page: 1, per_page: 2 }
-        expect(response.parsed_body.length).to eq(2)
-        get api_articles_path(state: "fresh"), params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
-      end
-
       it "sets the correct edge caching surrogate key" do
         article.update_columns(public_reactions_count: 1, score: 1)
 
@@ -521,16 +459,6 @@ RSpec.describe "Api::V0::Articles" do
         get api_articles_path
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.first).to include("cover_image" => nil)
-      end
-
-      it "respects API_PER_PAGE_MAX limit set in ENV variable" do
-        allow(ApplicationConfig).to receive(:[]).and_return(nil)
-        allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
-        allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
-
-        create_list(:article, 3, tags: "discuss", public_reactions_count: 1, score: 1, published: true, featured: true)
-        get api_articles_path, params: { per_page: 10 }
-        expect(response.parsed_body.count).to eq(2)
       end
 
       it "matches the Jbuilder fallback bit-for-bit on V0 index including headers", :aggregate_failures do
@@ -606,8 +534,6 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/:id" do
-    include_context "with a featured API article"
-
     it "returns CORS headers" do
       origin = "http://example.com"
       get api_article_path(article.id), headers: { origin: origin }
@@ -709,8 +635,6 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/:username/:slug" do
-    include_context "with a featured API article"
-
     it "returns CORS headers" do
       origin = "http://example.com"
       get "/api/articles/#{article.username}/#{article.slug}", headers: { origin: origin }
@@ -821,8 +745,6 @@ RSpec.describe "Api::V0::Articles" do
     end
 
     context "when request is authenticated" do
-      include_context "with an API secret"
-
       let(:headers) { { "api-key" => api_secret.secret } }
 
       it "returns proper response specification" do
@@ -835,14 +757,6 @@ RSpec.describe "Api::V0::Articles" do
         get "/api/articles/me/published", headers: headers
         expect(response.media_type).to eq("application/json")
         expect(response).to have_http_status(:ok)
-      end
-
-      it "return only user's articles including markdown" do
-        create(:article, user: user)
-        create(:article)
-        get "/api/articles/me", headers: headers
-        expect(response.parsed_body.length).to eq(1)
-        expect(response.parsed_body[0]["body_markdown"]).not_to be_nil
       end
 
       it "matches the Jbuilder fallback bit-for-bit on V0 /me/all including headers", :aggregate_failures do
@@ -859,10 +773,12 @@ RSpec.describe "Api::V0::Articles" do
 
           create(:article, user: user, organization: organization, tags: "discuss", with_main_image: true)
           create(:article, user: user, published: false)
-          create(:article)
 
           get "/api/articles/me/all", headers: headers
           expect(response).to have_http_status(:ok)
+          expect(controller).to be_a(Api::V0::ArticlesController)
+          expect(response.headers["Warning"]).to include("V0 (beta) API")
+          expect(response.parsed_body.length).to eq(2)
           expect(native_results.length).to eq(1)
           expect(native_results.first).to be_a(String)
           native_body = response.body
@@ -875,12 +791,6 @@ RSpec.describe "Api::V0::Articles" do
           expect(response.body).to eq(native_body)
           expect(response.headers["Cache-Control"]).to eq(native_cache)
         end
-      end
-
-      it "supports pagination" do
-        create_list(:article, 3, user: user)
-        get "/api/articles/me", headers: headers, params: { page: 2, per_page: 2 }
-        expect(response.parsed_body.length).to eq(1)
       end
 
       it "has correct keys in the response" do
@@ -910,46 +820,6 @@ RSpec.describe "Api::V0::Articles" do
         expect(articles_by_id[other_article.id]).not_to have_key("flare_tag")
       end
 
-      it "filters published vs unpublished articles across /me, /me/published, and /me/unpublished",
-         :aggregate_failures do
-        create(:article, published: false, published_at: nil, user: user)
-
-        get "/api/articles/me", headers: headers
-        expect(response.parsed_body.length).to eq(0)
-
-        get "/api/articles/me/published", headers: headers
-        expect(response.parsed_body.length).to eq(0)
-
-        get "/api/articles/me/unpublished", headers: headers
-        expect(response.parsed_body.length).to eq(1)
-      end
-
-      it "orders unpublished articles by reverse order when asking for unpublished articles" do
-        older = create(:article, published: false, published_at: nil, user: user)
-        newer = nil
-        Timecop.travel(1.day.from_now) do
-          newer = create(:article, published: false, published_at: nil, user: user)
-        end
-        get "/api/articles/me/unpublished", headers: headers
-        expected_order = response.parsed_body.map.pluck("id")
-        expect(expected_order).to eq([newer.id, older.id])
-      end
-
-      it "puts unpublished articles at the top when asking for all articles" do
-        create(:article, user: user)
-        create(:article, published: false, published_at: nil, user: user)
-        get "/api/articles/me/all", headers: headers
-        expected_order = response.parsed_body.pluck("published")
-        expect(expected_order).to eq([false, true])
-      end
-
-      it "correctly returns reading time in minutes" do
-        user_article = create(:article, user: user)
-
-        get "/api/articles/me", headers: headers
-        expect(response.parsed_body.first["reading_time_minutes"]).to eq(user_article.reading_time)
-      end
-
       it "preloads user, profile, and organization before rendering" do
         user_article = create(:article, user: user)
         user_article.update_columns(organization_id: organization.id)
@@ -972,8 +842,6 @@ RSpec.describe "Api::V0::Articles" do
       post api_articles_path, params: { article: params }.to_json, headers: headers
       response
     end
-
-    include_context "with an API secret"
 
     let(:headers) { { "api-key" => api_secret.secret, "content-type" => "application/json" } }
     let(:params) { {} }
@@ -1321,8 +1189,6 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "PUT /api/articles/:id" do
-    include_context "with an API secret"
-
     let_it_be(:article, refind: true) do
       RequestStore.clear!
       create(:article, user: api_user, published: false, published_at: nil, with_tags: false, with_main_image: false)
@@ -1372,10 +1238,9 @@ RSpec.describe "Api::V0::Articles" do
       # Shared Api::ArticlesController#update and Articles::Updater matrices are covered in
       # spec/requests/api/v1/articles_spec.rb and spec/services/articles/updater_spec.rb.
       it "returns not found if the article does not belong to the user" do
-        article = create(:article, user: default_user)
         headers = { "api-key" => api_secret.secret, "content-type" => "application/json" }
         params = { article: { title: "foobar" } }.to_json
-        put "/api/articles/#{article.id}", params: params, headers: headers
+        put "/api/articles/#{featured_article.id}", params: params, headers: headers
         expect(response).to have_http_status(:not_found)
       end
 
@@ -1450,8 +1315,6 @@ RSpec.describe "Api::V0::Articles" do
   end
 
   describe "GET /api/articles/search" do
-    include_context "with a featured API article"
-
     it "returns CORS headers" do
       origin = "http://example.com"
       get "/api/articles/search", headers: { origin: origin }
@@ -1486,6 +1349,8 @@ RSpec.describe "Api::V0::Articles" do
         article.update_columns(organization_id: organization.id, main_image: "https://example.com/cover.png")
         get "/api/articles/search"
         expect(response).to have_http_status(:ok)
+        expect(controller).to be_a(Api::V0::ArticlesController)
+        expect(response.headers["Warning"]).to include("V0 (beta) API")
         expect(native_results.length).to eq(1)
         single_native_body = response.body
         single_native_keys = response.headers["surrogate-key"].split.to_set
@@ -1548,42 +1413,6 @@ RSpec.describe "Api::V0::Articles" do
       end
     end
 
-    it "supports pagination" do
-      create_list(:article, 2)
-      get "/api/articles/search", params: { page: 1, per_page: 2 }
-      expect(response.parsed_body.length).to eq(2)
-      get "/api/articles/search", params: { page: 2, per_page: 2 }
-      expect(response.parsed_body.length).to eq(1)
-    end
-
-    it "rejects requests with page greater than 1000 without an API key" do
-      get "/api/articles/search", params: { page: 1001 }
-      expect(response).to have_http_status(:unauthorized)
-      expect(response.parsed_body["error"]).to eq("Page depth limited to 1000 without an API key")
-    end
-
-    it "allows requests with page greater than 1000 with a valid API key" do
-      user = create(:user)
-      api_secret = create(:api_secret, user: user)
-      get "/api/articles/search", params: { page: 1001 }, headers: { "api-key" => api_secret.secret }
-      expect(response).to have_http_status(:ok)
-    end
-
-    it "rejects requests whose pagination offset exceeds 30000 without an API key", :aggregate_failures do
-      get "/api/articles/search", params: { page: 32, per_page: 1000 }
-      expect(response).to have_http_status(:unauthorized)
-      expect(response.parsed_body["error"]).to eq("Pagination offset limited to 30000 without an API key")
-      expect(response.headers["Cache-Control"]).to eq("no-store")
-      expect(response.headers["Surrogate-Control"]).to eq("no-store")
-    end
-
-    it "allows requests whose pagination offset exceeds 30000 with a valid API key" do
-      user = create(:user)
-      api_secret = create(:api_secret, user: user)
-      get "/api/articles/search", params: { page: 32, per_page: 1000 }, headers: { "api-key" => api_secret.secret }
-      expect(response).to have_http_status(:ok)
-    end
-
     it "returns flare tag in the response" do
       stub_flare_tag
       get "/api/articles/search"
@@ -1599,16 +1428,6 @@ RSpec.describe "Api::V0::Articles" do
 
         get "/api/articles/search"
         expect(response).to have_http_status(:ok)
-      end
-
-      it "respects API_PER_PAGE_MAX limit set in ENV variable" do
-        allow(ApplicationConfig).to receive(:[]).and_return(nil)
-        allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("http://")
-        allow(ApplicationConfig).to receive(:[]).with("API_PER_PAGE_MAX").and_return(2)
-
-        create_list(:article, 3, tags: "discuss", public_reactions_count: 1, score: 1, published: true, featured: true)
-        get "/api/articles/search", params: { per_page: 10 }
-        expect(response.parsed_body.count).to eq(2)
       end
     end
   end

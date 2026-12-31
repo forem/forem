@@ -1,6 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe URL, type: :lib do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_subforem) { create(:subforem, domain: "community.example.com") }
+  let_it_be(:blog_org) { create(:organization, custom_domain: "blog.example.com") }
+
   before do
     allow(ApplicationConfig).to receive(:[]).and_call_original
     allow(ApplicationConfig).to receive(:[]).with("APP_PROTOCOL").and_return("https://")
@@ -150,6 +157,15 @@ RSpec.describe URL, type: :lib do
   end
 
   describe ".article" do
+    let_it_be(:plain_article) do
+      create(:article, user: author, path: "/username1/slug", with_tags: false, with_main_image: false)
+    end
+    let_it_be(:custom_domain_org) { create(:organization, custom_domain: "org.custom.dev", slug: "myorg") }
+    let_it_be(:org_article) do
+      create(:article, user: author, organization: custom_domain_org, slug: "my-org-post",
+                       with_tags: false, with_main_image: false)
+    end
+
     let(:article) { build(:article, path: "/username1/slug") }
 
     it "returns the correct URL for an article" do
@@ -157,33 +173,26 @@ RSpec.describe URL, type: :lib do
     end
 
     it "does not raise MissingAttributeError when article is queried without organization_id" do
-      created_article = create(:article, path: "/username1/slug")
-      partial_article = Article.select(:id, :path).find(created_article.id)
+      partial_article = Article.select(:id, :path).find(plain_article.id)
 
       expect { described_class.article(partial_article) }.not_to raise_error
-      expect(described_class.article(partial_article)).to eq("https://dev.to#{created_article.path}")
+      expect(described_class.article(partial_article)).to eq("https://dev.to#{plain_article.path}")
     end
 
     it "handles organization custom domain when present for anonymous users" do
-      org = create(:organization, custom_domain: "org.custom.dev", slug: "myorg")
-      org_article = create(:article, organization: org, slug: "my-org-post")
-      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[org])
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[custom_domain_org])
 
       expect(described_class.article(org_article, user_signed_in: false)).to eq("https://org.custom.dev/my-org-post")
     end
 
     it "returns the dev.to platform path for signed-in users" do
-      org = create(:organization, custom_domain: "org.custom.dev", slug: "myorg")
-      org_article = create(:article, organization: org, slug: "my-org-post")
-      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[org])
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[custom_domain_org])
 
       expect(described_class.article(org_article, user_signed_in: true)).to eq("https://dev.to/myorg/my-org-post")
     end
 
     it "returns the dev.to platform path when RequestStore indicates user is signed in" do
-      org = create(:organization, custom_domain: "org.custom.dev", slug: "myorg")
-      org_article = create(:article, organization: org, slug: "my-org-post")
-      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[org])
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[custom_domain_org])
 
       RequestStore.store[:user_signed_in] = true
       expect(described_class.article(org_article)).to eq("https://dev.to/myorg/my-org-post")
@@ -192,12 +201,10 @@ RSpec.describe URL, type: :lib do
     end
 
     it "returns the custom domain path when signed in but browsing directly on the custom domain" do
-      org = create(:organization, custom_domain: "org.custom.dev", slug: "myorg")
-      org_article = create(:article, organization: org, slug: "my-org-post")
-      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[org])
+      FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor[custom_domain_org])
 
       RequestStore.store[:user_signed_in] = true
-      RequestStore.store[:custom_domain_org] = org
+      RequestStore.store[:custom_domain_org] = custom_domain_org
       expect(described_class.article(org_article)).to eq("https://org.custom.dev/my-org-post")
     ensure
       RequestStore.store[:user_signed_in] = nil
@@ -205,8 +212,7 @@ RSpec.describe URL, type: :lib do
     end
 
     it "uses the default app domain instead of an inactive subforem domain when Subforem.disabled_by_env? is true" do
-      inactive_subforem = create(:subforem, domain: "inactive.dev.to")
-      subforem_article = build(:article, path: "/username1/slug", subforem_id: inactive_subforem.id)
+      subforem_article = build(:article, path: "/username1/slug", subforem_id: shared_subforem.id)
       allow(Subforem).to receive(:disabled_by_env?).and_return(true)
 
       expect(described_class.article(subforem_article)).to eq("https://dev.to/username1/slug")
@@ -243,11 +249,10 @@ RSpec.describe URL, type: :lib do
     end
 
     context "when a subforem context is set" do
-      let(:subforem) { create(:subforem, domain: "community.example.com") }
-
       before do
-        RequestStore.store[:subforem_id] = subforem.id
-        allow(Subforem).to receive(:cached_id_to_domain_hash).and_return({ subforem.id => subforem.domain })
+        RequestStore.store[:subforem_id] = shared_subforem.id
+        allow(Subforem).to receive(:cached_id_to_domain_hash)
+          .and_return({ shared_subforem.id => shared_subforem.domain })
       end
 
       after do
@@ -260,50 +265,38 @@ RSpec.describe URL, type: :lib do
     end
 
     context "when an organization is passed" do
-      let(:organization) { create(:organization, custom_domain: "blog.example.com") }
+      it "returns the custom domain URL when the org_custom_domain feature flag is enabled" do
+        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(blog_org))
 
-      context "when the org_custom_domain feature flag is enabled" do
-        before do
-          FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
-        end
-
-        it "returns the custom domain URL" do
-          expect(described_class.user(organization)).to eq("https://blog.example.com")
-        end
+        expect(described_class.user(blog_org)).to eq("https://blog.example.com")
       end
 
-      context "when the org_custom_domain feature flag is disabled" do
-        before do
-          FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(organization))
-        end
+      it "returns the default app domain URL when the org_custom_domain feature flag is disabled" do
+        FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(blog_org))
 
-        it "returns the default app domain URL" do
-          expect(described_class.user(organization)).to eq("https://dev.to/#{organization.slug}")
-        end
+        expect(described_class.user(blog_org)).to eq("https://dev.to/#{blog_org.slug}")
       end
     end
   end
 
   describe ".organization" do
-    let(:organization) { create(:organization, custom_domain: "blog.example.com") }
-
     context "when the org_custom_domain feature flag is enabled" do
       before do
-        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(organization))
+        FeatureFlag.enable(:org_custom_domain, FeatureFlag::Actor.new(blog_org))
       end
 
       it "returns the custom domain URL" do
-        expect(described_class.organization(organization)).to eq("https://blog.example.com")
+        expect(described_class.organization(blog_org)).to eq("https://blog.example.com")
       end
     end
 
     context "when the org_custom_domain feature flag is disabled" do
       before do
-        FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(organization))
+        FeatureFlag.disable(:org_custom_domain, FeatureFlag::Actor.new(blog_org))
       end
 
       it "returns the default app domain URL" do
-        expect(described_class.organization(organization)).to eq("https://dev.to/#{organization.slug}")
+        expect(described_class.organization(blog_org)).to eq("https://dev.to/#{blog_org.slug}")
       end
     end
   end
@@ -348,7 +341,7 @@ RSpec.describe URL, type: :lib do
     # names in these specs.
     it "returns the correct URL for an image name with no host" do
       image_url_regex = %r{
-        #{ApplicationConfig["APP_PROTOCOL"]} # https://
+        #{ApplicationConfig['APP_PROTOCOL']} # https://
         #{Settings::General.app_domain}/            # dev.to
         assets/                              # assets/ directory
         #{image_name}-                       # social-media-cover

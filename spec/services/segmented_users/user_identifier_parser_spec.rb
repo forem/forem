@@ -1,11 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SegmentedUsers::UserIdentifierParser do
+  before_all { RequestStore.clear! }
+
   # Keep Alice in the database even when only Bob and Charlie should match.
-  let!(:alice) { create_user(:with_newsletters, username: "alice", email: "alice@example.com") }
-  let(:bob) { create_user(:with_newsletters, username: "bob", email: "bob@example.com") }
-  let(:charlie) { create_user(:with_newsletters, username: "charlie", email: "charlie@example.com") }
-  let(:query_creator) { create_user }
+  let_it_be(:alice, refind: true) do
+    create(:user, :without_profile, :with_newsletters, profile_image: nil,
+                                                       username: "alice", email: "alice@example.com")
+  end
+  let_it_be(:bob, refind: true) do
+    create(:user, :without_profile, :with_newsletters, profile_image: nil,
+                                                       username: "bob", email: "bob@example.com")
+  end
+  let_it_be(:charlie, refind: true) do
+    create(:user, :without_profile, :with_newsletters, profile_image: nil,
+                                                       username: "charlie", email: "charlie@example.com")
+  end
+  let_it_be(:query_creator, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def create_user(*traits, **attributes)
     create(:user, :without_profile, *traits, profile_image: nil, **attributes)

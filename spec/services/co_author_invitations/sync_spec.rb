@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CoAuthorInvitations::Sync, type: :service do
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: author, with_tags: false, with_main_image: false) }
-  let(:follower) { create_follower }
-  let(:other_follower) { create_follower }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:follower, refind: true) { create_follower }
+  let_it_be(:other_follower, refind: true) { create_follower }
 
   def create_follower
     create(:user, :without_profile, profile_image: nil).tap { |user| user.follow(author) }
@@ -137,7 +141,7 @@ RSpec.describe CoAuthorInvitations::Sync, type: :service do
 
     it "rejects more than the maximum number of invitees", :aggregate_failures do
       limit = CoAuthorInvitation::MAX_PER_ARTICLE
-      invitees = Array.new(limit + 1) { create_follower }
+      invitees = [follower, other_follower] + Array.new(limit - 1) { create_follower }
       result = described_class.new(article, invitees.map(&:id))
 
       expect(result.prepare).to be(false)

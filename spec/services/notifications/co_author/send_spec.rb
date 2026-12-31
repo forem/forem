@@ -1,11 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::CoAuthor::Send, type: :service do
-  let(:author)    { create(:user) }
-  let(:co_author) { create(:user) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:co_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_co_author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, published: true, co_author_ids: [co_author.id],
+                     with_tags: false, with_main_image: false)
+  end
+  let_it_be(:unpublished_article, refind: true) do
+    create(:article, user: author, published: false, co_author_ids: [co_author.id],
+                     with_tags: false, with_main_image: false)
+  end
 
-  def co_authored_article(co_authors: [co_author], published: true)
-    create(:article, user: author, published: published, co_author_ids: co_authors.map(&:id))
+  def co_authored_article(published: true)
+    published ? article : unpublished_article
   end
 
   def co_author_notifications(article)
@@ -40,7 +53,6 @@ RSpec.describe Notifications::CoAuthor::Send, type: :service do
   end
 
   it "only notifies co-authors who do not have a notification yet" do
-    second_co_author = create(:user)
     article = co_authored_article
     described_class.call(article)
 
@@ -79,7 +91,6 @@ RSpec.describe Notifications::CoAuthor::Send, type: :service do
   end
 
   it "handles nil co_author_ids safely" do
-    article = create(:article, user: author, published: true)
     article.update_columns(co_author_ids: nil)
 
     expect { described_class.call(article.reload) }.not_to raise_error
@@ -87,13 +98,13 @@ RSpec.describe Notifications::CoAuthor::Send, type: :service do
   end
 
   it "does nothing when there are no co-authors" do
-    article = create(:article, user: author, published: true)
+    article.update_columns(co_author_ids: [])
 
-    expect { described_class.call(article) }.not_to change(Notification, :count)
+    expect { described_class.call(article.reload) }.not_to change(Notification, :count)
   end
 
   context "with co-authors who joined by invitation" do
-    let(:article) { create(:article, user: author, published: true) }
+    before { article.update_columns(co_author_ids: []) }
 
     it "skips co-authors who accepted after the post was published" do
       article.update_columns(published_at: 1.day.ago)

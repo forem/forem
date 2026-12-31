@@ -1,45 +1,53 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Concepts::DailyMetricsWorker, type: :worker do
-  let!(:concept) { create(:concept) }
-  let!(:article) do
-    art = create(:article, published: true)
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:concept, refind: true) { create(:concept) }
+  let_it_be(:article, refind: true) do
+    art = create(:article, user: author, published: true, with_tags: false, with_main_image: false)
     art.update_column(:published_at, 1.day.ago)
     art
   end
-  let!(:membership_article) { create(:concept_membership, concept: concept, record: article) }
-
-  let!(:comment_mapped) do
-    com = create(:comment)
+  let_it_be(:unmapped_article, refind: true) do
+    create(:article, user: author, published: true, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment_mapped, refind: true) do
+    com = create(:comment, user: author, commentable: unmapped_article)
     com.update_column(:created_at, 1.day.ago)
     com
   end
-  let!(:membership_comment) { create(:concept_membership, concept: concept, record: comment_mapped) }
 
-  before do
+  before_all do
+    create(:concept_membership, concept: concept, record: article)
+    create(:concept_membership, concept: concept, record: comment_mapped)
+
     # Add page views for yesterday
-    create(:page_view, article: article, counts_for_number_of_views: 10, created_at: 1.day.ago)
-    create(:page_view, article: article, counts_for_number_of_views: 5, created_at: 1.day.ago)
+    create(:page_view, article: article, user: reactor, counts_for_number_of_views: 10, created_at: 1.day.ago)
+    create(:page_view, article: article, user: reactor, counts_for_number_of_views: 5, created_at: 1.day.ago)
 
     # Add reactions for yesterday:
     # 2 on the article
-    create(:reaction, reactable: article, category: "like", created_at: 1.day.ago)
-    create(:reaction, reactable: article, category: "unicorn", created_at: 1.day.ago)
+    create(:reaction, reactable: article, user: reactor, category: "like", created_at: 1.day.ago)
+    create(:reaction, reactable: article, user: reactor, category: "unicorn", created_at: 1.day.ago)
     # 1 on the mapped comment
-    create(:reaction, reactable: comment_mapped, category: "like", created_at: 1.day.ago)
+    create(:reaction, reactable: comment_mapped, user: reactor, category: "like", created_at: 1.day.ago)
 
     # Add comment for yesterday:
     # 1 under the mapped article (not directly mapped itself)
-    create(:comment, commentable: article, created_at: 1.day.ago)
+    create(:comment, commentable: article, user: reactor, created_at: 1.day.ago)
 
     # Add page view for today to make sure yesterday's query doesn't capture it
-    create(:page_view, article: article, counts_for_number_of_views: 100, created_at: Time.current)
+    create(:page_view, article: article, user: reactor, counts_for_number_of_views: 100, created_at: Time.current)
   end
 
   it "aggregates metrics for yesterday and computes popularity score" do
-    expect {
+    expect do
       described_class.new.perform
-    }.to change(ConceptDailyMetric, :count).by(1)
+    end.to change(ConceptDailyMetric, :count).by(1)
 
     metric = ConceptDailyMetric.last
     expect(metric.concept).to eq(concept)
@@ -76,14 +84,14 @@ RSpec.describe Concepts::DailyMetricsWorker, type: :worker do
 
   it "bails out cleanly on an invalid date string format" do
     allow(Rails.logger).to receive(:error)
-    expect {
+    expect do
       described_class.new.perform("invalid-date-format")
-    }.not_to change(ConceptDailyMetric, :count)
+    end.not_to change(ConceptDailyMetric, :count)
 
     expect(Rails.logger).to have_received(:error).with(/invalid date_str/)
   end
 
-  it "aggregates independently across multiple concepts, shared articles, and inactive concepts" do
+  it "aggregates independently across multiple concepts, shared articles, and inactive concepts", :aggregate_failures do
     other_concept = create(:concept)
     inactive_concept = create(:concept)
     create(:concept_membership, concept: other_concept, record: article)
@@ -115,7 +123,7 @@ RSpec.describe Concepts::DailyMetricsWorker, type: :worker do
     original_created_at = 2.hours.ago.change(usec: 0)
     metric.update_column(:created_at, original_created_at)
 
-    create(:page_view, article: article, counts_for_number_of_views: 5, created_at: 1.day.ago)
+    create(:page_view, article: article, user: reactor, counts_for_number_of_views: 5, created_at: 1.day.ago)
     described_class.new.perform
 
     metric.reload

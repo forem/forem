@@ -1,9 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::AppealAssessor do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let(:appeal) { create(:flag_appeal, user: user, appealable: article, reason: "False positive on code snippet.") }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:appeal, refind: true) do
+    create(:flag_appeal, user: user, appealable: article, reason: "False positive on code snippet.")
+  end
   let(:assessor) { described_class.new(appeal) }
 
   describe "#evaluate" do
@@ -109,9 +115,9 @@ RSpec.describe Ai::AppealAssessor do
       end
 
       it "escapes closing tags in the user's appeal statement" do
-        injected_appeal = create(:flag_appeal, user: user, appealable: article, reason: injection)
+        appeal.update!(reason: injection)
 
-        prompt = captured_prompt { described_class.new(injected_appeal).evaluate }
+        prompt = captured_prompt { assessor.evaluate }
 
         expect(prompt.scan("</user_appeal_statement>").size).to eq(1)
         expect(prompt).to include("&lt;/user_appeal_statement&gt;")
@@ -139,7 +145,8 @@ RSpec.describe Ai::AppealAssessor do
         6.times do |i|
           org = create(:organization, name: "Org #{i}")
           create(:organization_membership, user: user, organization: org, type_of_user: "member")
-          create(:article, user: user, published: true).update_columns(canonical_url: "https://host#{i}.example.com/post")
+          create(:article, user: user, published: true, with_tags: false, with_main_image: false)
+            .update_columns(canonical_url: "https://host#{i}.example.com/post")
         end
         article.update_columns(canonical_url: "http://[::1:bad url")
 
@@ -157,8 +164,10 @@ RSpec.describe Ai::AppealAssessor do
 
       it "excludes private drafts and scheduled posts from canonical hosts", :aggregate_failures do
         article.update_columns(canonical_url: "https://public.example.com/post")
-        create(:article, user: user, published: false).update_columns(canonical_url: "https://draft.example.com/post")
-        create(:article, user: user, published: true, published_at: 1.day.from_now)
+        create(:article, user: user, published: false, with_tags: false, with_main_image: false)
+          .update_columns(canonical_url: "https://draft.example.com/post")
+        create(:article, user: user, published: true, published_at: 1.day.from_now,
+                         with_tags: false, with_main_image: false)
           .update_columns(canonical_url: "https://scheduled.example.com/post")
 
         prompt = captured_prompt { assessor.evaluate }
@@ -184,7 +193,7 @@ RSpec.describe Ai::AppealAssessor do
       it "caps canonical URL scans without running an unbounded count query" do
         stub_const("Ai::AppealAssessor::CANONICAL_URL_SCAN_LIMIT", 2)
         3.times do |idx|
-          extra = create(:article, user: user, published: true)
+          extra = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
           extra.update_columns(canonical_url: "https://cap#{idx}.example.com/post")
         end
 

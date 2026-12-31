@@ -1,20 +1,65 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Sitemaps" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  # Keep score at -1 so the shared author is excluded from /sitemap-users*.xml (`score > -1`).
+  let_it_be(:user, refind: true) { create(:user, score: -1) }
+
+  def insert_articles(amount, *traits, **options)
+    now = Time.current.utc
+    published_at = traits.include?(:past) && options[:past_published_at] ? options[:past_published_at].utc : now
+    author = options[:user] || user
+    path_prefix = (options[:organization]&.slug || author.username).downcase
+    token = SecureRandom.hex(4)
+
+    rows = Array.new(amount) do |i|
+      slug = "sitemap-article-#{token}-#{i}"
+      {
+        user_id: author.id,
+        organization_id: options[:organization]&.id,
+        subforem_id: options.fetch(:subforem_id, RequestStore.store[:subforem_id]),
+        title: "Sitemap Article #{token} #{i}",
+        slug: slug,
+        path: "/#{path_prefix}/#{slug}",
+        published: true,
+        published_at: published_at,
+        last_comment_at: published_at,
+        score: options.fetch(:score, 0),
+        created_at: now,
+        updated_at: now
+      }
+    end
+
+    ids = Article.insert_all!(rows, returning: %i[id]).rows.flatten
+    Article.where(id: ids).order(:id).to_a
+  end
+
+  def fast_article_insert?(traits, options)
+    !options[:use_factory] &&
+      (traits - %i[past]).empty? &&
+      (options.keys - %i[user organization subforem_id score past_published_at]).empty?
+  end
 
   def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+    if name == :user
+      user_traits = ([:without_profile] + traits).uniq
+      return super(:user, *user_traits, profile_image: nil, **options)
+    end
 
     if name == :article
-      options[:user] ||= user
-      options[:with_tags] = false unless options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
+      return insert_articles(1, *traits, **options).first if fast_article_insert?(traits, options)
+
+      options = options.except(:use_factory)
     end
-    super
+
+    super(name, *traits, **options)
   end
 
   def create_list(name, amount, *traits, **options)
+    return insert_articles(amount, *traits, **options) if name == :article && fast_article_insert?(traits, options)
+
     Array.new(amount) { create(name, *traits, **options) }
   end
 
@@ -156,9 +201,21 @@ RSpec.describe "Sitemaps" do
   end
 
   context "when requested on a custom domain organization" do
-    let(:organization) { create(:organization, custom_domain: "blog.mlh.com") }
-    let(:org_article) { create(:article, organization: organization, score: 10) }
-    let(:other_article) { create(:article, score: 10) }
+    let_it_be(:organization, refind: true) { create(:organization, custom_domain: "blog.mlh.com") }
+    let_it_be(:org_article, refind: true) do
+      create(
+        :article,
+        user: user,
+        organization: organization,
+        score: 10,
+        with_tags: false,
+        with_main_image: false,
+        use_factory: true,
+      )
+    end
+    let_it_be(:other_article, refind: true) do
+      create(:article, user: user, score: 10, with_tags: false, with_main_image: false, use_factory: true)
+    end
 
     before do
       allow(Settings::General).to receive(:app_domain).and_return("forem.com")

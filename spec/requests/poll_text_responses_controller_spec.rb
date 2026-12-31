@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "PollText-responsesController", type: :request do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey, allow_resubmission: true) }
-  let(:poll) { create(:poll, survey: survey, type_of: :text_input) }
+RSpec.describe "PollText-responsesController" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:survey, refind: true) { create(:survey, allow_resubmission: true) }
+  let_it_be(:poll, refind: true) { create(:poll, survey: survey, type_of: :text_input) }
 
   before do
     sign_in user
@@ -19,10 +23,9 @@ RSpec.describe "PollText-responsesController", type: :request do
               session_start: 1
             }
           }
-        end.to change { PollTextResponse.count }.by(1)
+        end.to change(PollTextResponse, :count).by(1)
 
         expect(response).to have_http_status(:ok)
-        json_response = JSON.parse(response.body)
 
         text_response = PollTextResponse.last
         expect(text_response.user).to eq(user)
@@ -43,7 +46,7 @@ RSpec.describe "PollText-responsesController", type: :request do
               session_start: 2
             }
           }
-        end.to change { PollTextResponse.count }.by(1)
+        end.to change(PollTextResponse, :count).by(1)
 
         expect(response).to have_http_status(:ok)
 
@@ -94,9 +97,8 @@ RSpec.describe "PollText-responsesController", type: :request do
     end
 
     context "when poll belongs to a survey with resubmission not allowed" do
-      let(:survey) { create(:survey, allow_resubmission: false) }
-
       before do
+        survey.update!(allow_resubmission: false)
         # Create a response to complete the survey
         create(:poll_text_response, user: user, poll: poll, text_content: "First response", session_start: 1)
       end
@@ -109,16 +111,20 @@ RSpec.describe "PollText-responsesController", type: :request do
               session_start: 2
             }
           }
-        end.not_to change { PollTextResponse.count }
+        end.not_to change(PollTextResponse, :count)
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
       end
     end
 
     context "when poll does not belong to a survey" do
-      let(:poll) { create(:poll, article: create(:article), type_of: :text_input) }
+      let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:article, refind: true) do
+        create(:article, user: author, with_tags: false, with_main_image: false)
+      end
+      let_it_be(:poll, refind: true) { create(:poll, article: article, type_of: :text_input) }
 
       it "creates or updates response using old behavior" do
         expect do
@@ -127,7 +133,7 @@ RSpec.describe "PollText-responsesController", type: :request do
               text_content: "Test response"
             }
           }
-        end.to change { PollTextResponse.count }.by(1)
+        end.to change(PollTextResponse, :count).by(1)
 
         expect(response).to have_http_status(:ok)
 
@@ -148,7 +154,7 @@ RSpec.describe "PollText-responsesController", type: :request do
         }
 
         expect(response).to have_http_status(:success)
-        json_response = JSON.parse(response.body)
+        json_response = response.parsed_body
         expect(json_response["success"]).to be true
 
         # Verify the original response is unchanged

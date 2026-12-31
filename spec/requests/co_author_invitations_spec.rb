@@ -1,19 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "CoAuthorInvitations" do
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author) }
-  let(:invitee) { create(:user) }
+  let_it_be(:author, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: author) }
+  let_it_be(:invitee, refind: true) { create(:user) }
 
   describe "GET /co_author_invitations/candidates" do
-    let(:follower) { create(:user, name: "Ada Follower", username: "ada_follower") }
-    let(:stranger) { create(:user, name: "Ada Stranger", username: "ada_stranger") }
-
-    before do
-      follower.follow(author)
-      stranger
-      sign_in author
+    let_it_be(:follower) do
+      create(:user, name: "Ada Follower", username: "ada_follower").tap { |user| user.follow(author) }
     end
+    let_it_be(:stranger) { create(:user, name: "Ada Stranger", username: "ada_stranger") }
+
+    before { sign_in author }
 
     it "is not found while the feature is disabled" do
       expect { get candidates_co_author_invitations_path, params: { search: "ada" } }
@@ -46,7 +48,7 @@ RSpec.describe "CoAuthorInvitations" do
   end
 
   describe "PATCH /co_author_invitations/:id/accept" do
-    let(:invitation) { create(:co_author_invitation, article: article, user: invitee) }
+    let_it_be(:invitation, refind: true) { create(:co_author_invitation, article: article, user: invitee) }
 
     it "credits the invitee and returns to their notifications", :aggregate_failures do
       sign_in invitee

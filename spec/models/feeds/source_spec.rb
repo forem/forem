@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Feeds::Source do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:other_user, refind: true) { create(:user) }
+  let_it_be(:org, refind: true) { create(:organization) }
 
   before do
     allow(Feeds::ValidateUrl).to receive(:call).and_return(true)
@@ -15,11 +21,11 @@ RSpec.describe Feeds::Source do
   end
 
   describe "enums" do
-    it {
-      is_expected.to define_enum_for(:status)
+    it "defines the status enum" do
+      expect(described_class.new).to define_enum_for(:status)
         .with_values(healthy: 0, degraded: 1, failing: 2, inactive: 3)
         .with_prefix(:feed)
-    }
+    end
   end
 
   describe "validations" do
@@ -36,8 +42,8 @@ RSpec.describe Feeds::Source do
     end
 
     it "allows same URL for different users" do
-      create(:feed_source, feed_url: "https://example.com/feed.xml")
-      other = build(:feed_source, feed_url: "https://example.com/feed.xml")
+      create(:feed_source, user: user, feed_url: "https://example.com/feed.xml")
+      other = build(:feed_source, user: other_user, feed_url: "https://example.com/feed.xml")
       expect(other).to be_valid
     end
 
@@ -48,8 +54,6 @@ RSpec.describe Feeds::Source do
   end
 
   describe "organization validation" do
-    let(:org) { create(:organization) }
-
     it "requires user to be a member of the organization" do
       source = build(:feed_source, user: user, organization: org)
       expect(source).not_to be_valid
@@ -71,8 +75,7 @@ RSpec.describe Feeds::Source do
   end
 
   describe "author validation" do
-    let(:org) { create(:organization) }
-    let(:author) { create(:user) }
+    let(:author) { other_user }
 
     it "allows self as author without org" do
       source = build(:feed_source, user: user, author_user_id: user.id)
@@ -140,8 +143,8 @@ RSpec.describe Feeds::Source do
 
   describe "#effective_author" do
     it "returns author when set" do
-      source = build(:feed_source, :with_author)
-      expect(source.effective_author).to eq(source.author)
+      source = build(:feed_source, user: user, author: other_user)
+      expect(source.effective_author).to eq(other_user)
     end
 
     it "falls back to user when no author set" do
@@ -178,7 +181,7 @@ RSpec.describe Feeds::Source do
     describe ".active" do
       it "excludes inactive sources" do
         active = create(:feed_source, user: user)
-        create(:feed_source, :inactive, user: create(:user))
+        create(:feed_source, :inactive, user: other_user)
         expect(described_class.active).to include(active)
         expect(described_class.active.count).to eq(1)
       end

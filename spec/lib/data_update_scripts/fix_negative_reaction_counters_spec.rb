@@ -1,9 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require Rails.root.join(
   "lib/data_update_scripts/fix_negative_reaction_counters.rb",
 )
 
 RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:reactor_two, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_articles, refind: true) do
+    create_list(:article, 5, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) { create(:comment, commentable: shared_articles.first, user: author) }
+
+  let(:article) { shared_articles.first }
+
   # Use let blocks instead of constants to avoid leaky declarations
   let(:articles_constraint) { "check_articles_public_reactions_count_non_negative" }
   let(:comments_constraint) { "check_comments_public_reactions_count_non_negative" }
@@ -56,8 +69,7 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "fixes negative public_reactions_count on articles" do
     with_disabled_articles_constraint do
-      article = create(:article)
-      create(:reaction, reactable: article, category: "like")
+      create(:reaction, user: reactor, reactable: article, category: "like")
       set_counter_value(article, -5)
       add_constraint_not_valid(:articles, articles_constraint, "public_reactions_count >= 0")
 
@@ -71,8 +83,7 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "fixes negative public_reactions_count on comments" do
     with_disabled_comments_constraint do
-      comment = create(:comment)
-      create(:reaction, reactable: comment, category: "like")
+      create(:reaction, user: reactor, reactable: comment, category: "like")
       set_counter_value(comment, -3)
       add_constraint_not_valid(:comments, comments_constraint, "public_reactions_count >= 0")
 
@@ -85,8 +96,7 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
   end
 
   it "does not modify articles with correct positive counts" do
-    article = create(:article)
-    create(:reaction, reactable: article, category: "like")
+    create(:reaction, user: reactor, reactable: article, category: "like")
     article.reload
     original_count = article.public_reactions_count
 
@@ -98,7 +108,6 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "handles articles with zero reactions correctly" do
     with_disabled_articles_constraint do
-      article = create(:article)
       set_counter_value(article, -1)
       add_constraint_not_valid(:articles, articles_constraint, "public_reactions_count >= 0")
 
@@ -111,7 +120,6 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "handles comments with zero reactions correctly" do
     with_disabled_comments_constraint do
-      comment = create(:comment)
       set_counter_value(comment, -2)
       add_constraint_not_valid(:comments, comments_constraint, "public_reactions_count >= 0")
 
@@ -124,7 +132,7 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "processes multiple affected records in batches" do
     with_disabled_articles_constraint do
-      articles = create_list(:article, 5)
+      articles = shared_articles
       articles.each { |article| set_counter_value(article, -1) }
       add_constraint_not_valid(:articles, articles_constraint, "public_reactions_count >= 0")
 
@@ -139,7 +147,6 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "fixes negative previous_public_reactions_count on articles" do
     with_disabled_prev_constraint do
-      article = create(:article)
       article.class.where(id: article.id).update_all(previous_public_reactions_count: -10)
       article.reload
       expect(article.previous_public_reactions_count).to eq(-10)
@@ -153,11 +160,11 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
   it "handles mixed negative values correctly in same batch" do
     with_disabled_articles_constraint do
-      articles = create_list(:article, 3)
+      articles = shared_articles.first(3)
 
       # Create different reaction states
-      create_list(:reaction, 2, reactable: articles[0], category: "like")
-      create(:reaction, reactable: articles[1], category: "like")
+      [reactor, reactor_two].each { |u| create(:reaction, user: u, reactable: articles[0], category: "like") }
+      create(:reaction, user: reactor, reactable: articles[1], category: "like")
       # articles[2] has no reactions
 
       # Set different negative values
@@ -189,15 +196,12 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
 
     def execute_in_separate_connection(sql)
       # Use a separate connection pool checkout to isolate transaction state
-      connection_config = ActiveRecord::Base.connection_db_config
       ActiveRecord::Base.connection_pool.with_connection do |conn|
         conn.execute(sql)
       end
     end
 
     it "prevents inserting negative values via raw SQL after constraint is validated" do
-      article = create(:article)
-
       error_raised = false
       begin
         # Use raw connection to test constraint outside RSpec transaction
@@ -216,8 +220,6 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
     end
 
     it "prevents negative previous_public_reactions_count via raw SQL" do
-      article = create(:article)
-
       error_raised = false
       begin
         ActiveRecord::Base.connection.execute("SAVEPOINT constraint_test")
@@ -235,8 +237,6 @@ RSpec.describe DataUpdateScripts::FixNegativeReactionCounters do
     end
 
     it "prevents negative public_reactions_count on comments via raw SQL" do
-      comment = create(:comment)
-
       error_raised = false
       begin
         ActiveRecord::Base.connection.execute("SAVEPOINT constraint_test")

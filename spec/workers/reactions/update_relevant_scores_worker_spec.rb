@@ -1,11 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe Reactions::UpdateRelevantScoresWorker, throttled_call: true, type: :worker do
+RSpec.describe Reactions::UpdateRelevantScoresWorker, :throttled_call, type: :worker do
   describe "#perform" do
-    let(:article) { create(:article) }
-    let(:reaction) { create(:reaction, reactable: article) }
-    let(:comment) { create(:comment, commentable: article) }
-    let(:comment_reaction) { create(:reaction, reactable: comment) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:reactor) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+    let_it_be(:reaction, refind: true) { create(:reaction, reactable: article, user: reactor) }
+    let_it_be(:comment, refind: true) { create(:comment, commentable: article, user: author) }
+    let_it_be(:comment_reaction, refind: true) { create(:reaction, reactable: comment, user: reactor) }
     let(:worker) { subject }
 
     it "kicks off point update if article" do
@@ -34,7 +39,7 @@ RSpec.describe Reactions::UpdateRelevantScoresWorker, throttled_call: true, type
     end
 
     it "recalculates score if reactable is User" do
-      user = create(:user)
+      user = create(:user, :without_profile, profile_image: nil)
       reaction.update_columns(category: "vomit", reactable_id: user.id, reactable_type: "User", points: -50)
       worker.perform(reaction.id)
       expect(user.reload.score).to be < -1

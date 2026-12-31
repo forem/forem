@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
-  let(:user) { create(:user) }
-  let(:second_user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:feed) { described_class.new(user: user, number_of_articles: 100, page: 1) }
   let(:article) do
     create(:article, :past, past_published_at: 1.week.ago, user: user, main_image: "https://example.com/article.png")
@@ -26,14 +29,26 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
   end
 
   describe "#featured_story_and_default_home_feed" do
+    let_it_be(:article) do
+      create(:article, :past, past_published_at: 1.week.ago, user: user,
+                              main_image: "https://example.com/article.png", with_tags: false)
+    end
+    let_it_be(:hot_story, refind: true) do
+      create(:article, :past, hotness_score: 1000, score: 1000, past_published_at: 3.hours.ago,
+                              user: second_user, main_image: "https://example.com/hot.png", with_tags: false)
+    end
+    let_it_be(:old_story) do
+      create(:article, :past, past_published_at: 3.days.ago, user: user, with_tags: false, with_main_image: false)
+    end
+    let_it_be(:low_scoring_article) do
+      create(:article, score: -1000, user: user, with_tags: false, with_main_image: false)
+    end
+
     before do
       allow(Settings::UserExperience).to receive(:home_feed_minimum_score).and_return(0)
     end
 
     it "returns a featured article and applies score, favorite, and featured rules", :aggregate_failures do
-      article
-      hot_story
-      low_scoring_article
       min_score_article = create(:article, score: 0, user: user)
       favorited_low_score_article = create(:article, score: -100, favorited_by_user: second_user,
                                                      favorited_at: Time.current, user: user)
@@ -49,10 +64,6 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
 
     context "when user logged in" do
       it "includes published stories and excludes blocked authors from featured selection", :aggregate_failures do
-        article
-        hot_story
-        old_story
-
         _featured_story, stories = feed.featured_story_and_default_home_feed(user_signed_in: true)
         expect(stories).to include(old_story, article, hot_story)
 
@@ -103,9 +114,12 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
   end
 
   describe "#default_home_feed" do
+    let_it_be(:old_story) do
+      create(:article, :past, past_published_at: 3.days.ago, user: user, with_tags: false, with_main_image: false)
+    end
+
     it "returns eligible stories for both signed-out and signed-in users", :aggregate_failures do
       article
-      old_story
       low_scoring_article
       new_story = create(:article, :past, past_published_at: 10.minutes.ago, score: 10, user: user)
 
@@ -120,7 +134,6 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
 
     context "when experiment is running" do
       it "works with every variant" do
-        old_story
         # Basic test to see that these all work.
         %i[base
            base_with_more_articles
@@ -148,10 +161,10 @@ RSpec.describe Articles::Feeds::LargeForemExperimental, type: :service do
   end
 
   describe "#rank_and_sort_articles" do
-    let(:user) { build_stubbed(:user) }
-    let(:article1) { build_stubbed(:article, with_tags: false, with_main_image: false) }
-    let(:article2) { build_stubbed(:article, with_tags: false, with_main_image: false) }
-    let(:article3) { build_stubbed(:article, with_tags: false, with_main_image: false) }
+    let(:user) { build_stubbed(:user, :without_profile, profile_image: nil) }
+    let(:article1) { build_stubbed(:article, user: user, with_tags: false, with_main_image: false) }
+    let(:article2) { build_stubbed(:article, user: user, with_tags: false, with_main_image: false) }
+    let(:article3) { build_stubbed(:article, user: user, with_tags: false, with_main_image: false) }
     let(:articles) { [article1, article2, article3] }
 
     context "when number of articles specified" do

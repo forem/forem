@@ -1,6 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "GithubRepos" do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    omniauth_mock_github_payload
+    create(:user, :without_profile, :with_identity, identities: ["github"], profile_image: nil)
+  end
+  let_it_be(:non_github_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   let(:fake_github_client) do
     Class.new(Github::OauthClient) do
       def repositories(*_args); end
@@ -8,7 +16,6 @@ RSpec.describe "GithubRepos" do
       def repository(name); end
     end
   end
-  let(:user) { create(:user, :with_identity, identities: ["github"]) }
   # Using explicit name attributes soordering in controller is stable
   let(:repo1) { build(:github_repo, user: user, name: "A", featured: false) }
   let(:repo2) { build(:github_repo, user: user, name: "B", featured: true) }
@@ -54,8 +61,7 @@ RSpec.describe "GithubRepos" do
       end
 
       it "returns unauthorized if the user not has authenticated through GitHub" do
-        user = create(:user)
-        sign_in user
+        sign_in non_github_user
 
         expect do
           get github_repos_path, headers: headers
@@ -84,15 +90,10 @@ RSpec.describe "GithubRepos" do
         expect(response.parsed_body["error"]).to include("Your account was suspended")
       end
 
-      it "returns 200 on success" do
+      it "returns 200 and repositories with the correct JSON representation", :aggregate_failures do
         get github_repos_path, headers: headers
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns repositories with the correct JSON representation" do
-        get github_repos_path, headers: headers
-
         response_repo1, response_repo2 = response.parsed_body
         expect(response_repo1["name"]).to eq(repo1.name)
         expect(response_repo1["fork"]).to eq(repo1.fork)
@@ -117,12 +118,19 @@ RSpec.describe "GithubRepos" do
 
     let(:github_repo) { stubbed_github_repos.first.to_h }
 
-    it "returns 200 and json response on success" do
-      params = { github_repo: github_repo.to_json }
-      post update_or_create_github_repos_path(params), headers: headers
+    it "returns 200 JSON and toggles the repo between featured and unfeatured", :aggregate_failures do
+      github_repo[:featured] = true
+      post update_or_create_github_repos_path(github_repo: github_repo.to_json), headers: headers
 
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("application/json")
+      expect(response.parsed_body["featured"]).to be(true)
+
+      github_repo[:featured] = false
+      post update_or_create_github_repos_path(github_repo: github_repo.to_json), headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["featured"]).to be(false)
     end
 
     it "returns 404 if no repository is found" do
@@ -141,22 +149,6 @@ RSpec.describe "GithubRepos" do
         post update_or_create_github_repos_path(params), headers: headers
         expect(user.reload.github_repos_updated_at.to_i > previous_date.to_i).to be(true)
       end
-    end
-
-    it "allows the repo to be featured" do
-      github_repo[:featured] = true
-      params = { github_repo: github_repo.to_json }
-      post update_or_create_github_repos_path(params), headers: headers
-
-      expect(response.parsed_body["featured"]).to be(true)
-    end
-
-    it "allows the repo to be unfeatured" do
-      github_repo[:featured] = false
-      params = { github_repo: github_repo.to_json }
-      post update_or_create_github_repos_path(params), headers: headers
-
-      expect(response.parsed_body["featured"]).to be(false)
     end
   end
 end

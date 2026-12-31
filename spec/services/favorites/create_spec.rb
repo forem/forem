@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Favorites::Create, type: :service do
-  let(:leader) { create(:user, :community_leader_level_1) }
-  let(:author) { create(:user) }
-  let(:article) { create(:article, user: author) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:leader, refind: true) do
+    create(:user, :community_leader_level_1, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
 
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
@@ -156,7 +163,7 @@ RSpec.describe Favorites::Create, type: :service do
       spender = create(:user, earned_favorites_count: 1)
       stale = Article.find(article.id)
       Article.where(id: article.id)
-        .update_all(favorited_by_user_id: create(:user).id, favorited_at: Time.current)
+        .update_all(favorited_by_user_id: leader.id, favorited_at: Time.current)
 
       result = described_class.call(favoritable: stale, user: spender)
 

@@ -1,9 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SyncLiquidEmbedReferencesWorker do
-  describe "#perform" do
-    let(:comment) { create(:comment, body_markdown: "Initial {% youtube dQw4w9WgXcQ %}") }
+  before_all { RequestStore.clear! }
 
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:base_article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment, refind: true) do
+    create(:comment, user: user, commentable: base_article, body_markdown: "Initial {% youtube dQw4w9WgXcQ %}")
+  end
+
+  describe "#perform" do
     it "synchronizes liquid embed definitions into the database safely" do
       LiquidEmbedReference.delete_all
 
@@ -24,8 +33,8 @@ RSpec.describe SyncLiquidEmbedReferencesWorker do
         ---
         {% youtube dQw4w9WgXcQ %}
       MARKDOWN
-      article = create(:article, body_markdown: body)
-      article.update_columns(score: 42, published: true, published_at: 2.days.ago)
+      article = base_article
+      article.update_columns(body_markdown: body, score: 42, published: true, published_at: 2.days.ago)
 
       described_class.new.perform("Article", article.id)
 
@@ -42,8 +51,8 @@ RSpec.describe SyncLiquidEmbedReferencesWorker do
         ---
         {% youtube abcdefghijk %}
       MARKDOWN
-      article = create(:article, body_markdown: body)
-      article.update_columns(score: 10, published: false, published_at: 1.day.ago)
+      article = base_article
+      article.update_columns(body_markdown: body, score: 10, published: false, published_at: 1.day.ago)
 
       described_class.new.perform("Article", article.id)
 
@@ -114,8 +123,8 @@ RSpec.describe SyncLiquidEmbedReferencesWorker do
     end
 
     it "skips DELETE queries when markdown has no embeds and no prior references exist" do
-      plain_comment = create(:comment, body_markdown: "Plain markdown without liquid tags")
-      LiquidEmbedReference.where(record: plain_comment).delete_all
+      comment.update_column(:body_markdown, "Plain markdown without liquid tags")
+      LiquidEmbedReference.where(record: comment).delete_all
 
       delete_queries = []
       callback = lambda do |*, payload|
@@ -124,7 +133,7 @@ RSpec.describe SyncLiquidEmbedReferencesWorker do
       end
 
       ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-        described_class.new.perform("Comment", plain_comment.id)
+        described_class.new.perform("Comment", comment.id)
       end
 
       expect(delete_queries).to be_empty
@@ -133,7 +142,7 @@ RSpec.describe SyncLiquidEmbedReferencesWorker do
     it "skips enqueuing SyncLiquidEmbedReferencesWorker on plain markdown without liquid tags" do
       allow(described_class).to receive(:perform_async)
 
-      plain_comment = create(:comment, body_markdown: "Just plain text")
+      plain_comment = create(:comment, user: user, commentable: base_article, body_markdown: "Just plain text")
       plain_comment.update!(body_markdown: "Still plain text")
 
       expect(described_class).not_to have_received(:perform_async)

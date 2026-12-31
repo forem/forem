@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe BillboardEvent do
   it { is_expected.to validate_inclusion_of(:category).in_array(described_class::VALID_CATEGORIES) }
@@ -6,17 +7,22 @@ RSpec.describe BillboardEvent do
   it { is_expected.to validate_inclusion_of(:context_type).in_array(described_class::VALID_CONTEXT_TYPES) }
 
   describe "#unique_on_user_if_type_of_conversion_category" do
-    let(:user) { create(:user) }
-    let(:billboard_event) { build(:billboard_event, category: "signup", user: user) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:billboard) { create(:billboard) }
+    let(:billboard_event) do
+      build(:billboard_event, category: "signup", user: user, billboard: build_stubbed(:billboard))
+    end
 
     it "adds an error if user has already converted a signup" do
-      create(:billboard_event, category: "signup", user: user)
+      create(:billboard_event, category: "signup", user: user, billboard: billboard)
       billboard_event.valid?
       expect(billboard_event.errors[:user_id]).to include("has already converted")
     end
 
     it "adds an error if user has already converted a conversion" do
-      create(:billboard_event, category: "conversion", user: user)
+      create(:billboard_event, category: "conversion", user: user, billboard: billboard)
       billboard_event.category = "conversion"
       billboard_event.valid?
       expect(billboard_event.errors[:user_id]).to include("has already converted")
@@ -30,8 +36,14 @@ RSpec.describe BillboardEvent do
   end
 
   describe "#only_recent_registrations" do
-    let(:user) { create(:user, registered_at: 2.days.ago) }
-    let(:billboard_event) { build(:billboard_event, category: "signup", user: user) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) do
+      create(:user, :without_profile, profile_image: nil, registered_at: 2.days.ago)
+    end
+    let(:billboard_event) do
+      build(:billboard_event, category: "signup", user: user, billboard: build_stubbed(:billboard))
+    end
 
     it "adds an error if user is not a recent registration" do
       billboard_event.valid?
@@ -47,11 +59,22 @@ RSpec.describe BillboardEvent do
 
   describe ".add_impression_seconds" do
     context "with an impression last updated 10 seconds ago" do
-      let(:user) { create(:user) }
-      let(:now) { Time.current }
-      let!(:event) do
-        create(:billboard_event, category: "impression", user: user, seconds_visible: 10, updated_at: 10.seconds.ago)
+      before_all { RequestStore.clear! }
+
+      let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+      let_it_be(:billboard) { create(:billboard) }
+      let_it_be(:event, refind: true) do
+        create(
+          :billboard_event,
+          category: "impression",
+          user: user,
+          billboard: billboard,
+          seconds_visible: 10,
+          updated_at: 10.seconds.ago,
+        )
       end
+      let(:now) { Time.current }
 
       it "adds 10 seconds, touches updated_at, and returns the updated row count" do
         expect(described_class.add_impression_seconds(id: event.id, user_id: user.id, now: now)).to eq(1)
@@ -67,7 +90,6 @@ RSpec.describe BillboardEvent do
       end
 
       it "does not update another user's event" do
-        other_user = create(:user)
         expect(described_class.add_impression_seconds(id: event.id, user_id: other_user.id)).to eq(0)
         expect(described_class.add_impression_seconds(id: event.id, user_id: nil)).to eq(0)
         expect(event.reload.seconds_visible).to eq(10)
@@ -92,10 +114,11 @@ RSpec.describe BillboardEvent do
       end
 
       it "sends synchronous_commit off and the UPDATE as a single statement" do
+        event_id = event.id
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
         ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-          described_class.add_impression_seconds(id: event.id, user_id: user.id)
+          described_class.add_impression_seconds(id: event_id, user_id: user.id)
         end
 
         expect(queries.size).to eq(1)
@@ -130,6 +153,62 @@ RSpec.describe BillboardEvent do
         expect(described_class.add_impression_seconds(id: 0, user_id: nil)).to eq(0)
         expect(connection.select_value("SHOW synchronous_commit")).to eq("on")
       end
+    end
+  end
+
+  describe ".create_with_async_commit" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:billboard) { create(:billboard) }
+
+    it "strips null bytes and invalid UTF-8 from user_agent and geolocation", :aggregate_failures do
+      event_id = described_class.create_with_async_commit(
+        {
+          billboard_id: billboard.id,
+          category: "impression",
+          context_type: "article",
+          user_agent: "Mozilla/5.0\u0000Firefox/78.0\u0000",
+          geolocation: "DE-\u0000BE"
+        },
+      )
+
+      expect(event_id).to be_present
+      event = described_class.find(event_id)
+      expect(event.user_agent).to eq("Mozilla/5.0Firefox/78.0")
+      expect(event.geolocation).to eq("DE-BE")
+
+      binary_event_id = described_class.create_with_async_commit(
+        {
+          billboard: billboard,
+          category: "impression",
+          context_type: "home",
+          user_agent: "caf\xC3\xA9\xFF\x00".b,
+          geolocation: "US\xFF\x00".force_encoding(Encoding::UTF_8)
+        },
+      )
+
+      expect(binary_event_id).to be_present
+      binary_event = described_class.find(binary_event_id)
+      expect(binary_event.user_agent).to eq("café")
+      expect(binary_event.geolocation).to eq("US")
+    end
+
+    it "strips null bytes on standard model creation without mutating caller strings", :aggregate_failures do
+      raw_ua = "Agent\u0000/1.0"
+      raw_geo = "US\u0000-NY"
+
+      event = described_class.create!(
+        billboard: billboard,
+        category: "impression",
+        context_type: "home",
+        user_agent: raw_ua,
+        geolocation: raw_geo,
+      )
+
+      expect(event.user_agent).to eq("Agent/1.0")
+      expect(event.geolocation).to eq("US-NY")
+      expect(raw_ua).to eq("Agent\u0000/1.0")
+      expect(raw_geo).to eq("US\u0000-NY")
     end
   end
 end

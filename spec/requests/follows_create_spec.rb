@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Follows #create" do
-  let(:current_user) { create(:user) }
-  let(:user) { create(:user) }
-  let(:tag) { create(:tag) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:current_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag) { create(:tag) }
   let(:headers) { { "Content-Type": "application/json", Accept: "application/json" } }
   let(:follow_payload) do
     {

@@ -1,6 +1,9 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::UsersQuery, type: :query do
+  before_all { RequestStore.clear! }
+
   def create(name, *traits, **options)
     return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
 
@@ -24,22 +27,22 @@ RSpec.describe Admin::UsersQuery, type: :query do
   describe ".call" do
     let(:org1) { create(:organization, name: "Org1") }
     let(:org2) { create(:organization, name: "Org2") }
+    let(:all_users) { [user10, user9, user8, user7, user6, user5, user4, user3, user2, user] }
 
-    let!(:user)  { create(:user, :trusted, name: "Greg", registered_at: "2020-05-06T13:09:47+0000") }
-    let!(:user2) { create(:user, :trusted, name: "Gregory", registered_at: "2020-05-08T13:09:47+0000") }
-    let!(:user3) { create(:user, :tag_moderator, name: "Paul", registered_at: "2020-05-10T13:09:47+0000") }
-    let!(:user4) { create(:user, :admin, name: "Susi", registered_at: "2020-10-05T13:09:47+0000") }
-    let!(:user5) { create(:user, :trusted, :admin, name: "Beth", registered_at: "2020-10-07T13:09:47+0000") }
-    let!(:user6) { create(:user, :super_admin, name: "Jean", registered_at: "2020-10-08T13:09:47+0000") }
-    let!(:user7) do
+    let_it_be(:user)  { create(:user, :trusted, name: "Greg", registered_at: "2020-05-06T13:09:47+0000") }
+    let_it_be(:user2) { create(:user, :trusted, name: "Gregory", registered_at: "2020-05-08T13:09:47+0000") }
+    let_it_be(:user3) { create(:user, :tag_moderator, name: "Paul", registered_at: "2020-05-10T13:09:47+0000") }
+    let_it_be(:user4) { create(:user, :admin, name: "Susi", registered_at: "2020-10-05T13:09:47+0000") }
+    let_it_be(:user5) { create(:user, :trusted, :admin, name: "Beth", registered_at: "2020-10-07T13:09:47+0000") }
+    let_it_be(:user6) { create(:user, :super_admin, name: "Jean", registered_at: "2020-10-08T13:09:47+0000") }
+    let_it_be(:user7) do
       create(:user, name: "Joanna", registered_at: "2020-12-05T13:09:47+0000").tap do |u|
         u.add_role(:single_resource_admin, DataUpdateScript)
       end
     end
-    let!(:user8) { create(:user, :comment_suspended, name: "Bob", registered_at: "2020-10-08T13:09:47+0000") }
-    let!(:user9) { create(:user, name: "Lucia",  registered_at: "2020-10-08T13:09:47+0000") }
-    let!(:user10) { create(:user, :warned, name: "Billie", registered_at: "2020-10-08T13:09:47+0000") }
-    let!(:all_users) { [user10, user9, user8, user7, user6, user5, user4, user3, user2, user] }
+    let_it_be(:user8) { create(:user, :comment_suspended, name: "Bob", registered_at: "2020-10-08T13:09:47+0000") }
+    let_it_be(:user9) { create(:user, name: "Lucia",  registered_at: "2020-10-08T13:09:47+0000") }
+    let_it_be(:user10) { create(:user, :warned, name: "Billie", registered_at: "2020-10-08T13:09:47+0000") }
 
     it "returns all users by default and filters by search, role, roles, statuses, joining dates, ids, and limit",
        :aggregate_failures do

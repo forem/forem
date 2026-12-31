@@ -1,42 +1,48 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe LinkedDomains::UpdateScoreWorker do
+  subject(:worker) { described_class.new }
+
   describe "#perform" do
-    before { Sidekiq::Testing.fake! }
+    before_all { RequestStore.clear! }
 
-    let!(:article1) { create(:article, score: 10) }
-    let!(:article2) { create(:article, score: 20) }
-    let!(:domain) { LinkedDomain.create!(host: "example.com", score_updated_at: 2.hours.ago) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article1) { create(:article, user: author, score: 10, with_tags: false, with_main_image: false) }
+    let_it_be(:article2) { create(:article, user: author, score: 20, with_tags: false, with_main_image: false) }
+    let_it_be(:domain, refind: true) { LinkedDomain.create!(host: "example.com", score_updated_at: 2.hours.ago) }
 
-    before do
+    before_all do
       WebpageReference.create!(record: article1, linked_domain: domain, url: "https://example.com/page1")
       WebpageReference.create!(record: article2, linked_domain: domain, url: "https://example.com/page2")
     end
 
+    before { Sidekiq::Testing.fake! }
+
     it "updates the net score of the domain" do
-      expect {
-        subject.perform(domain.id)
-      }.to change { domain.reload.net_score }.to(30)
+      expect do
+        worker.perform(domain.id)
+      end.to change { domain.reload.net_score }.to(30)
     end
 
     context "when multiple linked articles have the same score" do
-      let(:article3) { create(:article, score: 10) }
-      
+      let(:article3) { create(:article, user: author, score: 10, with_tags: false, with_main_image: false) }
+
       before do
         WebpageReference.create!(record: article3, linked_domain: domain, url: "https://example.com/page3")
       end
 
       it "includes both articles in the domain net_score" do
-        expect {
-          subject.perform(domain.id)
-        }.to change { domain.reload.net_score }.to(40) # 10 + 20 + 10
+        expect do
+          worker.perform(domain.id)
+        end.to change { domain.reload.net_score }.to(40) # 10 + 20 + 10
       end
     end
 
     it "updates the score_updated_at timestamp" do
-      expect {
-        subject.perform(domain.id)
-      }.to change { domain.reload.score_updated_at }
+      expect do
+        worker.perform(domain.id)
+      end.to change { domain.reload.score_updated_at }
     end
 
     context "when the domain was updated recently" do
@@ -45,26 +51,27 @@ RSpec.describe LinkedDomains::UpdateScoreWorker do
       end
 
       it "does not update the net_score immediately" do
-        expect {
-          subject.perform(domain.id)
-        }.not_to change { domain.reload.net_score }
+        expect do
+          worker.perform(domain.id)
+        end.not_to change { domain.reload.net_score }
       end
 
       it "reschedules itself for the end of the 1 hour window" do
-        expect(described_class).to receive(:perform_in).with(anything, domain.id) do |delay, _id|
-          expect(delay).to be_within(1.minute).of(50.minutes)
-        end
-        subject.perform(domain.id)
+        allow(described_class).to receive(:perform_in)
+
+        worker.perform(domain.id)
+
+        expect(described_class).to have_received(:perform_in).with(a_value_within(1.minute).of(50.minutes), domain.id)
       end
     end
 
     context "when score_updated_at is nil" do
-      let(:domain) { LinkedDomain.create!(host: "example.com", score_updated_at: nil) }
+      before { domain.update!(score_updated_at: nil) }
 
       it "updates the net score of the domain immediately" do
-        expect {
-          subject.perform(domain.id)
-        }.to change { domain.reload.net_score }.to(30)
+        expect do
+          worker.perform(domain.id)
+        end.to change { domain.reload.net_score }.to(30)
       end
     end
 
@@ -74,10 +81,12 @@ RSpec.describe LinkedDomains::UpdateScoreWorker do
       end
 
       it "skips the score recalculation entirely" do
-        expect(Article).not_to receive(:where)
-        expect {
-          subject.perform(domain.id)
-        }.not_to change { domain.reload.score_updated_at }
+        allow(Article).to receive(:where)
+
+        expect do
+          worker.perform(domain.id)
+        end.not_to change { domain.reload.score_updated_at }
+        expect(Article).not_to have_received(:where)
       end
     end
   end

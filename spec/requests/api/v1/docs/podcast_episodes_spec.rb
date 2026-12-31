@@ -1,14 +1,18 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 
 RSpec.describe "Api::V1::Docs::PodcastEpisodes" do
-  let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let!(:podcast) { create(:podcast, slug: "codenewbie") }
+  before_all { RequestStore.clear! }
 
-  before { create(:podcast_episode, podcast: podcast) }
+  let(:Accept) { "application/vnd.forem.api-v1+json" }
+
+  let_it_be(:podcast) { create(:podcast, slug: "codenewbie") }
+
+  before_all { create(:podcast_episode, podcast: podcast) }
 
   describe "GET /podcast_episodes" do
     path "/api/podcast_episodes" do

@@ -1,13 +1,30 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::PageViewUpdater do
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:published_article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:unpublished_article, refind: true) do
+    create(:article, user: author, published: false, published_at: nil, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:own_article, refind: true) do
+    create(:article, user: user, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:tagged_article, refind: true) do
+    create(:article, user: author, tags: "ruby, rails", with_main_image: false)
+  end
+
   describe "#call" do
     subject(:method_call) { described_class.call(article_id: article.id, user_id: user.id) }
 
-    let(:user) { create(:user) }
-
     context "when article published and written by another user" do
-      let!(:article) { create(:article, user: create(:user)) }
+      let(:article) { published_article }
 
       it "updates the existing page view without calling exists? twice on Article or creating duplicates" do
         page_view = create(:page_view, article: article, user: user, referrer: "https://example.com/")
@@ -36,7 +53,7 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when article is unpublished" do
-      let(:article) { create(:article, published: false, published_at: nil) }
+      let(:article) { unpublished_article }
 
       it "skips updating" do
         expect { method_call }.not_to change(PageView, :count)
@@ -44,7 +61,7 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when article written by given user" do
-      let(:article) { create(:article, user: user) }
+      let(:article) { own_article }
 
       it "skips updating" do
         expect { method_call }.not_to change(PageView, :count)
@@ -52,7 +69,7 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when time count equals EXTENDED_PAGEVIEW_NUMBER" do
-      let(:article) { create(:article, user: create(:user)) }
+      let(:article) { published_article }
 
       before do
         create(:page_view, article: article, user: user, referrer: "https://example.com/")
@@ -84,7 +101,7 @@ RSpec.describe Articles::PageViewUpdater do
     end
 
     context "when emitting the article_read CDP event" do
-      let(:article) { create(:article, user: create(:user), tags: "ruby, rails") }
+      let(:article) { tagged_article }
       let(:events) { [] }
 
       before do

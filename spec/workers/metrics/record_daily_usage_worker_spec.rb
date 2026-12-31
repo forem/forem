@@ -1,31 +1,33 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Metrics::RecordDailyUsageWorker, type: :worker do
-  let(:feedback_message) { create(:feedback_message, :abuse_report) }
-  let(:reaction) { create(:reaction, category: "vomit", user: user, reactable: first_article) }
-  let(:user) { create(:user, :trusted) }
-  let(:third_article) { create(:article, score: 38, nth_published_by_author: 3, comment_score: 2) }
-  let(:second_article) { create(:article, score: 5, nth_published_by_author: 2, comment_score: 0) }
-  let(:first_article) { create(:article, score: 15, nth_published_by_author: 1, comment_score: 25) }
-  let(:third_user) { create(:user, comments_count: 0) }
-  let(:second_user) { create(:user, comments_count: 2) }
-  let(:first_user) { create(:user, comments_count: 1) }
-
-  before do
-    feedback_message
-    reaction
-    user
-    third_article
-    second_article
-    first_article
-    third_user
-    second_user
-    first_user
+  let_it_be(:third_user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil, comments_count: 0)
+  end
+  let_it_be(:first_article, refind: true) do
+    create(:article, user: third_user, score: 15, nth_published_by_author: 1, comment_score: 25,
+                     with_tags: false, with_main_image: false)
   end
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
   describe "#perform" do
+    let_it_be(:user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+    let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil, comments_count: 2) }
+    let_it_be(:first_user, refind: true) { create(:user, :without_profile, profile_image: nil, comments_count: 1) }
+    let_it_be(:second_article, refind: true) do
+      create(:article, user: third_user, score: 5, nth_published_by_author: 2, comment_score: 0,
+                       with_tags: false, with_main_image: false)
+    end
+    let_it_be(:third_article, refind: true) do
+      create(:article, user: third_user, score: 38, nth_published_by_author: 3, comment_score: 2,
+                       with_tags: false, with_main_image: false)
+    end
+    let_it_be(:reaction) { create(:reaction, category: "vomit", user: user, reactable: first_article) }
+    let_it_be(:feedback_message) { create(:feedback_message, :abuse_report) }
+
     before do
       allow(ForemStatsClient).to receive(:count)
       described_class.new.perform
@@ -69,10 +71,10 @@ RSpec.describe Metrics::RecordDailyUsageWorker, type: :worker do
   end
 
   describe "weekly active days aggregation" do
-    let(:established_user) { create(:user, registered_at: 30.days.ago) }
-    let(:second_established_user) { create(:user, registered_at: 20.days.ago) }
-    let(:new_cohort_user) { create(:user, registered_at: 7.days.ago - 12.hours) }
-    let(:too_recent_user) { create(:user, registered_at: 2.days.ago) }
+    let(:established_user) { create(:user, :without_profile, profile_image: nil, registered_at: 30.days.ago) }
+    let(:second_established_user) { create(:user, :without_profile, profile_image: nil, registered_at: 20.days.ago) }
+    let(:new_cohort_user) { create(:user, :without_profile, profile_image: nil, registered_at: 7.days.ago - 12.hours) }
+    let(:too_recent_user) { create(:user, :without_profile, profile_image: nil, registered_at: 2.days.ago) }
 
     before do
       # established_user: 2 views on same day + 1 view 3 days ago => 2 distinct active days

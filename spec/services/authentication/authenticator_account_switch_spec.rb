@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Authentication::Authenticator, type: :service do
-  let(:current_user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:current_user, refind: true) { create(:user, :without_profile) }
+  let_it_be(:target, refind: true) { create(:user, :without_profile) }
 
   def mlh_payload(uid:, email:)
     OmniAuth::AuthHash.new(
@@ -21,7 +25,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
 
   context "when a different user is signed in and the incoming identity resolves elsewhere" do
     it "raises AccountSwitchConfirmation carrying the resolved target (exact verified email)" do
-      target = create(:user)
       payload = mlh_payload(uid: "core-switch-1", email: target.email)
 
       expect do
@@ -34,7 +37,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     it "raises AccountSwitchConfirmation carrying the resolved target (uid ownership)" do
-      target = create(:user)
       create(:identity, user: target, provider: "mlh", uid: "core-switch-2")
       payload = mlh_payload(uid: "core-switch-2", email: "nobody-else@example.com")
 
@@ -46,7 +48,6 @@ RSpec.describe Authentication::Authenticator, type: :service do
     end
 
     it "fails closed without attaching when the resolved account is suspended" do
-      target = create(:user)
       target.add_role(:suspended)
       payload = mlh_payload(uid: "core-switch-3", email: target.email)
 

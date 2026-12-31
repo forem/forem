@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::EnrichImageAttributes, type: :service do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   def assert_unchanged(article)
     previous_html = article.processed_html

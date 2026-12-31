@@ -1,11 +1,20 @@
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Organization directory metadata" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:shared_organization, refind: true) { create(:organization) }
+  let_it_be(:granted_user) do
+    create(:user, :single_resource_admin, :without_profile, resource: OrganizationDirectory, profile_image: nil)
+  end
+  let_it_be(:granted_api_secret) { create(:api_secret, user: granted_user) }
+  let_it_be(:regular_api_secret) { create(:api_secret, user: create(:user, :without_profile, profile_image: nil)) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:id) { create(:organization).id }
-  let(:user) { create(:user, :single_resource_admin, resource: OrganizationDirectory) }
-  let(:"api-key") { create(:api_secret, user: user).secret }
+  let(:id) { shared_organization.id }
+  let(:"api-key") { granted_api_secret.secret }
   let(:directory) { { directory_priority: 1 } }
 
   path "/api/organizations/{id}/directory" do
@@ -41,7 +50,7 @@ RSpec.describe "Organization directory metadata" do
       end
 
       response "403", "Field or role denied" do
-        let(:user) { create(:user) }
+        let(:"api-key") { regular_api_secret.secret }
         run_test!
       end
 
