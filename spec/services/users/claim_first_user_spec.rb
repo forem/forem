@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::ClaimFirstUser, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   def stored_setting_rows
     Settings::General.unscoped.where(var: "waiting_on_first_user")
   end
@@ -20,7 +26,6 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
   context "when the setting is not stored" do
     it "grants the roles to the earliest user and records the claim", :aggregate_failures do
       expect(stored_setting_rows).not_to exist
-      user = create(:user)
 
       expect(described_class.call(user)).to be true
 
@@ -30,12 +35,9 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
     end
 
     it "does not grant the roles when an earlier user exists", :aggregate_failures do
-      create(:user)
-      user = create(:user)
+      expect(described_class.call(second_user)).to be false
 
-      expect(described_class.call(user)).to be false
-
-      expect_no_first_user_roles(User.find(user.id))
+      expect_no_first_user_roles(User.find(second_user.id))
       expect(stored_setting_rows).not_to exist
     end
   end
@@ -44,14 +46,11 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
     before { Settings::General.unscoped.create!(var: "waiting_on_first_user", value: true) }
 
     it "grants the roles to the first claimant only", :aggregate_failures do
-      first = create(:user)
-      second = create(:user)
+      expect(described_class.call(user)).to be true
+      expect(described_class.call(second_user)).to be false
 
-      expect(described_class.call(first)).to be true
-      expect(described_class.call(second)).to be false
-
-      expect_first_user_roles(User.find(first.id))
-      expect_no_first_user_roles(User.find(second.id))
+      expect_first_user_roles(User.find(user.id))
+      expect_no_first_user_roles(User.find(second_user.id))
       expect(stored_setting_rows.map(&:value)).to all(be false)
     end
   end
@@ -59,7 +58,6 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
   context "when the claim was already recorded" do
     it "does not grant the roles even to the earliest user" do
       Settings::General.unscoped.create!(var: "waiting_on_first_user", value: false)
-      user = create(:user)
 
       expect(described_class.call(user)).to be false
       expect_no_first_user_roles(User.find(user.id))
@@ -67,8 +65,6 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
   end
 
   it "does not consume the claim when the surrounding transaction rolls back", :aggregate_failures do
-    user = create(:user)
-
     ActiveRecord::Base.transaction(requires_new: true) do
       described_class.call(user)
       raise ActiveRecord::Rollback
@@ -80,18 +76,15 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
   end
 
   it "creates the mascot account only for the claiming user", :aggregate_failures do
-    first = create(:user)
-    expect(described_class.call(first)).to be true
+    expect(described_class.call(user)).to be true
     mascot_id = Settings::General.mascot_user_id
     expect(User.find(mascot_id)).to eq(User.mascot_account)
 
-    second = create(:user)
-    expect { described_class.call(second) }.not_to change(User, :count)
+    expect { described_class.call(second_user) }.not_to change(User, :count)
     expect(Settings::General.mascot_user_id).to eq(mascot_id)
   end
 
   it "does not consume the claim when the mascot account cannot be created", :aggregate_failures do
-    user = create(:user)
     allow(Users::CreateMascotAccount).to receive(:call).and_raise(ActiveRecord::RecordInvalid)
 
     expect { described_class.call(user) }.to raise_error(ActiveRecord::RecordInvalid)
@@ -103,7 +96,6 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
   it "does not keep cached claim settings after the surrounding transaction rolls back", :aggregate_failures do
     allow(Settings::General).to receive(:waiting_on_first_user).and_call_original
     Settings::General.unscoped.create!(var: "waiting_on_first_user", value: true)
-    user = create(:user)
 
     ActiveRecord::Base.transaction(requires_new: true) do
       described_class.call(user)
@@ -122,13 +114,13 @@ RSpec.describe Users::ClaimFirstUser, type: :service do
 
   it "serializes claimants with a transaction-level advisory lock" do
     allow(ActiveRecord::Base.connection).to receive(:execute).and_call_original
-    described_class.call(create(:user))
+    described_class.call(user)
 
     expect(ActiveRecord::Base.connection).to have_received(:execute)
       .with("SELECT pg_advisory_xact_lock(#{described_class::LOCK_KEY})")
   end
 
   it "does nothing for an unsaved user" do
-    expect(described_class.call(build(:user))).to be false
+    expect(described_class.call(build(:user, :without_profile, profile_image: nil))).to be false
   end
 end

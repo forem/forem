@@ -1,7 +1,7 @@
 FactoryBot.define do
   factory :device do
-    association :user, strategy: :create
-    association :consumer_app, strategy: :create
+    user
+    consumer_app
     sequence(:token) { |n| "unique_token_#{n}" }
     platform { :ios }
   end
