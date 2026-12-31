@@ -1,21 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe "Billboard Survey Exclusion Integration", type: :request do
-  let(:user) { create(:user) }
-  let(:survey) { create(:survey) }
-  let(:poll1) { create(:poll, survey: survey, type_of: :single_choice) }
-  let(:poll2) { create(:poll, survey: survey, type_of: :single_choice) }
-  let(:option1) { create(:poll_option, poll: poll1, markdown: "Option 1") }
-  let(:option2) { create(:poll_option, poll: poll2, markdown: "Option 2") }
-  let(:billboard) { create(:billboard, exclude_survey_completions: true, exclude_survey_ids: [survey.id]) }
+RSpec.describe "Billboard Survey Exclusion Integration", type: :model do
+  before_all { RequestStore.clear! }
 
-  before do
-    # Ensure polls are created
-    poll1
-    poll2
-    option1
-    option2
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:survey, refind: true) { create(:survey) }
+  let_it_be(:poll1) do
+    create(:poll, survey: survey, type_of: :single_choice, poll_options_input_array: ["Option 1", "Option 1b"])
   end
+  let_it_be(:poll2) do
+    create(:poll, survey: survey, type_of: :single_choice, poll_options_input_array: ["Option 2", "Option 2b"])
+  end
+  let_it_be(:option1) { poll1.poll_options.first }
+  let_it_be(:option2) { poll2.poll_options.first }
+  let_it_be(:billboard) { create(:billboard, exclude_survey_completions: true, exclude_survey_ids: [survey.id]) }
 
   describe "survey completion affects billboard display" do
     it "shows billboard to user who hasn't completed survey" do

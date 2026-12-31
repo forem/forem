@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SurveyPolicy do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:policy) { described_class.new(user, Survey) }
 
   before { FeatureFlag.enable(:survey_drafts) }
@@ -9,11 +12,11 @@ RSpec.describe SurveyPolicy do
   describe "#full_access?" do
     it "is true for admin, super_admin, unrestricted Survey resource admin, and wildcard resource admin",
        :aggregate_failures do
-      admin = create(:user, :admin)
-      super_admin = create(:user, :super_admin)
-      unrestricted = create(:user)
+      admin = create(:user, :admin, :without_profile, profile_image: nil)
+      super_admin = create(:user, :super_admin, :without_profile, profile_image: nil)
+      unrestricted = create(:user, :without_profile, profile_image: nil)
       unrestricted.add_role(:single_resource_admin, Survey)
-      wildcard = create(:user)
+      wildcard = create(:user, :without_profile, profile_image: nil)
       wildcard.add_role(:single_resource_admin)
 
       expect(described_class.new(admin, Survey)).to be_full_access
@@ -41,13 +44,18 @@ RSpec.describe SurveyPolicy do
   end
 
   describe "#save?" do
-    let(:draft) { create(:survey, draft: true, draft_author: user) }
-
-    before do
-      user.add_role(:single_resource_admin, Survey)
-      SubPermissions.update_grant(user: user, resource_type: "Survey",
-                                  sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
+    let_it_be(:restricted_user, refind: true) do
+      create(:user, :without_profile, profile_image: nil).tap do |u|
+        u.add_role(:single_resource_admin, Survey)
+        SubPermissions.update_grant(user: u, resource_type: "Survey",
+                                    sub_permissions: SubPermissions.build(allow: ["manage_own_drafts"]))
+      end
     end
+    let_it_be(:draft) do
+      FeatureFlag.enable(:survey_drafts)
+      create(:survey, draft: true, draft_author: restricted_user)
+    end
+    let(:user) { restricted_user }
 
     it "handles plain string-keyed and symbol-keyed Ruby hashes without failing open", :aggregate_failures do
       expect(policy.save?(draft, { "title" => "Updated", "active" => false, "draft" => true })).to be(true)

@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe BillboardCampaign do
-  let(:campaign) { described_class.create!(name: "Season launch") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:campaign, refind: true) { described_class.create!(name: "Season launch") }
+  let_it_be(:bb_a, refind: true) { create(:billboard, approved: true, published: true, placement_area: "feed_first") }
+  let_it_be(:bb_b, refind: true) { create(:billboard, approved: true, published: true, placement_area: "post_sidebar") }
 
   it { is_expected.to validate_presence_of(:name) }
 
@@ -64,32 +69,31 @@ RSpec.describe BillboardCampaign do
 
   describe "#over_cap?" do
     it "is false when no cap is set" do
-      create(:billboard, billboard_campaign: campaign).update_column(:impressions_count, 1_000)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, impressions_count: 1_000)
       expect(campaign).not_to be_over_cap
     end
 
     it "sums impressions across the campaign's billboards" do
       campaign.update!(max_impressions_count: 100)
-      create(:billboard, billboard_campaign: campaign).update_column(:impressions_count, 60)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, impressions_count: 60)
       expect(campaign).not_to be_over_cap
 
-      create(:billboard, billboard_campaign: campaign).update_column(:impressions_count, 40)
+      bb_b.update_columns(billboard_campaign_id: campaign.id, impressions_count: 40)
       expect(campaign).to be_over_cap
     end
 
     it "counts a billboard that is joining the campaign exactly once" do
       campaign.update!(max_impressions_count: 100)
-      member = create(:billboard, billboard_campaign: campaign)
-      member.update_column(:impressions_count, 60)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, impressions_count: 60)
       joining = build(:billboard, impressions_count: 40)
 
       expect(campaign.over_cap?(joining)).to be(true)
-      expect(campaign.over_cap?(member.reload)).to be(false)
+      expect(campaign.over_cap?(bb_a.reload)).to be(false)
     end
 
     it "sums clicks across the campaign's billboards" do
       campaign.update!(max_clicks_count: 3)
-      create(:billboard, billboard_campaign: campaign).update_column(:clicks_count, 3)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, clicks_count: 3)
       expect(campaign).to be_over_cap
     end
   end
@@ -103,10 +107,8 @@ RSpec.describe BillboardCampaign do
 
     it "immediately takes down all approved member billboards when expires_at is moved into the past",
        :aggregate_failures do
-      bb_a = create(:billboard, billboard_campaign: campaign, approved: true, published: true,
-                                placement_area: "feed_first")
-      bb_b = create(:billboard, billboard_campaign: campaign, approved: true, published: true,
-                                placement_area: "post_sidebar")
+      bb_a.update_columns(billboard_campaign_id: campaign.id)
+      bb_b.update_columns(billboard_campaign_id: campaign.id)
       allow(EdgeCache::PurgeByKey).to receive(:call)
 
       campaign.update!(expires_at: 1.minute.ago)
@@ -120,10 +122,8 @@ RSpec.describe BillboardCampaign do
 
     it "immediately takes down approved member billboards when a cap is tightened to or below current totals",
        :aggregate_failures do
-      bb_a = create(:billboard, billboard_campaign: campaign, approved: true, published: true)
-      bb_b = create(:billboard, billboard_campaign: campaign, approved: true, published: true)
-      bb_a.update_column(:impressions_count, 60)
-      bb_b.update_column(:impressions_count, 40)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, impressions_count: 60)
+      bb_b.update_columns(billboard_campaign_id: campaign.id, impressions_count: 40)
 
       campaign.update!(max_impressions_count: 100)
 
@@ -132,12 +132,11 @@ RSpec.describe BillboardCampaign do
     end
 
     it "leaves approved member billboards active when limits are not reached", :aggregate_failures do
-      bb = create(:billboard, billboard_campaign: campaign, approved: true, published: true)
-      bb.update_column(:impressions_count, 50)
+      bb_a.update_columns(billboard_campaign_id: campaign.id, impressions_count: 50)
 
       campaign.update!(max_impressions_count: 100, expires_at: 1.day.from_now)
 
-      expect(bb.reload.approved).to be(true)
+      expect(bb_a.reload.approved).to be(true)
     end
 
     it "clears the campaign from the throttle cache when expires_at is moved into the past", :aggregate_failures do
@@ -151,8 +150,8 @@ RSpec.describe BillboardCampaign do
   end
 
   it "detaches its billboards when destroyed" do
-    billboard = create(:billboard, billboard_campaign: campaign)
+    bb_a.update_columns(billboard_campaign_id: campaign.id)
     campaign.destroy!
-    expect(billboard.reload.billboard_campaign_id).to be_nil
+    expect(bb_a.reload.billboard_campaign_id).to be_nil
   end
 end
