@@ -3,9 +3,11 @@ require "rails_helper"
 RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
-  it "serializes per-user execution while allowing follow-up refreshes to reschedule", :aggregate_failures do
+  it "serializes per-user execution without a finite client lock TTL while allowing follow-ups to reschedule",
+     :aggregate_failures do
     options = described_class.get_sidekiq_options
     expect(options["lock"]).to eq(:until_and_while_executing)
+    expect(options["lock_ttl"]).to be_nil
     expect(options["on_conflict"]).to eq(client: :log, server: :reschedule)
   end
 
@@ -106,6 +108,29 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       user.remove_role(:base_subscriber)
       worker.perform(user.id)
       expect(published_article.reload.cached_user.cached_base_subscriber?).to be(false)
+    end
+
+    it "re-reads and converges when the user's profile is updated mid-run", :aggregate_failures do
+      stub_const("#{described_class}::BATCH_SIZE", 1)
+      user = create(:user, name: "Original Name")
+      articles = create_list(:article, 2, user: user, published: true).sort_by(&:id)
+      user.add_role(:base_subscriber)
+
+      updated_mid_run = false
+      allow(Articles::BustMultipleCachesWorker).to receive(:perform_in).and_wrap_original do |method, *args|
+        unless updated_mid_run
+          updated_mid_run = true
+          Timecop.travel(1.second.from_now) do
+            user.update!(name: "Updated Name")
+          end
+        end
+        method.call(*args)
+      end
+
+      worker.perform(user.id)
+
+      expect(articles.map { |article| article.reload.cached_user.name }).to all(eq("Updated Name"))
+      expect(articles.map { |article| article.reload.cached_user.cached_base_subscriber? }).to all(be(true))
     end
 
     it "updates legacy published articles even when editorial validations would fail on full save" do

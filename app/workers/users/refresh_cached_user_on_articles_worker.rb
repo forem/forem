@@ -6,24 +6,40 @@ module Users
     include Sidekiq::Throttled::Job
 
     BATCH_SIZE = 100
+    MAX_PASSES = 3
 
     sidekiq_throttle(concurrency: { limit: 2 })
-    # Serialize per-user refreshes with `until_and_while_executing` so overlapping
-    # grant/remove jobs cannot write an older snapshot last, while still allowing a
-    # role change made mid-run to queue and reschedule a follow-up refresh.
+    # Serialize per-user refreshes with `until_and_while_executing` (without a finite
+    # `lock_ttl`, which in sidekiq-unique-jobs 7.x expires the client lock and causes
+    # queued jobs to drop silently when unlock fails) so overlapping grant/remove jobs
+    # cannot write an older snapshot last while mid-run changes still queue and reschedule.
     sidekiq_options queue: :low_priority,
                     retry: 5,
                     lock: :until_and_while_executing,
-                    lock_ttl: 600,
                     on_conflict: { client: :log, server: :reschedule }
 
     def perform(user_id)
-      user = User.includes(:roles).find_by(id: user_id)
-      return unless user
+      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
 
+      MAX_PASSES.times do |pass|
+        user = User.includes(:roles).find_by(id: user_id)
+        break unless user
+
+        initial_updated_at = user.updated_at
+        refresh_published_articles(user, delay)
+
+        current_updated_at = User.where(id: user.id).pick(:updated_at)
+        break if current_updated_at.nil? || current_updated_at == initial_updated_at
+
+        self.class.perform_in(delay, user.id) if pass == MAX_PASSES - 1
+      end
+    end
+
+    private
+
+    def refresh_published_articles(user, delay)
       cached_user = Articles::CachedEntity.from_object(user)
       serialized_cached_user = Article.type_for_attribute("cached_user").serialize(cached_user)
-      delay = BustCacheBaseWorker::AFTER_COMMIT_DELAY
 
       user.articles.published.in_batches(of: BATCH_SIZE) do |batch|
         stale_rows = batch.where("cached_user IS DISTINCT FROM ?", serialized_cached_user)
