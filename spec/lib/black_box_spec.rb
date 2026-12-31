@@ -3,31 +3,31 @@ require "rails_helper"
 RSpec.describe BlackBox, type: :lib do
   describe "#article_hotness_score" do
     it "returns higher value for higher score" do
-      article = build_stubbed(:article, score: 99, published_at: Time.current)
-      lower_article = build_stubbed(:article, score: 70, published_at: Time.current)
+      article = Article.new(score: 99, published_at: Time.current)
+      lower_article = Article.new(score: 70, published_at: Time.current)
       score = described_class.article_hotness_score(article)
       lower_score = described_class.article_hotness_score(lower_article)
       expect(score).to be > lower_score
     end
 
     it "returns higher value for more recent article" do
-      article = build_stubbed(:article, score: 99, published_at: Time.current)
-      lower_article = build_stubbed(:article, score: 70, published_at: 5.days.ago)
+      article = Article.new(score: 99, published_at: Time.current)
+      lower_article = Article.new(score: 70, published_at: 5.days.ago)
       score = described_class.article_hotness_score(article)
       lower_score = described_class.article_hotness_score(lower_article)
       expect(score).to be > lower_score
     end
 
     it "returns 0 if the article does not have a published_at date" do
-      article = build_stubbed(:article, score: 99, published_at: nil)
+      article = Article.new(score: 99, published_at: nil)
       score = described_class.article_hotness_score(article)
       expect(score).to eq(0)
     end
 
     it "adds a 200 point bonus for featured articles" do
       now = Time.current
-      article = build_stubbed(:article, score: 99, published_at: now, featured: false)
-      featured_article = build_stubbed(:article, score: 99, published_at: now, featured: true)
+      article = Article.new(score: 99, published_at: now, featured: false)
+      featured_article = Article.new(score: 99, published_at: now, featured: true)
 
       base_score = described_class.article_hotness_score(article)
       featured_score = described_class.article_hotness_score(featured_article)
@@ -37,8 +37,8 @@ RSpec.describe BlackBox, type: :lib do
 
     it "adds a 200 point bonus for favorited (gemmed) articles" do
       now = Time.current
-      article = build_stubbed(:article, score: 99, published_at: now, favorited_by_user_id: nil)
-      favorited_article = build_stubbed(:article, score: 99, published_at: now, favorited_by_user_id: 123)
+      article = Article.new(score: 99, published_at: now, favorited_by_user_id: nil)
+      favorited_article = Article.new(score: 99, published_at: now, favorited_by_user_id: 123)
 
       base_score = described_class.article_hotness_score(article)
       favorited_score = described_class.article_hotness_score(favorited_article)
@@ -56,8 +56,7 @@ RSpec.describe BlackBox, type: :lib do
 
         200.times do
           published_at = now - rng.rand(0..(24 * 12)).hours - rng.rand(0..3599).seconds
-          article = build_stubbed(
-            :article,
+          article = Article.new(
             score: rng.rand(-800..1500),
             comment_score: rng.rand(-50..1500),
             published_at: published_at,
@@ -74,7 +73,7 @@ RSpec.describe BlackBox, type: :lib do
     end
 
     it "falls back to the legacy calculation outside a UTC zone" do
-      article = build_stubbed(:article, score: 10, published_at: 5.days.ago)
+      article = Article.new(score: 10, published_at: 5.days.ago)
       Time.use_zone("America/New_York") do
         expect(described_class.__send__(:native_article_hotness_score, article, Time.current)).to be_nil
         expect(described_class.article_hotness_score(article)).to be_a(Integer)

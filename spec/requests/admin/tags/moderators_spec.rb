@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "/admin/content_manager/tags/:id/moderator" do
-  let(:super_admin) { create(:user, :super_admin) }
-  let(:user)        { create(:user) }
-  let(:tag)         { create(:tag) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:super_admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag, refind: true) { create(:tag) }
 
   describe "POST /admin/content_manager/tags/:id/moderator" do
     before { sign_in super_admin }
@@ -45,13 +48,9 @@ RSpec.describe "/admin/content_manager/tags/:id/moderator" do
       user.add_role(:tag_moderator, tag)
     end
 
-    it "removes the tag moderator role from the user" do
+    it "removes the tag moderator role from the user without removing the trusted role", :aggregate_failures do
       delete admin_tag_moderator_path(tag.id), params: { tag_id: tag.id, tag: { user_id: user.id } }
       expect(user.tag_moderator?).to be false
-    end
-
-    it "does not remove the trusted role from the user" do
-      delete admin_tag_moderator_path(tag.id), params: { tag_id: tag.id, tag: { user_id: user.id } }
       expect(user.trusted?).to be true
     end
   end

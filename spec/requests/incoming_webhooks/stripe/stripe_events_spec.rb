@@ -1,11 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "IncomingWebhooks::StripeEventsController" do
-  let(:stripe_endpoint_secret) { "whsec_test_secret" }
-  let(:headers) { { "HTTP_STRIPE_SIGNATURE" => stripe_signature } }
-  let(:user) { create(:user) }
-  let(:billboard) { create(:billboard) }
-  let(:last_billboard_event) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:billboard) { create(:billboard) }
+  let_it_be(:last_billboard_event, refind: true) do
     create(
       :billboard_event,
       user: user,
@@ -18,6 +19,8 @@ RSpec.describe "IncomingWebhooks::StripeEventsController" do
     )
   end
 
+  let(:stripe_endpoint_secret) { "whsec_test_secret" }
+  let(:headers) { { "HTTP_STRIPE_SIGNATURE" => stripe_signature } }
   let(:mailer_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
   let(:notify_mailer) { instance_double(NotifyMailer, base_subscriber_role_email: mailer_delivery) }
 
@@ -32,14 +35,6 @@ RSpec.describe "IncomingWebhooks::StripeEventsController" do
     let(:stripe_signature) { "test_signature" }
 
     before { allow(Stripe::Webhook).to receive(:construct_event).and_return(event) }
-
-    shared_examples "a successful stripe event" do
-      it "returns status :ok" do
-        post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("status")
-      end
-    end
 
     context "when webhook signing secret is not configured" do
       let(:payload) { { "type" => "checkout.session.completed" }.to_json }
@@ -124,20 +119,16 @@ RSpec.describe "IncomingWebhooks::StripeEventsController" do
         }.to_json
       end
       let(:event) { JSON.parse(payload) }
-      before { last_billboard_event }
 
-      it_behaves_like "a successful stripe event"
+      it "grants the base_subscriber role, records conversion, and sends the role email", :aggregate_failures do
+        expect do
+          post "/incoming_webhooks/stripe_events", params: payload, headers: headers
+        end.to change(BillboardEvent, :count).by(1)
 
-      it "grants the base_subscriber role and sets status" do
-        post "/incoming_webhooks/stripe_events", params: payload, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("status")
         expect(user.reload.roles.pluck(:name)).to include("base_subscriber")
         expect(user.current_subscriber_status).to eq("paying_subscription")
-      end
-
-      it "creates a conversion BillboardEvent" do
-        expect {
-          post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-        }.to change(BillboardEvent, :count).by(1)
 
         new_ev = BillboardEvent.last
         expect(new_ev.category).to eq("conversion")
@@ -145,98 +136,53 @@ RSpec.describe "IncomingWebhooks::StripeEventsController" do
         expect(new_ev.user_agent).to eq(last_billboard_event.user_agent)
         expect(new_ev.context_type).to eq(last_billboard_event.context_type)
         expect(new_ev.billboard_id).to eq(last_billboard_event.billboard_id)
-      end
 
-      it "sends the subscriber role email" do
-        post "/incoming_webhooks/stripe_events", params: payload, headers: headers
         expect(NotifyMailer).to have_received(:with).with(user: user)
         expect(NotifyMailer.with(user: user).base_subscriber_role_email).to have_received(:deliver_now)
       end
 
       it "skips conversion when the click is too old" do
-        last_billboard_event.update(created_at: 4.hours.ago)
-        expect {
+        last_billboard_event.update!(created_at: 4.hours.ago)
+        expect do
           post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-        }.not_to change(BillboardEvent, :count)
+        end.not_to change(BillboardEvent, :count)
       end
 
-      context "with a customer id present" do
-        let(:customer_id) { "cus_TEST123" }
-        let(:payload) do
-          {
-            "type" => "checkout.session.completed",
-            "data" => {
-              "object" => {
-                "payment_status" => "paid",
-                "metadata" => { "user_id" => user.id.to_s },
-                "customer" => customer_id
-              }
-            }
-          }.to_json
-        end
-        let(:event) { JSON.parse(payload) }
-
-        it "stores stripe_id_code on the user" do
-          post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-          expect(user.reload.stripe_id_code).to eq(customer_id)
-        end
+      it "stores stripe_id_code on the user when a customer id is present" do
+        customer_event = event.deep_dup
+        customer_event["data"]["object"]["customer"] = "cus_TEST123"
+        allow(Stripe::Webhook).to receive(:construct_event).and_return(customer_event)
+        post "/incoming_webhooks/stripe_events", params: customer_event.to_json, headers: headers
+        expect(user.reload.stripe_id_code).to eq("cus_TEST123")
       end
     end
 
     context "when customer.subscription.updated" do
-      context "and cancel_at_period_end is true" do
-        let(:payload) do
-          {
-            "type" => "customer.subscription.updated",
-            "data" => {
-              "object" => {
-                "metadata" => {
-                  "user_id" => user.id.to_s,
-                  "cancel_at_period_end" => true
-                },
-                "status" => "active",
-                "items" => { "data" => [{ "price" => { "unit_amount" => 1000 } }] }
-              }
-            }
-          }.to_json
-        end
-        let(:event) { JSON.parse(payload) }
+      let(:event) { subscription_updated_event(cancel_at_period_end: true) }
 
-        it_behaves_like "a successful stripe event"
-
-        it "adds the impending_base_subscriber_cancellation role and updates status" do
-          post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-          user.reload
-          expect(user.roles.pluck(:name)).to include("impending_base_subscriber_cancellation")
-          # status should still be paying if it's just marked for cancellation
-          expect(user.current_subscriber_status).to eq("paying_subscription")
-        end
+      def subscription_updated_event(cancel_at_period_end:)
+        { "type" => "customer.subscription.updated", "data" => { "object" => {
+          "metadata" => { "user_id" => user.id.to_s, "cancel_at_period_end" => cancel_at_period_end },
+          "status" => "active", "items" => { "data" => [{ "price" => { "unit_amount" => 1000 } }] }
+        } } }
       end
 
-      context "and cancel_at_period_end is false" do
-        let(:payload) do
-          {
-            "type" => "customer.subscription.updated",
-            "data" => {
-              "object" => {
-                "metadata" => {
-                  "user_id" => user.id.to_s,
-                  "cancel_at_period_end" => false
-                },
-                "status" => "active",
-                "items" => { "data" => [{ "price" => { "unit_amount" => 1000 } }] }
-              }
-            }
-          }.to_json
-        end
-        let(:event) { JSON.parse(payload) }
+      it "adds impending cancellation role when cancel_at_period_end is true", :aggregate_failures do
+        post "/incoming_webhooks/stripe_events", params: event.to_json, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("status")
+        user.reload
+        expect(user.roles.pluck(:name)).to include("impending_base_subscriber_cancellation")
+        expect(user.current_subscriber_status).to eq("paying_subscription")
+      end
 
-        it "ensures the user has only the base_subscriber role" do
-          post "/incoming_webhooks/stripe_events", params: payload, headers: headers
-          names = user.reload.roles.pluck(:name)
-          expect(names).to include("base_subscriber")
-          expect(names).not_to include("impending_base_subscriber_cancellation")
-        end
+      it "ensures only base_subscriber role when cancel_at_period_end is false", :aggregate_failures do
+        active_event = subscription_updated_event(cancel_at_period_end: false)
+        allow(Stripe::Webhook).to receive(:construct_event).and_return(active_event)
+        post "/incoming_webhooks/stripe_events", params: active_event.to_json, headers: headers
+        names = user.reload.roles.pluck(:name)
+        expect(names).to include("base_subscriber")
+        expect(names).not_to include("impending_base_subscriber_cancellation")
       end
     end
 
@@ -253,10 +199,11 @@ RSpec.describe "IncomingWebhooks::StripeEventsController" do
       end
       let(:event) { JSON.parse(payload) }
 
-      it_behaves_like "a successful stripe event"
-
-      it "adds the impending_base_subscriber_cancellation role and updates status to not_subscribed" do
+      it "adds the impending_base_subscriber_cancellation role and updates status to not_subscribed",
+         :aggregate_failures do
         post "/incoming_webhooks/stripe_events", params: payload, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("status")
         user.reload
         expect(user.roles.pluck(:name)).to include("impending_base_subscriber_cancellation")
         expect(user.current_subscriber_status).to eq("not_subscribed")
