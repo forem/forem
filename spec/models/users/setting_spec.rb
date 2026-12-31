@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 # rubocop:disable Layout/LineLength
 RSpec.describe Users::Setting do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
   let(:setting) { described_class.find_by(user_id: user.id) }
 
   before do
@@ -166,10 +170,9 @@ RSpec.describe Users::Setting do
     end
 
     it "doesn't replace the user's custom selected font" do
-      user_comic_sans = create(:user)
-      user_comic_sans.setting.update(config_font: "comic_sans")
+      setting.update!(config_font: "comic_sans")
       allow(Settings::UserExperience).to receive(:default_font).and_return("open_dyslexic")
-      expect(user_comic_sans.setting.resolved_font_name).to eq("comic_sans")
+      expect(setting.resolved_font_name).to eq("comic_sans")
     end
   end
 
@@ -183,7 +186,7 @@ RSpec.describe Users::Setting do
 
   context "when creating from scratch" do
     it "does not refresh user segment" do
-      create(:user).setting
+      create(:user, :without_profile, profile_image: nil).setting
       expect(SegmentedUserRefreshWorker).not_to have_received(:perform_async)
     end
   end

@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Profile do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, profile_image: nil)
+  end
   let(:profile) { user.profile }
 
   describe "validations" do
@@ -37,12 +41,9 @@ RSpec.describe Profile do
     end
 
     describe "validating text areas" do
-      let(:text_area_get) { ProfileField.find_by(label: "Test Text Area")&.attribute_name }
+      let_it_be(:text_area_field) { create(:profile_field, label: "Test Text Area", input_type: :text_area) }
+      let(:text_area_get) { text_area_field.attribute_name }
       let(:text_area_set) { "#{text_area_get}=" }
-
-      before do
-        create(:profile_field, label: "Test Text Area", input_type: :text_area)
-      end
 
       it "is valid if the text is short enough" do
         profile.public_send(text_area_set, "Ruby")
@@ -158,8 +159,8 @@ text of the printing and typesetting industry\r\nLorem Ipsum is simply dummy tex
     end
 
     it "does not enqueue SocialImageWorker when blank fields are updated from nil to empty string" do
-      blank_profile = create(:user).profile
-      blank_profile.update!(summary: "", location: "", website_url: "")
+      expect([profile.summary, profile.location, profile.website_url]).to all(be_nil)
+      profile.update!(summary: "", location: "", website_url: "")
       expect(Images::SocialImageWorker).not_to have_received(:perform_async)
     end
   end
@@ -167,7 +168,7 @@ text of the printing and typesetting industry\r\nLorem Ipsum is simply dummy tex
   describe "onboarding checklist" do
     before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
 
-    let(:checklist_user) { create(:user) }
+    let(:checklist_user) { create(:user, profile_image: nil) }
     let(:checklist) { checklist_user.onboarding_checklist }
 
     it "completes fill_out_profile when profile summary is updated" do
