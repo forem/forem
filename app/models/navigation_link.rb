@@ -45,9 +45,9 @@ class NavigationLink < ApplicationRecord
   private
 
   def set_default_icon_if_blank
-    if icon.blank? && image.blank?
-      self.icon = self.class.default_icon_svg
-    end
+    return unless icon.blank? && (image.blank? || remove_image?)
+
+    self.icon = self.class.default_icon_svg
   end
 
   def icon_contains_supported_svg

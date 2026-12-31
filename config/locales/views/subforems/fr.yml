@@ -157,6 +157,8 @@ fr:
               description: Téléchargez un fichier image pour l'icône du lien de navigation. L'image sera automatiquement optimisée pour l'affichage.
               description_edit: Téléchargez une nouvelle image pour remplacer l'icône actuelle.
               current: Image actuelle
+              remove: Supprimer l'image d'icône
+              remove_description: Le lien reviendra à son icône SVG ou à l'icône de lien par défaut.
             icon:
               label: Icône SVG
               placeholder: '<svg ...>'

@@ -570,6 +570,94 @@ RSpec.describe "Subforems" do
         expect(navigation_link.read_attribute(:image)).to be_present
         expect(navigation_link.image.url).to be_present
       end
+
+      it "toggles the remove checkbox, lets a replacement upload win, and falls back to SVG/default when removed",
+         :aggregate_failures do
+        link_id = navigation_link.id
+        get edit_subforem_path(subforem)
+        expect(response.body).to include("edit-nav-link-form-#{link_id}")
+        expect(response.body).not_to include("navigation_link_remove_image_#{link_id}")
+
+        navigation_link.update!(image: fixture_file_upload("800x600.png", "image/png"))
+        get edit_subforem_path(subforem)
+        expect(response.body).to include("navigation_link_remove_image_#{link_id}")
+        original_identifier = navigation_link.image_identifier
+
+        # Keeping remove_image unchecked preserves the uploaded image.
+        patch update_navigation_link_subforem_path(subforem, navigation_link.id),
+              params: { navigation_link: { name: "Still Raster", remove_image: "0" } }
+        expect(response).to redirect_to(manage_subforem_path)
+        expect(flash[:success]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.updated"))
+        navigation_link.reload
+        expect(navigation_link.name).to eq("Still Raster")
+        expect(navigation_link.image_identifier).to eq(original_identifier)
+
+        # Uploading a replacement together with remove_image keeps the new upload.
+        patch update_navigation_link_subforem_path(subforem, navigation_link.id),
+              params: {
+                navigation_link: {
+                  image: fixture_file_upload("800x600.jpg", "image/jpeg"),
+                  remove_image: "1"
+                }
+              }
+        expect(navigation_link.reload.image).to be_present
+        expect(navigation_link.image_identifier).not_to eq(original_identifier)
+        expect(navigation_link.image_identifier).to end_with(".jpg")
+
+        # Removing the image restores the existing SVG icon.
+        patch update_navigation_link_subforem_path(subforem, navigation_link.id),
+              params: { navigation_link: { remove_image: "1" } }
+        expect(response).to redirect_to(manage_subforem_path)
+        expect(flash[:success]).to eq(I18n.t("views.subforems.edit.navigation_links.messages.updated"))
+        navigation_link.reload
+        expect(navigation_link.image).not_to be_present
+        expect(navigation_link.icon_display).to eq("<svg xmlns='http://www.w3.org/2000/svg'></svg>")
+
+        # Removing the image on an image-only link falls back to the default link SVG.
+        image_only_link = NavigationLink.create!(
+          subforem: subforem,
+          name: "Image Only",
+          url: "/image-only",
+          icon: nil,
+          image: fixture_file_upload("800x600.png", "image/png"),
+          section: "default",
+          display_to: "all",
+          position: 2,
+        )
+        expect(image_only_link.icon).to be_nil
+
+        patch update_navigation_link_subforem_path(subforem, image_only_link.id),
+              params: { navigation_link: { icon: "", remove_image: "1" } }
+        image_only_link.reload
+        expect(image_only_link.image).not_to be_present
+        expect(image_only_link.icon).to eq(NavigationLink.default_icon_svg)
+        expect(image_only_link.icon_display).to eq(NavigationLink.default_icon_svg)
+      end
+
+      it "allows a subforem moderator to remove a navigation link image and switch to a custom SVG",
+         :aggregate_failures do
+        sign_in moderator_user
+        custom_svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4'/></svg>"
+        image_only_link = NavigationLink.create!(
+          subforem: subforem,
+          name: "Mod Image Link",
+          url: "/mod-image-link",
+          icon: nil,
+          image: fixture_file_upload("800x600.png", "image/png"),
+          section: "default",
+          display_to: "all",
+          position: 3,
+        )
+
+        patch update_navigation_link_subforem_path(subforem, image_only_link.id),
+              params: { navigation_link: { icon: custom_svg, remove_image: "1" } }
+
+        expect(response).to redirect_to(manage_subforem_path)
+        image_only_link.reload
+        expect(image_only_link.image).not_to be_present
+        expect(image_only_link.icon).to eq(custom_svg)
+        expect(image_only_link.icon_display).to eq(custom_svg)
+      end
     end
   end
 

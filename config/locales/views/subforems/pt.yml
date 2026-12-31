@@ -157,6 +157,8 @@ pt:
               description: Envie um arquivo de imagem para o ícone do link de navegação. A imagem será automaticamente otimizada para exibição.
               description_edit: Envie uma nova imagem para substituir o ícone atual.
               current: Imagem atual
+              remove: Remover imagem do ícone
+              remove_description: O link voltará a usar o ícone SVG ou o ícone de link padrão.
             icon:
               label: Ícone SVG
               placeholder: '<svg ...>'

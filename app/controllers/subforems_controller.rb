@@ -141,7 +141,7 @@ class SubforemsController < ApplicationController
       return
     end
     
-    if navigation_link.update(navigation_link_params)
+    if navigation_link.update(update_navigation_link_params)
       flash[:success] = I18n.t("views.subforems.edit.navigation_links.messages.updated")
     else
       flash[:error] = navigation_link.errors_as_sentence
@@ -288,6 +288,15 @@ class SubforemsController < ApplicationController
 
   def navigation_link_params
     params.require(:navigation_link).permit(:name, :url, :icon, :image, :display_to, :position, :section)
+  end
+
+  def update_navigation_link_params
+    permitted = params.require(:navigation_link).permit(
+      :name, :url, :icon, :image, :remove_image, :display_to, :position, :section
+    )
+    # CarrierWave discards a newly cached file when the remove flag is set, so a replacement wins.
+    permitted.delete(:remove_image) if permitted[:image].present?
+    permitted
   end
 
   def page_params
