@@ -3,13 +3,20 @@ require "rails_helper"
 RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
+  it "serializes per-user execution while allowing follow-up refreshes to reschedule", :aggregate_failures do
+    options = described_class.get_sidekiq_options
+    expect(options["lock"]).to eq(:until_and_while_executing)
+    expect(options["on_conflict"]).to eq(client: :log, server: :reschedule)
+  end
+
   describe "#perform" do
     let(:worker) { described_class.new }
 
-    it "updates cached_user on published articles when base_subscriber is granted and busts their caches",
+    it "updates cached_user on published articles when base_subscriber is granted and busts related caches",
        :aggregate_failures do
       user = create(:user)
-      published_article = create(:article, user: user, published: true)
+      org = create(:organization)
+      published_article = create(:article, user: user, organization: org, published: true)
       draft_article = create(:article, user: user, published: false)
       other_article = create(:article, published: true)
 
@@ -17,10 +24,15 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       original_updated_at = published_article.reload.updated_at
 
       user.add_role(:base_subscriber)
+      Users::BustCacheWorker.clear
 
       Timecop.travel(1.minute.from_now) do
         sidekiq_assert_enqueued_with(job: Articles::BustMultipleCachesWorker, args: [[published_article.id]]) do
-          worker.perform(user.id)
+          sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
+            sidekiq_assert_enqueued_with(job: Organizations::BustCacheWorker, args: [org.id, org.slug]) do
+              worker.perform(user.id)
+            end
+          end
         end
       end
 
@@ -51,10 +63,49 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       user = create(:user)
       user.add_role(:base_subscriber)
       create(:article, user: user, published: true)
+      Users::BustCacheWorker.clear
 
       sidekiq_assert_no_enqueued_jobs(only: Articles::BustMultipleCachesWorker) do
+        sidekiq_assert_no_enqueued_jobs(only: Users::BustCacheWorker) do
+          worker.perform(user.id)
+        end
+      end
+    end
+
+    it "rolls back the batch update when cache-bust enqueue fails so a retry updates and purges",
+       :aggregate_failures do
+      user = create(:user)
+      published_article = create(:article, user: user, published: true)
+      user.add_role(:base_subscriber)
+
+      allow(Articles::BustMultipleCachesWorker)
+        .to receive(:perform_in)
+        .and_raise(Redis::CannotConnectError, "redis unavailable")
+
+      expect { worker.perform(user.id) }.to raise_error(Redis::CannotConnectError)
+      expect(published_article.reload.cached_user.cached_base_subscriber?).to be(false)
+
+      allow(Articles::BustMultipleCachesWorker).to receive(:perform_in).and_call_original
+
+      sidekiq_assert_enqueued_with(job: Articles::BustMultipleCachesWorker, args: [[published_article.id]]) do
         worker.perform(user.id)
       end
+
+      expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
+    end
+
+    it "converges to the latest role state across closely spaced grant and removal refreshes",
+       :aggregate_failures do
+      user = create(:user)
+      published_article = create(:article, user: user, published: true)
+
+      user.add_role(:base_subscriber)
+      worker.perform(user.id)
+      expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
+
+      user.remove_role(:base_subscriber)
+      worker.perform(user.id)
+      expect(published_article.reload.cached_user.cached_base_subscriber?).to be(false)
     end
 
     it "updates legacy published articles even when editorial validations would fail on full save" do
@@ -79,7 +130,7 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
     end
 
-    it "chunks updates and cache busts across batches" do
+    it "chunks updates and cache busts across batches in deterministic id order" do
       stub_const("#{described_class}::BATCH_SIZE", 2)
       user = create(:user)
       articles = create_list(:article, 3, user: user, published: true).sort_by(&:id)

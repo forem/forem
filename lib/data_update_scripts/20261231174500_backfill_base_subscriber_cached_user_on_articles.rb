@@ -1,6 +1,11 @@
 module DataUpdateScripts
   # Enqueues lightweight `cached_user` refreshes for existing `base_subscriber` users
   # whose published articles still have stale `cached_user` snapshots.
+  #
+  # Former subscribers who lost the role before this deploy are intentionally out of
+  # scope here to avoid a full unindexed text scan over `articles.cached_user` on the
+  # high-priority `DataUpdateWorker` queue; ongoing removals are handled automatically
+  # via `User#update_user_roles_cache`.
   class BackfillBaseSubscriberCachedUserOnArticles
     BATCH_SIZE = 500
 
