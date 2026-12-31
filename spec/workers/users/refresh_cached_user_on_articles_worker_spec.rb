@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
@@ -12,16 +13,27 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
   end
 
   describe "#perform" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:published_article, refind: true) do
+      create(:article, user: user, published: true, with_tags: false, with_main_image: false)
+    end
+
     let(:worker) { described_class.new }
+
+    def create_article(**options)
+      create(:article, with_tags: false, with_main_image: false, **options)
+    end
 
     it "updates cached_user on published articles when base_subscriber is granted and busts related caches",
        :aggregate_failures do
-      user = create(:user)
       org = create(:organization)
-      published_article = create(:article, user: user, organization: org, published: true)
-      scheduled_article = create(:article, user: user, published: true, published_at: 1.day.from_now)
-      draft_article = create(:article, user: user, published: false)
-      other_article = create(:article, published: true)
+      published_article.update_columns(organization_id: org.id)
+      scheduled_article = create_article(user: user, published: true, published_at: 1.day.from_now)
+      draft_article = create_article(user: user, published: false)
+      other_article = create_article(user: other_user, published: true)
 
       expect(published_article.cached_user.cached_base_subscriber?).to be(false)
       expect(scheduled_article.cached_user.cached_base_subscriber?).to be(false)
@@ -51,10 +63,9 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
     end
 
     it "updates cached_user on published articles when base_subscriber is removed", :aggregate_failures do
-      user = create(:user)
       user.add_role(:base_subscriber)
-      published_article = create(:article, user: user, published: true)
-      expect(published_article.cached_user.cached_base_subscriber?).to be(true)
+      published_article.update_columns(cached_user: Articles::CachedEntity.from_object(user))
+      expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
 
       user.remove_role(:base_subscriber)
 
@@ -66,9 +77,8 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
     end
 
     it "skips updates and cache busts when published articles already match the current cached_user" do
-      user = create(:user)
       user.add_role(:base_subscriber)
-      create(:article, user: user, published: true)
+      published_article.update_columns(cached_user: Articles::CachedEntity.from_object(user))
       Users::BustCacheWorker.clear
 
       sidekiq_assert_no_enqueued_jobs(only: Articles::BustMultipleCachesWorker) do
@@ -80,8 +90,6 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
 
     it "rolls back the batch update when cache-bust enqueue fails so a retry updates and purges",
        :aggregate_failures do
-      user = create(:user)
-      published_article = create(:article, user: user, published: true)
       user.add_role(:base_subscriber)
 
       allow(Articles::BustMultipleCachesWorker)
@@ -102,9 +110,6 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
 
     it "converges to the latest role state across closely spaced grant and removal refreshes",
        :aggregate_failures do
-      user = create(:user)
-      published_article = create(:article, user: user, published: true)
-
       user.add_role(:base_subscriber)
       worker.perform(user.id)
       expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
@@ -116,8 +121,9 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
 
     it "re-reads and converges when the user's profile is updated mid-run", :aggregate_failures do
       stub_const("#{described_class}::BATCH_SIZE", 1)
-      user = create(:user, name: "Original Name")
-      articles = create_list(:article, 2, user: user, published: true).sort_by(&:id)
+      user.update_columns(name: "Original Name")
+      second_article = create_article(user: user, published: true)
+      articles = [published_article, second_article].sort_by(&:id)
       user.add_role(:base_subscriber)
 
       updated_mid_run = false
@@ -138,8 +144,6 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
     end
 
     it "updates legacy published articles even when editorial validations would fail on full save" do
-      user = create(:user)
-      published_article = create(:article, user: user, published: true)
       published_article.update_column(:title, "")
       user.add_role(:base_subscriber)
 
@@ -149,8 +153,6 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
     end
 
     it "reads committed roles from the database even if the role_names cache is stale" do
-      user = create(:user)
-      published_article = create(:article, user: user, published: true)
       user.add_role(:base_subscriber)
       allow(Rails.cache).to receive(:fetch).with("user-#{user.id}/role_names", anything).and_return([])
 
@@ -161,8 +163,8 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
 
     it "chunks updates and cache busts across batches starting with newest articles" do
       stub_const("#{described_class}::BATCH_SIZE", 2)
-      user = create(:user)
-      articles = create_list(:article, 3, user: user, published: true).sort_by(&:id)
+      extra_articles = create_list(:article, 2, user: user, published: true, with_tags: false, with_main_image: false)
+      articles = [published_article, *extra_articles].sort_by(&:id)
       user.add_role(:base_subscriber)
 
       sidekiq_assert_enqueued_jobs(2, only: Articles::BustMultipleCachesWorker) do

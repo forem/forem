@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AgentSession do
-  let(:user) { create(:user) }
-  let(:curated_data) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:default_curated_data) do
     {
       "messages" => [
         { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] },
@@ -16,15 +19,16 @@ RSpec.describe AgentSession do
       "metadata" => { "tool_name" => "claude_code", "total_messages" => 4 }
     }
   end
-
-  let(:agent_session) do
+  let_it_be(:agent_session, refind: true) do
     described_class.create!(
       user: user,
       title: "Test Session",
       tool_name: "claude_code",
-      curated_data: curated_data,
+      curated_data: default_curated_data.deep_dup,
     )
   end
+
+  let(:curated_data) { default_curated_data.deep_dup }
   let(:valid_s3_key) { "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl" }
 
   describe "validations" do
@@ -66,12 +70,12 @@ RSpec.describe AgentSession do
     end
 
     it "validates s3_key format and ownership" do
-      other_user = create(:user)
+      other_user_id = user.id + 1
       uuid = SecureRandom.uuid
 
       # Foreign user
       session = described_class.new(user: user, title: "Draft", tool_name: "claude_code",
-                                    s3_key: "agent_sessions/#{other_user.id}/#{uuid}.jsonl")
+                                    s3_key: "agent_sessions/#{other_user_id}/#{uuid}.jsonl")
       expect(session).not_to be_valid
       expect(session.errors[:s3_key]).to be_present
 
@@ -262,7 +266,7 @@ RSpec.describe AgentSession do
     end
 
     it "returns empty when range has no messages" do
-      small_session = described_class.create!(
+      small_session = described_class.new(
         user: user, title: "Small", tool_name: "claude_code",
         curated_data: {
           "messages" => [{ "index" => 3, "role" => "assistant", "content" => [{ "type" => "text", "text" => "x" }] }],
