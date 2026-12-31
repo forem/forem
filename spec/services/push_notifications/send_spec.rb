@@ -1,8 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe PushNotifications::Send, type: :service do
-  let(:user) { create(:user) }
-  let(:user2) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:user2, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:consumer_app_ios, refind: true) { create(:consumer_app, platform: Device::IOS) }
+  let_it_be(:consumer_app_android, refind: true) { create(:consumer_app, platform: Device::ANDROID) }
+  let_it_be(:bad_consumer_app, refind: true) { create(:consumer_app, auth_key: nil) }
+
   let(:params) do
     {
       user_ids: [user.id],
@@ -35,9 +43,9 @@ RSpec.describe PushNotifications::Send, type: :service do
   end
 
   context "with devices for one user" do
-    it "creates a notification and enqueues it" do
-      device = create(:device, user: user)
-      mocked_objects = mock_rpush(device.consumer_app)
+    it "creates a notification and enqueues it for an operational consumer app", :aggregate_failures do
+      create(:device, user: user, consumer_app: consumer_app_ios)
+      mocked_objects = mock_rpush(consumer_app_ios)
 
       described_class.call(**params)
 
@@ -47,9 +55,8 @@ RSpec.describe PushNotifications::Send, type: :service do
     end
 
     it "creates a single notification for each of the user's devices when they have multiple" do
-      consumer_app = create(:consumer_app)
-      devices = create_list(:device, 2, user: user, consumer_app: consumer_app)
-      mocked_objects = mock_rpush(consumer_app)
+      devices = create_list(:device, 2, user: user, consumer_app: consumer_app_ios)
+      mocked_objects = mock_rpush(consumer_app_ios)
 
       described_class.call(**params)
 
@@ -60,12 +67,9 @@ RSpec.describe PushNotifications::Send, type: :service do
   end
 
   context "with devices for multiple users" do
-    let(:consumer_app_ios) { create(:consumer_app, platform: Device::IOS) }
-    let(:consumer_app_android) { create(:consumer_app, platform: Device::ANDROID) }
-
-    before do
-      create(:device, user: user, consumer_app: consumer_app_ios)
-      create(:device, user: user2, consumer_app: consumer_app_ios)
+    let_it_be(:user_ios_device) { create(:device, user: user, consumer_app: consumer_app_ios) }
+    let_it_be(:user2_ios_device) { create(:device, user: user2, consumer_app: consumer_app_ios) }
+    let_it_be(:user2_android_device) do
       create(:device, user: user2, consumer_app: consumer_app_android, platform: Device::ANDROID)
     end
 
@@ -92,9 +96,8 @@ RSpec.describe PushNotifications::Send, type: :service do
     end
   end
 
-  context "when associated to operational vs non-operational ConsumerApp" do
+  context "when associated to a non-operational ConsumerApp" do
     it "doesn't create any new (RPush) Push Notifications if non-operational" do
-      bad_consumer_app = create(:consumer_app, auth_key: nil)
       create(:device, user: user, consumer_app: bad_consumer_app)
       bad_params = {
         user_ids: [user.id],
@@ -110,15 +113,5 @@ RSpec.describe PushNotifications::Send, type: :service do
       # rpush_notification was saved 0 times -> No new notifications were created
       expect(mocked_objects[:rpush_notification]).to have_received(:save!).exactly(0).times
     end
-  end
-
-  it "does create new (RPush) Push Notifications if operational" do
-    device = create(:device, user: user)
-    mocked_objects = mock_rpush(device.consumer_app)
-
-    described_class.call(**params)
-
-    # rpush_notification was saved 1 times -> One new notifications was created
-    expect(mocked_objects[:rpush_notification]).to have_received(:save!).exactly(1).times
   end
 end

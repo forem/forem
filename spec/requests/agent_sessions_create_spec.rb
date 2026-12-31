@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "AgentSessions#create" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:valid_s3_key) { "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl" }
 
   before { sign_in user }
@@ -38,7 +43,6 @@ RSpec.describe "AgentSessions#create" do
     end
 
     it "rejects session with invalid or foreign s3_key" do
-      other_user = create(:user)
       post agent_sessions_path, params: {
         agent_session: {
           title: "Attacker S3 Session",
@@ -217,11 +221,11 @@ RSpec.describe "AgentSessions#create" do
   end
 
   describe "GET /agent_sessions/:id/raw_url" do
-    let(:agent_session) do
+    let_it_be(:agent_session, refind: true) do
       AgentSession.create!(
         user: user, title: "Test", tool_name: "claude_code",
         curated_data: valid_curated_data,
-        s3_key: valid_s3_key
+        s3_key: "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl"
       )
     end
 
@@ -250,7 +254,6 @@ RSpec.describe "AgentSessions#create" do
     end
 
     it "requires the session owner" do
-      other_user = create(:user)
       sign_in other_user
 
       expect do
@@ -260,11 +263,11 @@ RSpec.describe "AgentSessions#create" do
   end
 
   describe "PATCH /agent_sessions/:id (curated_data update)" do
-    let(:agent_session) do
+    let_it_be(:agent_session, refind: true) do
       AgentSession.create!(
         user: user, title: "Test", tool_name: "claude_code",
         curated_data: valid_curated_data,
-        s3_key: valid_s3_key
+        s3_key: "agent_sessions/#{user.id}/#{SecureRandom.uuid}.jsonl"
       )
     end
 
