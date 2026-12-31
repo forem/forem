@@ -1,5 +1,12 @@
 <%= javascript_include_tag "enhanceColorPickers", "userProfileSettings", "validateFileInputs", defer: true %>
 
+<% if FeatureFlag.enabled_for_user?(:profile_studio, current_user) %>
+  <div class="crayons-card p-4 mb-4">
+    <%= link_to t("views.profile_draft.title"), profile_draft_path, class: "crayons-link crayons-link--brand", data: { no_instant: true } %>
+    <p class="fs-s color-secondary"><%= t("views.profile_draft.private") %></p>
+  </div>
+<% end %>
+
 <%= form_with(url: profile_path(@user.profile_id), method: "put", html: { class: "sticky-footer-form", id: "user-profile-form" }) do |f| %>
 
   <div id="account-details" class="crayons-card crayons-card--content-rows settings-fields">

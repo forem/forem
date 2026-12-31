@@ -57,6 +57,7 @@ module Users
       user.credits.delete_all
       user.organization_memberships.delete_all
       user.profile_pins.delete_all
+      ProfileDraft.where(user_id: user.id).delete_all
       user.profile.update(summary: "", location: "", website_url: "", data: {})
       user.github_username = ""
       user.twitter_username = ""
