@@ -19,17 +19,20 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       user = create(:user)
       org = create(:organization)
       published_article = create(:article, user: user, organization: org, published: true)
+      scheduled_article = create(:article, user: user, published: true, published_at: 1.day.from_now)
       draft_article = create(:article, user: user, published: false)
       other_article = create(:article, published: true)
 
       expect(published_article.cached_user.cached_base_subscriber?).to be(false)
+      expect(scheduled_article.cached_user.cached_base_subscriber?).to be(false)
       original_updated_at = published_article.reload.updated_at
 
       user.add_role(:base_subscriber)
       Users::BustCacheWorker.clear
 
+      expected_ids = [published_article.id, scheduled_article.id].sort
       Timecop.travel(1.minute.from_now) do
-        sidekiq_assert_enqueued_with(job: Articles::BustMultipleCachesWorker, args: [[published_article.id]]) do
+        sidekiq_assert_enqueued_with(job: Articles::BustMultipleCachesWorker, args: [expected_ids]) do
           sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
             sidekiq_assert_enqueued_with(job: Organizations::BustCacheWorker, args: [org.id, org.slug]) do
               worker.perform(user.id)
@@ -42,6 +45,7 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       expect(published_article.cached_user).to be_a(Articles::CachedEntity)
       expect(published_article.cached_user.cached_base_subscriber?).to be(true)
       expect(published_article.updated_at).to eq(original_updated_at)
+      expect(scheduled_article.reload.cached_user.cached_base_subscriber?).to be(true)
       expect(draft_article.reload.cached_user.cached_base_subscriber?).to be(false)
       expect(other_article.reload.cached_user.cached_base_subscriber?).to be(false)
     end
@@ -155,7 +159,7 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       expect(published_article.reload.cached_user.cached_base_subscriber?).to be(true)
     end
 
-    it "chunks updates and cache busts across batches in deterministic id order" do
+    it "chunks updates and cache busts across batches starting with newest articles" do
       stub_const("#{described_class}::BATCH_SIZE", 2)
       user = create(:user)
       articles = create_list(:article, 3, user: user, published: true).sort_by(&:id)
@@ -166,7 +170,7 @@ RSpec.describe Users::RefreshCachedUserOnArticlesWorker, type: :worker do
       end
 
       enqueued_batches = Articles::BustMultipleCachesWorker.jobs.map { |job| job["args"].first }
-      expect(enqueued_batches).to eq([articles.first(2).map(&:id), [articles.last.id]])
+      expect(enqueued_batches).to eq([articles.last(2).map(&:id), [articles.first.id]])
       expect(articles.map { |article| article.reload.cached_user.cached_base_subscriber? }).to all(be(true))
     end
 

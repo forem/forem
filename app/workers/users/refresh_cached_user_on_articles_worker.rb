@@ -41,7 +41,7 @@ module Users
       cached_user = Articles::CachedEntity.from_object(user)
       serialized_cached_user = Article.type_for_attribute("cached_user").serialize(cached_user)
 
-      user.articles.published.in_batches(of: BATCH_SIZE) do |batch|
+      user.articles.where(published: true).in_batches(of: BATCH_SIZE, order: :desc) do |batch|
         stale_rows = batch.where("cached_user IS DISTINCT FROM ?", serialized_cached_user)
           .order(:id)
           .pluck(:id, :organization_id)

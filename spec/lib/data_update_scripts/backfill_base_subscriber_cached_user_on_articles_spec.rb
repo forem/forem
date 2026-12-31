@@ -8,6 +8,10 @@ RSpec.describe DataUpdateScripts::BackfillBaseSubscriberCachedUserOnArticles do
       create(:article, user: stale_subscriber, published: true)
       stale_subscriber.add_role(:base_subscriber)
 
+      scheduled_subscriber = create(:user)
+      create(:article, user: scheduled_subscriber, published: true, published_at: 1.day.from_now)
+      scheduled_subscriber.add_role(:base_subscriber)
+
       fresh_subscriber = create(:user)
       fresh_subscriber.add_role(:base_subscriber)
       create(:article, user: fresh_subscriber, published: true)
@@ -22,11 +26,13 @@ RSpec.describe DataUpdateScripts::BackfillBaseSubscriberCachedUserOnArticles do
       Users::RefreshCachedUserOnArticlesWorker.clear
 
       sidekiq_assert_enqueued_with(job: Users::RefreshCachedUserOnArticlesWorker, args: [stale_subscriber.id]) do
-        described_class.new.run
+        sidekiq_assert_enqueued_with(job: Users::RefreshCachedUserOnArticlesWorker, args: [scheduled_subscriber.id]) do
+          described_class.new.run
+        end
       end
 
       enqueued_user_ids = Users::RefreshCachedUserOnArticlesWorker.jobs.map { |job| job["args"].first }
-      expect(enqueued_user_ids).to eq([stale_subscriber.id])
+      expect(enqueued_user_ids).to contain_exactly(stale_subscriber.id, scheduled_subscriber.id)
     end
 
     it "is a no-op when the base_subscriber role does not exist" do

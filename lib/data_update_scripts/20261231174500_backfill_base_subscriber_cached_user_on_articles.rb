@@ -24,8 +24,7 @@ module DataUpdateScripts
           .ids
         break if user_ids.empty?
 
-        stale_user_ids = Article.published
-          .where(user_id: user_ids)
+        stale_user_ids = Article.where(published: true, user_id: user_ids)
           .where("cached_user IS NULL OR cached_user NOT LIKE ?", "%cached_base_subscriber?: true%")
           .distinct
           .pluck(:user_id)
