@@ -2100,11 +2100,22 @@ RSpec.describe User do
 
       Timecop.travel(1.second.from_now) do
         sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
-          user.add_role(:base_subscriber)
+          sidekiq_assert_enqueued_with(job: Users::RefreshCachedUserOnArticlesWorker, args: [user.id]) do
+            user.add_role(:base_subscriber)
+          end
         end
       end
 
       expect(user.reload.updated_at).to be > original_updated_at
+    end
+
+    it "enqueues a cached_user article refresh when base_subscriber is removed" do
+      user.add_role(:base_subscriber)
+      Users::RefreshCachedUserOnArticlesWorker.clear
+
+      sidekiq_assert_enqueued_with(job: Users::RefreshCachedUserOnArticlesWorker, args: [user.id]) do
+        user.remove_role(:base_subscriber)
+      end
     end
 
     it "busts the full profile cache and updates the user cache version when a role is removed",
@@ -2115,7 +2126,9 @@ RSpec.describe User do
 
       Timecop.travel(1.second.from_now) do
         sidekiq_assert_enqueued_with(job: Users::BustCacheWorker, args: [user.id]) do
-          user.remove_role(:trusted)
+          sidekiq_assert_no_enqueued_jobs(only: Users::RefreshCachedUserOnArticlesWorker) do
+            user.remove_role(:trusted)
+          end
         end
       end
 
@@ -2128,9 +2141,11 @@ RSpec.describe User do
 
       Timecop.travel(1.second.from_now) do
         sidekiq_assert_no_enqueued_jobs(only: Users::BustCacheWorker) do
-          described_class.transaction(requires_new: true) do
-            user.add_role(:base_subscriber)
-            raise ActiveRecord::Rollback
+          sidekiq_assert_no_enqueued_jobs(only: Users::RefreshCachedUserOnArticlesWorker) do
+            described_class.transaction(requires_new: true) do
+              user.add_role(:base_subscriber)
+              raise ActiveRecord::Rollback
+            end
           end
         end
       end
