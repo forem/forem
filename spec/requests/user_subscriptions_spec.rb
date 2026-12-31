@@ -1,7 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserSubscriptions" do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(
+      :article,
+      :with_user_subscription_tag_role_user,
+      user: author,
+      with_user_subscription_tag: true,
+      with_tags: false,
+      with_main_image: false,
+    )
+  end
 
   before { sign_in user }
 
@@ -11,8 +26,6 @@ RSpec.describe "UserSubscriptions" do
     end
 
     it "returns true if a user is already subscribed" do
-      article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
-
       create(:user_subscription,
              subscriber_id: user.id,
              subscriber_email: user.email,
@@ -37,7 +50,6 @@ RSpec.describe "UserSubscriptions" do
 
   describe "POST /user_subscriptions - UserSubscriptions#create" do
     it "creates a UserSubscription" do
-      article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
       valid_attributes = { source_type: article.class_name, source_id: article.id, subscriber_email: user.email }
       expect do
         post user_subscriptions_path,
@@ -78,9 +90,8 @@ RSpec.describe "UserSubscriptions" do
     end
 
     it "returns an error for an inactive source" do
-      unpublished_article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true,
-                                                                                    published: false)
-      invalid_source_attributes = { source_type: unpublished_article.class_name, source_id: unpublished_article.id,
+      article.update_columns(published: false, published_at: nil)
+      invalid_source_attributes = { source_type: article.class_name, source_id: article.id,
                                     subscriber_email: user.email }
       expect do
         post user_subscriptions_path,
@@ -93,7 +104,7 @@ RSpec.describe "UserSubscriptions" do
     end
 
     it "returns an error for a source that doesn't have the UserSubscription liquid tag enabled" do
-      article = create(:article, :with_user_subscription_tag_role_user)
+      article.update_columns(body_markdown: "---\ntitle: No Subscription Tag\npublished: true\n---\n\nPlain body")
       invalid_source_attributes = { source_type: article.class_name, source_id: article.id,
                                     subscriber_email: user.email }
       expect do
@@ -107,7 +118,6 @@ RSpec.describe "UserSubscriptions" do
     end
 
     it "returns an error for an invalid UserSubscription" do
-      article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
       # Create the UserSubscription directly so it results in a
       # duplicate/invalid record and returns an error. This mimics a user
       # trying to subscribe to the same user via the same source, twice.
@@ -132,7 +142,6 @@ RSpec.describe "UserSubscriptions" do
 
     # TODO: [@forem/delightful]: re-enable this once email confirmation is re-enabled
     it "returns an error for an email mismatch", pending: "while email confirmation is disabled" do
-      article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
       invalid_source_attributes = { source_type: article.class_name, source_id: article.id,
                                     subscriber_email: "old_email@test.com" }
 
@@ -147,8 +156,6 @@ RSpec.describe "UserSubscriptions" do
     end
 
     it "returns an error for a subscriber that signed up with Apple", :aggregate_failures do
-      article = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
-
       %w[test@privaterelay.appleid.com test@private.icloud.com].each do |relay_email|
         allow(user).to receive(:email).and_return(relay_email)
         valid_source_attributes = { source_type: article.class_name, source_id: article.id,
@@ -169,7 +176,6 @@ RSpec.describe "UserSubscriptions" do
 
   context "when rate limiting" do
     let(:rate_limiter) { RateLimitChecker.new(user) }
-    let(:article) { create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true) }
     let(:valid_attributes) { { source_type: article.class_name, source_id: article.id, subscriber_email: user.email } }
 
     before { allow(RateLimitChecker).to receive(:new).and_return(rate_limiter) }
