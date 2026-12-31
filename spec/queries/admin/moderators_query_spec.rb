@@ -1,15 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Admin::ModeratorsQuery, type: :query do
   subject { described_class.call(options: options) }
 
-  let!(:user) { create(:user, :trusted, name: "Greg") }
-  let(:user2) { create(:user, :trusted, name: "Gregory") }
-  let!(:user3) { create(:user, :tag_moderator, name: "Paul", comments_count: 4) }
-  let!(:user4) { create(:user, :admin, name: "Susi", comments_count: 10) }
-  let(:user5) { create(:user, :trusted, :admin, name: "Beth") }
-  let(:user6) { create(:user, :admin, name: "Jean", comments_count: 5) }
-  let(:user7) { create(:user, :suspended, name: "Harry") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :trusted, :without_profile, profile_image: nil, name: "Greg") }
+  let_it_be(:user2) { create(:user, :trusted, :without_profile, profile_image: nil, name: "Gregory") }
+  let_it_be(:user3) do
+    create(:user, :tag_moderator, :without_profile, profile_image: nil, name: "Paul", comments_count: 4)
+  end
+  let_it_be(:user4) { create(:user, :admin, :without_profile, profile_image: nil, name: "Susi", comments_count: 10) }
+  let_it_be(:user5) { create(:user, :trusted, :admin, :without_profile, profile_image: nil, name: "Beth") }
+  let_it_be(:user6) { create(:user, :admin, :without_profile, profile_image: nil, name: "Jean", comments_count: 5) }
+  let_it_be(:user7) { create(:user, :suspended, :without_profile, profile_image: nil, name: "Harry") }
 
   describe ".call" do
     context "when no arguments are given" do
