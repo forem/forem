@@ -7494,7 +7494,7 @@ fn serialize_homepage_articles_json(
             let config_slice = config_arr.as_slice();
 
             if articles_slice.len() % 16 != 0
-                || users_slice.len() % 3 != 0
+                || users_slice.len() % 5 != 0
                 || orgs_slice.len() % 3 != 0
                 || flare_tags_slice.len() % 4 != 0
                 || reaction_cats_slice.len() % 4 != 0
@@ -7522,12 +7522,30 @@ fn serialize_homepage_articles_json(
                 escape_html_entities,
             };
 
-            let mut users = Vec::with_capacity(users_slice.len() / 3);
-            for chunk in users_slice.chunks_exact(3) {
+            let qtrue = ruby.qtrue().as_raw();
+            let qfalse = ruby.qfalse().as_raw();
+            let mut users = Vec::with_capacity(users_slice.len() / 5);
+            for chunk in users_slice.chunks_exact(5) {
+                let cached_base_subscriber = if chunk[3].as_raw() == qtrue {
+                    true
+                } else if chunk[3].as_raw() == qfalse {
+                    false
+                } else {
+                    return None;
+                };
+                let cached_community_leader = if chunk[4].as_raw() == qtrue {
+                    true
+                } else if chunk[4].as_raw() == qfalse {
+                    false
+                } else {
+                    return None;
+                };
                 users.push(HomepageArticleUser {
                     name: borrow_opt_utf8_str(chunk[0])?,
                     profile_image_90: borrow_opt_utf8_str(chunk[1])?,
                     username: borrow_opt_utf8_str(chunk[2])?,
+                    cached_base_subscriber,
+                    cached_community_leader,
                 });
             }
 
@@ -11893,7 +11911,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
         function!(select_top_public_reaction_categories, 2),
     )?;
     native_mod.define_singleton_method(
-        "serialize_homepage_articles_json",
+        "serialize_homepage_articles_v2_json",
         function!(serialize_homepage_articles_json, 8),
     )?;
     native_mod.define_singleton_method("format_json_float", function!(format_json_float, 1))?;

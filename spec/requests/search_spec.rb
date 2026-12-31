@@ -209,6 +209,40 @@ RSpec.describe "Search", :proper_status do
         end
       end
 
+      it "returns cached_base_subscriber and cached_community_leader identically on native and Ruby paths",
+         :aggregate_failures do
+        authorized_user.add_role(:base_subscriber)
+        authorized_user.add_role(:community_leader_level_1)
+        create(:article, user: authorized_user, with_tags: false, score: 5)
+
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("TZ").and_return("Etc/UTC")
+
+        Time.use_zone("UTC") do
+          expect(ForemNative.available?).to be(true)
+          native_result = nil
+          allow(ForemNative).to receive(:serialize_homepage_articles_json).and_wrap_original do |m, *args|
+            native_result = m.call(*args)
+          end
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response).to have_http_status(:ok)
+          expect(ForemNative).to have_received(:serialize_homepage_articles_json).once
+          expect(native_result).to be_a(String)
+          native_body = response.body
+          expect(response.parsed_body["result"].first["user"]).to include(
+            "cached_base_subscriber" => true,
+            "cached_community_leader" => true,
+          )
+
+          allow(ForemNative).to receive(:available?).and_return(false)
+
+          get search_feed_content_path(homepage_params.merge(user_id: authorized_user.id))
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to eq(native_body)
+        end
+      end
+
       it "returns negative-score posts on My posts search while excluding spam authors and global low-score posts",
          :aggregate_failures do
         low_article = create(

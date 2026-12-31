@@ -247,16 +247,19 @@ function buildArticleHTML(article, currentUserId = null) {
 
     var picUrl;
     var profileUsername;
+    var followName;
     var userName;
     if (article.class_name === 'PodcastEpisode') {
       picUrl = article.main_image;
       profileUsername = article.slug;
+      followName = String(article.title || '');
       userName = escapeHTML(article.title);
     } else {
       picUrl = article.user.profile_image_90.replace('media.dev.to/', 'media2.dev.to/').replace('/cdn-cgi/', '/dynamic/');
       profileUsername = article.user.username;
+      followName = String(article.user.name || '');
       userName = filterXSS(article.user.name);
-      if (article.user.cached_base_subscriber) {
+      if (article.user.cached_base_subscriber && globalFeatureFlagEnabled('subscriber_icon')) {
         userName = userName + ' <img class="subscription-icon" src="' + document.body.dataset.subscriptionIcon + '" alt="Subscriber" />';
       }
       if (article.user.cached_community_leader && globalFeatureFlagEnabled('community_favorites')) {
@@ -319,10 +322,14 @@ function buildArticleHTML(article, currentUserId = null) {
     // We only show profile preview cards for Posts
     var isArticle = article.class_name === 'Article';
 
-    // We need to be able to set the data-info hash attribute with escaped characters.
-    // NB: Escaping apostrophes with a "/" does not have the desired effect, as we eventually render the name inside a double quoted string ""
-    // To avoid complications with single quotes inside double quotes inside single quotes, we instead replace any apostrophe with its encoded value
-    var name = userName.replace(/'/g, '&apos;').replace(/[\\"]/g, '\\$&');
+    var previewFollowDataInfo = escapeHTML(
+      JSON.stringify({
+        id: article.user_id,
+        className: 'User',
+        style: 'full',
+        name: followName,
+      }),
+    );
 
     var previewCardContent = `
       <div id="story-author-preview-content-${article.id}" class="profile-preview-card__content crayons-dropdown p-4 pt-0 branded-7" data-repositioning-dropdown="true" style="border-top-color: var(--card-color);" data-testid="profile-preview-card">
@@ -338,7 +345,7 @@ function buildArticleHTML(article, currentUserId = null) {
             </a>
           </div>
           <div class="print-hidden">
-            <button class="crayons-btn follow-action-button whitespace-nowrap follow-user w-100" data-info='{"id": ${article.user_id}, "className": "User", "style": "full", "name": "${name}"}'>Follow</button>
+            <button class="crayons-btn follow-action-button whitespace-nowrap follow-user w-100" data-info="${previewFollowDataInfo}">Follow</button>
           </div>
           <div class="author-preview-metadata-container" data-author-id="${article.user_id}"></div>
         </div>
@@ -457,10 +464,17 @@ function buildArticleHTML(article, currentUserId = null) {
         </button>
       `;
     } else if (article.class_name === 'User') {
+      var userFollowDataInfo = escapeHTML(
+        JSON.stringify({
+          id: article.id,
+          className: 'User',
+          name: followName,
+        }),
+      );
       saveButton = `
         <button type="button"
           class="crayons-btn crayons-btn--secondary crayons-btn--icon-left fs-s bookmark-button article-engagement-count engage-button follow-action-button follow-user"
-          data-info='{"id": ${article.id},"className":"User", "name": "${userName}"}'
+          data-info="${userFollowDataInfo}"
         data-follow-action-button>
           &nbsp;
         </button>`;
