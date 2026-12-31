@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "requests/shared_examples/article_for_notices"
 
 RSpec.describe "Api::V1::ArticleNotices" do
   include_context "with a published article for notices"
+
+  let_it_be(:notice_organization, refind: true) { create(:organization) }
+  let_it_be(:draft, refind: true) { create(:unpublished_article, user: author, tag_list: "") }
 
   let(:v1_headers) { { "Accept" => "application/vnd.forem.api-v1+json" } }
 
@@ -23,9 +27,8 @@ RSpec.describe "Api::V1::ArticleNotices" do
     end
 
     it "returns notices in display order and supports Fastly-safe filter by placement", :aggregate_failures do
-      organization = create(:organization)
       org_notice = article.article_notices.create!(
-        owner: organization, body_markdown: "Org notice.", placement: "body",
+        owner: notice_organization, body_markdown: "Org notice.", placement: "body",
       )
       site_body = article.article_notices.create!(
         owner: nil, body_markdown: "Site **body** notice.", placement: "body",
@@ -57,7 +60,6 @@ RSpec.describe "Api::V1::ArticleNotices" do
     end
 
     it "returns 404 for unpublished, scheduled, missing, or out-of-range article IDs", :aggregate_failures do
-      draft = create(:unpublished_article, user: author)
       draft.article_notices.create!(body_markdown: "Draft notice.", placement: "body")
 
       get "/api/articles/#{draft.id}/notices", headers: v1_headers
@@ -102,7 +104,7 @@ RSpec.describe "Api::V1::ArticleNotices" do
   describe "POST, PATCH, and DELETE /api/articles/:article_id/notices" do
     include_context "with a site admin for notices"
 
-    let(:admin_secret) { create(:api_secret, user: admin) }
+    let_it_be(:admin_secret, refind: true) { create(:api_secret, user: admin) }
     let(:admin_headers) { v1_headers.merge("api-key" => admin_secret.secret, "Content-Type" => "application/json") }
 
     it "allows site admins to create, update, and delete multiple site notices with audit logging and no-store headers",
@@ -146,7 +148,6 @@ RSpec.describe "Api::V1::ArticleNotices" do
 
     it "returns 401 for unauthenticated, non-admin, single_resource_admin, and suspended actors without draft leaks",
        :aggregate_failures do
-      draft = create(:unpublished_article, user: author)
       author_secret = create(:api_secret, user: author)
       single_admin = create(:user, :without_profile, profile_image: nil)
       single_admin.add_role(:single_resource_admin, Article)
@@ -171,8 +172,6 @@ RSpec.describe "Api::V1::ArticleNotices" do
 
     it "hardens against owner spoofing, malformed payloads, images, embeds, and ineligible articles",
        :aggregate_failures do
-      organization = create(:organization)
-
       # Owner spoofing rejected explicitly (never silently downgraded to site attribution)
       post "/api/articles/#{article.id}/notices",
            params: {
@@ -180,7 +179,7 @@ RSpec.describe "Api::V1::ArticleNotices" do
                body_markdown: "Hello.",
                placement: "body",
                owner_type: "Organization",
-               owner_id: organization.id
+               owner_id: notice_organization.id
              }
            }.to_json,
            headers: admin_headers
@@ -207,7 +206,6 @@ RSpec.describe "Api::V1::ArticleNotices" do
       expect(response.parsed_body["errors"]["body_markdown"]).to be_present
 
       # Draft article returns 422 for site admin
-      draft = create(:unpublished_article, user: author)
       post "/api/articles/#{draft.id}/notices",
            params: { article_notice: { body_markdown: "Draft notice.", placement: "body" } }.to_json,
            headers: admin_headers
@@ -222,9 +220,8 @@ RSpec.describe "Api::V1::ArticleNotices" do
     end
 
     it "prevents updating or deleting non-site-owned notices via API", :aggregate_failures do
-      organization = create(:organization)
       org_notice = article.article_notices.create!(
-        owner: organization, body_markdown: "Org notice.", placement: "body",
+        owner: notice_organization, body_markdown: "Org notice.", placement: "body",
       )
 
       patch "/api/articles/#{article.id}/notices/#{org_notice.id}",

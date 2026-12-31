@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Credit do
-  let(:user) { create(:user) }
-  let(:organization) { create(:organization) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:organization, refind: true) { create(:organization) }
 
   it { is_expected.to belong_to(:user).optional }
   it { is_expected.to belong_to(:organization).optional }
