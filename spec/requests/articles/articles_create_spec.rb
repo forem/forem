@@ -310,4 +310,31 @@ RSpec.describe "ArticlesCreate" do
       expect(response).to have_http_status(:unprocessable_entity)
     end
   end
+
+  describe "ai_disclosure_level" do
+    it "returns 422 for unrecognized values, normalizes synonyms, and ignores the field when disabled",
+       :aggregate_failures do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      base = { title: new_title, body_markdown: "Hello" }
+
+      expect do
+        post "/articles", params: { article: base.merge(published: true, aiDisclosureLevel: "bogus") }, as: :json
+      end.not_to change(Article, :count)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["ai_disclosure_level"]).to include("is invalid")
+
+      expect do
+        post "/articles", params: { article: base.merge(ai_disclosure_level: "AI Assisted") }, as: :json
+      end.to change(Article, :count).by(1)
+      expect(response).to have_http_status(:ok)
+      expect(Article.last).to be_some_ai
+
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false)
+      expect do
+        post "/articles", params: { article: base.merge(title: "Disabled", ai_disclosure_level: "bogus") }, as: :json
+      end.to change(Article, :count).by(1)
+      expect(response).to have_http_status(:ok)
+      expect(Article.last).to be_not_disclosed
+    end
+  end
 end

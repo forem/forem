@@ -44,6 +44,11 @@ module Articles
     # Updates and saves the article after validating any co-author invitations,
     # retrying transient PostgreSQL deadlocks via Articles::DeadlockRetry.
     def save_article
+      if invalid_ai_disclosure_level?
+        article.errors.add(:ai_disclosure_level, :invalid)
+        return false
+      end
+
       return with_deadlock_retry { article.update(article_params) } if co_author_invitations.nil?
 
       # Assign first so the invitations are checked against the post as it will be saved
@@ -53,6 +58,15 @@ module Articles
 
       co_author_invitations.errors.each { |message| article.errors.add(:base, message) }
       false
+    end
+
+    def invalid_ai_disclosure_level?
+      return false unless article_params.key?(:ai_disclosure_level)
+
+      value = article_params[:ai_disclosure_level]
+      return false if value.nil? || (value.is_a?(String) && value.strip.empty?)
+
+      Article.normalize_ai_disclosure_level(value).nil?
     end
 
     def co_author_invitations
