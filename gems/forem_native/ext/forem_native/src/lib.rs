@@ -7522,14 +7522,30 @@ fn serialize_homepage_articles_json(
                 escape_html_entities,
             };
 
+            let qtrue = ruby.qtrue().as_raw();
+            let qfalse = ruby.qfalse().as_raw();
             let mut users = Vec::with_capacity(users_slice.len() / 5);
             for chunk in users_slice.chunks_exact(5) {
+                let cached_base_subscriber = if chunk[3].as_raw() == qtrue {
+                    true
+                } else if chunk[3].as_raw() == qfalse {
+                    false
+                } else {
+                    return None;
+                };
+                let cached_community_leader = if chunk[4].as_raw() == qtrue {
+                    true
+                } else if chunk[4].as_raw() == qfalse {
+                    false
+                } else {
+                    return None;
+                };
                 users.push(HomepageArticleUser {
                     name: borrow_opt_utf8_str(chunk[0])?,
                     profile_image_90: borrow_opt_utf8_str(chunk[1])?,
                     username: borrow_opt_utf8_str(chunk[2])?,
-                    cached_base_subscriber: chunk[3].to_bool(),
-                    cached_community_leader: chunk[4].to_bool(),
+                    cached_base_subscriber,
+                    cached_community_leader,
                 });
             }
 

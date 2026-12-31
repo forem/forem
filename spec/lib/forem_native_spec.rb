@@ -9205,11 +9205,17 @@ RSpec.describe ForemNative do
         "cached_community_leader" => false,
       )
 
-      # Legacy 3-element user tuple rejected cleanly
+      # Legacy 3-element user tuples rejected cleanly (including 5 x 3 = 15 entries divisible by 5)
       ok_row = [1, 0, -1, nil, "/a/b", 0, 1, "t", 1, 0, 0, 0, nil, nil, 1_700_000_000, nil]
       legacy_users = ["Alice", "/a.png", "alice"]
       expect(described_class.serialize_homepage_articles_json(ok_row, legacy_users, [], [], [], [], [0], cfg))
         .to be_nil
+      fifteen_entry_legacy_users = Array.new(5) { |i| ["User #{i}", "/u#{i}.png", "user_#{i}"] }.flatten
+      expect(
+        described_class.serialize_homepage_articles_json(
+          ok_row, fifteen_entry_legacy_users, [], [], [], [], [0], cfg
+        ),
+      ).to be_nil
 
       # Out-of-bounds user_idx
       bad_user_row = [1, 5, -1, nil, "/a/b", 0, 1, "t", 1, 0, 0, 0, nil, nil, 1_700_000_000, nil]

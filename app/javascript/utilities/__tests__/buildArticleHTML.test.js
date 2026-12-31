@@ -104,12 +104,14 @@ describe('buildArticleHTML', () => {
     expect(icons[0]).toHaveAttribute('src', '/assets/community-leader-icon.svg');
   });
 
-  it('keeps follow button data-info name free of badge img HTML', () => {
+  it('keeps follow button data-info name free of badge img HTML and preserves special characters', () => {
     document.body.dataset.globalFeatureFlagsEnabled =
       'subscriber_icon community_favorites';
 
+    const originalName = 'Ada O\'Brien "Dev"\n&quot; \\:/';
     document.body.innerHTML = buildArticleHTML(
       sampleArticle({
+        name: originalName,
         cached_base_subscriber: true,
         cached_community_leader: true,
       }),
@@ -117,7 +119,7 @@ describe('buildArticleHTML', () => {
 
     const followButton = document.querySelector('.follow-action-button');
     const info = JSON.parse(followButton.dataset.info);
-    expect(info.name).toBe('Ada Lovelace');
+    expect(info.name).toBe(originalName);
     expect(info.name).not.toContain('<img');
   });
 });
