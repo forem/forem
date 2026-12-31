@@ -1,6 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "AsyncInfo" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
   let(:controller_instance) { AsyncInfoController.new }
 
   before do
@@ -25,7 +29,7 @@ RSpec.describe "AsyncInfo" do
 
     context "when logged in" do
       it "returns token and user and marks the response private and uncacheable", :aggregate_failures do
-        sign_in create(:user)
+        sign_in user
 
         get "/async_info/base_data"
         expect(response.parsed_body.keys).to match_array(%w[broadcast client_geolocation creator
@@ -35,7 +39,7 @@ RSpec.describe "AsyncInfo" do
       end
 
       it "returns active announcement broadcast data and omits inactive announcements", :aggregate_failures do
-        sign_in create(:user)
+        sign_in user
         inactive_broadcast = create(:announcement_broadcast, active: false)
 
         get "/async_info/base_data"
@@ -50,7 +54,7 @@ RSpec.describe "AsyncInfo" do
       end
 
       it "returns default_email_optin_allowed true if valid match with client geo" do
-        sign_in create(:user)
+        sign_in user
 
         allow(controller_instance).to receive(:client_geolocation).and_return("US-NY")
         allow(Settings::General).to receive(:geos_with_allowed_default_email_opt_in).and_return(["US"])
@@ -59,16 +63,19 @@ RSpec.describe "AsyncInfo" do
       end
 
       it "updates the user's presence" do
-        user = create(:user, last_presence_at: 2.hours.ago)
+        user.update_column(:last_presence_at, 2.hours.ago)
         sign_in user
 
         expect { get "/async_info/base_data" }.to change { user.reload.last_presence_at }
       end
 
-      it "immediately reflects creator role removal without serving stale cached state" do
-        user = create(:user, :creator)
+      it "immediately reflects creator role removal without serving stale cached state", :aggregate_failures do
+        user.add_role(:super_admin)
+        user.add_role(:creator)
         sign_in user
-        Users::RemoveRole.call(user: user, role: "creator", resource_type: nil)
+        result = Users::RemoveRole.call(user: user, role: "creator", resource_type: nil)
+        expect(result.success).to be(true)
+        expect(result.error_message).to be_nil
         user.reload
 
         get "/async_info/base_data"
@@ -80,7 +87,7 @@ RSpec.describe "AsyncInfo" do
         memory_store = ActiveSupport::Cache::MemoryStore.new
         allow(Rails).to receive(:cache).and_return(memory_store)
 
-        sign_in create(:user)
+        sign_in user
 
         get "/async_info/base_data"
         initial_policies = JSON.parse(response.parsed_body["user"])["policies"]
@@ -112,7 +119,7 @@ RSpec.describe "AsyncInfo" do
       expect(response.body).to include('data-tracking-id="ca_hamburger_home_page"')
       expect(response.body).to include('data-tracking-source="mobile_hamburger_nav"')
 
-      sign_in create(:user)
+      sign_in user
       get "/async_info/navigation_links"
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("<div")
