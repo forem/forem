@@ -1,18 +1,28 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup, RSpec/VariableName
 RSpec.describe "Api::V1::Docs::OrganizationArticleAnalytics" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization, refind: true) { create(:organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_api_secret) { create(:api_secret, user: user) }
+  let_it_be(:member, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:member_api_secret) { create(:api_secret, user: member) }
+
+  before_all do
+    create(:organization_membership, organization: organization, user: member)
+    create(:article, user: member, organization: organization, with_tags: false, with_main_image: false)
+  end
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:user) { create(:user) }
-  let(:"api-key") { create(:api_secret, user: user).secret }
-  let(:organization) { create(:organization) }
+  let(:"api-key") { user_api_secret.secret }
   let(:organization_id) { organization.id }
 
-  before do
-    create(:article, organization: organization)
-    FeatureFlag.enable(:org_article_analytics, FeatureFlag::Actor[organization])
-  end
+  before { FeatureFlag.enable(:org_article_analytics, FeatureFlag::Actor[organization]) }
+  after { FeatureFlag.remove(:org_article_analytics) }
 
   path "/api/organizations/{organization_id}/article_analytics" do
     get "Export article analytics for an organization" do
@@ -46,7 +56,7 @@ RSpec.describe "Api::V1::Docs::OrganizationArticleAnalytics" do
                 schema: { type: :string, format: :date }, example: "2026-03-31"
 
       response "200", "Organization article metrics" do
-        let(:user) { create(:organization_membership, organization: organization).user }
+        let(:"api-key") { member_api_secret.secret }
         let(:start) { "2026-03-01" }
         let(:end) { "2026-03-02" }
 
@@ -85,7 +95,9 @@ RSpec.describe "Api::V1::Docs::OrganizationArticleAnalytics" do
             }
           }
         }
-        run_test!
+        run_test! do |response|
+          expect(response.parsed_body).not_to be_empty
+        end
       end
 
       response "401", "Organization membership or feature access required" do
@@ -93,7 +105,7 @@ RSpec.describe "Api::V1::Docs::OrganizationArticleAnalytics" do
       end
 
       response "422", "Invalid date range" do
-        let(:user) { create(:organization_membership, organization: organization).user }
+        let(:"api-key") { member_api_secret.secret }
         let(:start) { "2026-03-02" }
         let(:end) { "2026-03-01" }
 

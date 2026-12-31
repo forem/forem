@@ -1,15 +1,20 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::RecommendedArticlesLists" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:another_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:recommended_list, refind: true) { create(:recommended_articles_list, user: admin) }
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:recommended_list) { create(:recommended_articles_list, user: admin) }
 
   describe "GET /recommended_articles_lists" do
     path "/api/recommended_articles_lists" do
@@ -69,7 +74,6 @@ RSpec.describe "Api::V1::Docs::RecommendedArticlesLists" do
 
         response "201", "created" do
           let(:"api-key") { admin_api_secret.secret }
-          let(:another_user) { create(:user) }
           let(:list_params) { { name: "Feed List", placement_area: "main_feed", user_id: another_user.id, article_ids: [1, 2, 3] } }
           schema "$ref": "#/components/schemas/RecommendedArticlesList"
           add_examples

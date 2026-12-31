@@ -1,15 +1,21 @@
 require "rails_helper"
 require "swagger_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # rubocop:disable RSpec/EmptyExampleGroup
 # rubocop:disable RSpec/VariableName
 # rubocop:disable Layout/LineLength
 
 RSpec.describe "Api::V1::Docs::RequestRedirects" do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:request_redirect, refind: true) do
+    RequestRedirect.create!(original_url: "/old", destination_url: "http://new.com", request_domain: "example.com")
+  end
+
   let(:Accept) { "application/vnd.forem.api-v1+json" }
-  let(:admin) { create(:user, :super_admin) }
-  let(:admin_api_secret) { create(:api_secret, user: admin) }
-  let!(:request_redirect) { RequestRedirect.create!(original_url: "/old", destination_url: "http://new.com", request_domain: "example.com") }
 
   describe "GET /admin/request_redirects" do
     path "/api/admin/request_redirects" do
