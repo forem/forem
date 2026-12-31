@@ -46,6 +46,19 @@ RSpec.describe "UserShow" do
       expect(title.at_css("span.ml-2")).to be_nil
     end
 
+    it "marks the articles list as a follow button container on user and organization profiles", :aggregate_failures do
+      get user.path
+      expect(response).to have_http_status(:ok)
+      user_doc = Nokogiri::HTML(response.body)
+      expect(user_doc.at_css('main#articles-list[data-follow-button-container="true"] #substories')).not_to be_nil
+
+      org = create(:organization)
+      get org.path
+      expect(response).to have_http_status(:ok)
+      org_doc = Nokogiri::HTML(response.body)
+      expect(org_doc.at_css('main#articles-list[data-follow-button-container="true"] #substories')).not_to be_nil
+    end
+
     context "when rendering the icons next to the profile name" do
       let(:title) { Nokogiri::HTML(response.body).at(".js-username-container h1") }
 

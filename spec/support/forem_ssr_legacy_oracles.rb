@@ -1818,7 +1818,7 @@ module ForemSsrLegacyOracles
            "data-which=\"#{h(a[5])}\"\n  data-tag=\"\"\n  data-feed=\"#{h(a[6])}\"\n  data-articles-since=\"0\">\n\n" \
            "  <div class=\"crayons-layout__sidebar-left crayons-layout__content\">\n" \
            "    <div class=\"m:gap-4 hidden m:grid js-user-info\">\n#{a[7]}#{a[8]}#{a[9]}    </div>\n  </div>\n\n" \
-           "  <main class=\"crayons-layout__content articles-list\" id=\"articles-list\">\n" \
+           "  <main class=\"crayons-layout__content articles-list\" id=\"articles-list\" data-follow-button-container=\"true\">\n" \
            "    <div class=\"substories\" id=\"substories\">\n#{a[10]}    </div>\n" \
            "    <div class=\"loading-articles\" id=\"loading-articles\">\n      #{h(a[11])}\n    </div>\n" \
            "  </main>\n</div>\n</main>\n\n#{a[12]}\n"
