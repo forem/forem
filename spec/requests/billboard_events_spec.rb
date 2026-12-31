@@ -301,5 +301,27 @@ RSpec.describe "BillboardEvents" do
       expect(BillboardEvent.connection).to have_received(:reconnect!).once
       expect(calls).to eq(2)
     end
+
+    it "strips null bytes from JSON user_agent instead of raising ArgumentError", :aggregate_failures do
+      payload = {
+        billboard_event: {
+          billboard_id: billboard.id,
+          category: "impression",
+          context_type: "article",
+          article_id: article_id,
+          user_agent: "Mozilla/5.0 (Windows NT 10.0; rv:78.0) Gecko/20100101 Firefox/78.0\u0000\u0000"
+        }
+      }.to_json
+
+      expect do
+        post "/bb_tabulations",
+             params: payload,
+             headers: { "CONTENT_TYPE" => "application/json", "User-Agent" => "FallbackAgent/1.0" }
+      end.to change(BillboardEvent, :count).by(1)
+
+      expect(response).to have_http_status(:ok)
+      event = BillboardEvent.find(response.parsed_body["id"])
+      expect(event.user_agent).to eq("Mozilla/5.0 (Windows NT 10.0; rv:78.0) Gecko/20100101 Firefox/78.0")
+    end
   end
 end

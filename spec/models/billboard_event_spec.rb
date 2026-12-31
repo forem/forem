@@ -155,4 +155,60 @@ RSpec.describe BillboardEvent do
       end
     end
   end
+
+  describe ".create_with_async_commit" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:billboard) { create(:billboard) }
+
+    it "strips null bytes and invalid UTF-8 from user_agent and geolocation", :aggregate_failures do
+      event_id = described_class.create_with_async_commit(
+        {
+          billboard_id: billboard.id,
+          category: "impression",
+          context_type: "article",
+          user_agent: "Mozilla/5.0\u0000Firefox/78.0\u0000",
+          geolocation: "DE-\u0000BE"
+        },
+      )
+
+      expect(event_id).to be_present
+      event = described_class.find(event_id)
+      expect(event.user_agent).to eq("Mozilla/5.0Firefox/78.0")
+      expect(event.geolocation).to eq("DE-BE")
+
+      binary_event_id = described_class.create_with_async_commit(
+        {
+          billboard: billboard,
+          category: "impression",
+          context_type: "home",
+          user_agent: "caf\xC3\xA9\xFF\x00".b,
+          geolocation: "US\xFF\x00".force_encoding(Encoding::UTF_8)
+        },
+      )
+
+      expect(binary_event_id).to be_present
+      binary_event = described_class.find(binary_event_id)
+      expect(binary_event.user_agent).to eq("café")
+      expect(binary_event.geolocation).to eq("US")
+    end
+
+    it "strips null bytes on standard model creation without mutating caller strings", :aggregate_failures do
+      raw_ua = "Agent\u0000/1.0"
+      raw_geo = "US\u0000-NY"
+
+      event = described_class.create!(
+        billboard: billboard,
+        category: "impression",
+        context_type: "home",
+        user_agent: raw_ua,
+        geolocation: raw_geo,
+      )
+
+      expect(event.user_agent).to eq("Agent/1.0")
+      expect(event.geolocation).to eq("US-NY")
+      expect(raw_ua).to eq("Agent\u0000/1.0")
+      expect(raw_geo).to eq("US\u0000-NY")
+    end
+  end
 end
