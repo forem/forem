@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Trackers::CustomerioCdp do
   subject(:adapter) { described_class.new }
@@ -56,10 +57,13 @@ RSpec.describe Trackers::CustomerioCdp do
   end
 
   describe "#track" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
     # Segment::Analytics implements #track via method_missing, so instance_double's
     # signature verification fails on it. Plain double is the correct fallback here.
     let(:client) { double(track: nil) } # rubocop:disable RSpec/VerifiedDoubles
-    let(:user) { create(:user) }
 
     before do
       allow(ApplicationConfig).to receive(:[]).and_call_original
@@ -156,7 +160,7 @@ RSpec.describe Trackers::CustomerioCdp do
     end
 
     it "calls client.track once per user" do
-      other_user = create(:user)
+      other_user = create(:user, :without_profile, profile_image: nil)
       adapter.track(event_name: "article_created", user_ids: [user.id, other_user.id],
                     properties: { "title" => "t" })
 

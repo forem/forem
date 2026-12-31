@@ -1,17 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require_relative "../../../../lib/active_support/cache/local_redis_cache_store"
 require_relative "../../../support/local_redis_servers"
 
 RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
-  include_context "with real Redis"
+  include_context "with isolated Redis databases"
 
-  let(:servers) { LocalRedisServers.new }
-  let(:remote_url) { servers.start("remote") }
-  let(:local_url) { servers.start("local") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:blocked, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   let(:store) { described_class.new(url: remote_url, local_url: local_url) }
-  let(:local) { Redis.new(url: local_url) }
   let(:l1) { LocalRedis::Cache.new(url: local_url, source_url: remote_url) }
-  let(:user) { create(:user) }
 
   before do
     allow(Rails).to receive(:cache).and_return(store)
@@ -20,8 +21,6 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
 
   after do
     l1.close
-    local.close
-    servers.close
   end
 
   def expect_local_hit
@@ -56,7 +55,6 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   end
 
   it "serves user block lists from L1 and evicts them on an unblock" do
-    blocked = create(:user)
     block = create(:user_block, blocker: user, blocked: blocked)
     expect(UserBlock.cached_blocked_ids_for_blocker(user.id)).to eq([blocked.id])
     expect_local_hit { expect(UserBlock.cached_blocked_ids_for_blocker(user.id)).to eq([blocked.id]) }
@@ -100,7 +98,7 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
   end
 
   it "serves Rack::Attack admin API keys from L1 and evicts them on key create/destroy and admin role grant/revoke" do
-    admin = create(:user, :admin)
+    admin = user.tap { |u| u.add_role(:admin) }
     secret = create(:api_secret, user: admin)
     request = Rack::Attack::Request.new("HTTP_API_KEY" => secret.secret)
 
@@ -123,7 +121,7 @@ RSpec.describe ActiveSupport::Cache::LocalRedisCacheStore do
 
   it "serves single_resource_admin API keys from L1 and evicts them on grant, suspension, and key changes",
      :aggregate_failures do
-    bot = create(:user)
+    bot = user
     bot.add_role(:single_resource_admin, SpamReport)
     SubPermissions.update_grant(user: bot, resource_type: "SpamReport",
                                 sub_permissions: SubPermissions.build(allow: %w[submit]))
