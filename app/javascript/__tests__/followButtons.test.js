@@ -186,13 +186,11 @@ describe('followButtons', () => {
 
   it('fetches non-bulk follow status only once when mutations fire before waitOnBaseData resolves', async () => {
     let resolveBaseData;
+    const baseDataPromise = new Promise((resolve) => {
+      resolveBaseData = resolve;
+    });
     const { waitOnBaseData } = require('../utilities/waitOnBaseData');
-    waitOnBaseData.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveBaseData = resolve;
-        }),
-    );
+    waitOnBaseData.mockReturnValue(baseDataPromise);
 
     document.body.innerHTML = `
       <div
@@ -277,5 +275,56 @@ describe('followButtons', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(appendedButton).toHaveTextContent('Edit profile');
     expect(appendedButton.dataset.verb).toBe('self');
+  });
+
+  it('hydrates a detached non-bulk button when waitOnBaseData resolves so InstantClick restore works', async () => {
+    let resolveBaseData;
+    const baseDataPromise = new Promise((resolve) => {
+      resolveBaseData = resolve;
+    });
+    const { waitOnBaseData } = require('../utilities/waitOnBaseData');
+    waitOnBaseData.mockReturnValue(baseDataPromise);
+
+    document.body.innerHTML = `
+      <div
+        id="i18n-translations"
+        data-translations='{"en":{"core":{"follow":"Follow","follow_back":"Follow back","following":"Following","edit_profile":"Edit profile"}}}'
+      ></div>
+      <header id="org-header">
+        <button
+          class="crayons-btn whitespace-nowrap follow-action-button"
+          data-info='{"id":77,"className":"Organization","name":"Lang-Klein","style":"default"}'
+        >
+          Follow
+        </button>
+      </header>
+    `;
+
+    global.fetch.mockResolvedValue({
+      text: () => Promise.resolve('true'),
+    });
+
+    require('../packs/followButtons');
+
+    const header = document.getElementById('org-header');
+    const orgButton = header.querySelector('.follow-action-button');
+    expect(orgButton.dataset.fetched).toBe('pending');
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    // Simulate InstantClick detaching #page-content into history cache before base data resolves
+    header.remove();
+
+    resolveBaseData();
+    await flushPromises();
+
+    // Simulate InstantClick restoring the cached node on Back navigation
+    document.body.appendChild(header);
+
+    const orgCalls = global.fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/follows/77?followable_type=Organization'),
+    );
+    expect(orgCalls).toHaveLength(1);
+    expect(orgButton).toHaveTextContent('Following');
+    expect(orgButton.dataset.fetched).toBe('fetched');
   });
 });

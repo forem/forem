@@ -498,9 +498,6 @@ function initializeNonBulkFollowButtons() {
     const cache = readCachedFollowButtonStatuses();
 
     nonBulkFollowButtons.forEach((button) => {
-      if (!button.isConnected) {
-        return;
-      }
       const { info } = button.dataset;
       const buttonInfo = JSON.parse(info);
       const { className, name } = buttonInfo;
