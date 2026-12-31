@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
+import filterXSS from '../../../assets/javascripts/lib/xss';
 
 const featureFlagsSource = fs.readFileSync(
   path.resolve(
@@ -27,10 +28,7 @@ function loadBuildArticleHTML() {
      ${buildArticleSource}
      return buildArticleHTML;`,
   );
-  return factory(
-    () => '(1 day ago)',
-    (value) => String(value || ''),
-  );
+  return factory(() => '(1 day ago)', filterXSS);
 }
 
 function sampleArticle(userOverrides = {}) {
@@ -108,7 +106,7 @@ describe('buildArticleHTML', () => {
     document.body.dataset.globalFeatureFlagsEnabled =
       'subscriber_icon community_favorites';
 
-    const originalName = 'Ada O\'Brien "Dev"\n&quot; \\:/';
+    const originalName = 'Ada <Dev> O\'Brien "Pro"\n&quot; \\:/';
     document.body.innerHTML = buildArticleHTML(
       sampleArticle({
         name: originalName,

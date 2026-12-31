@@ -247,18 +247,18 @@ function buildArticleHTML(article, currentUserId = null) {
 
     var picUrl;
     var profileUsername;
-    var rawUserName;
+    var followName;
     var userName;
     if (article.class_name === 'PodcastEpisode') {
       picUrl = article.main_image;
       profileUsername = article.slug;
-      rawUserName = escapeHTML(article.title);
-      userName = rawUserName;
+      followName = String(article.title || '');
+      userName = escapeHTML(article.title);
     } else {
       picUrl = article.user.profile_image_90.replace('media.dev.to/', 'media2.dev.to/').replace('/cdn-cgi/', '/dynamic/');
       profileUsername = article.user.username;
-      rawUserName = filterXSS(article.user.name);
-      userName = rawUserName;
+      followName = String(article.user.name || '');
+      userName = filterXSS(article.user.name);
       if (article.user.cached_base_subscriber && globalFeatureFlagEnabled('subscriber_icon')) {
         userName = userName + ' <img class="subscription-icon" src="' + document.body.dataset.subscriptionIcon + '" alt="Subscriber" />';
       }
@@ -327,7 +327,7 @@ function buildArticleHTML(article, currentUserId = null) {
         id: article.user_id,
         className: 'User',
         style: 'full',
-        name: rawUserName,
+        name: followName,
       }),
     );
 
@@ -468,7 +468,7 @@ function buildArticleHTML(article, currentUserId = null) {
         JSON.stringify({
           id: article.id,
           className: 'User',
-          name: rawUserName,
+          name: followName,
         }),
       );
       saveButton = `
