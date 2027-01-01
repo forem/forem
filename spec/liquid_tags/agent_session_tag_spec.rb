@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AgentSessionTag, type: :liquid_tag do
-  let(:user) { create(:user) }
-  let(:curated_data) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:curated_data) do
     {
       "messages" => [
         { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Fix the bug" }] },
@@ -11,7 +15,7 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
       "metadata" => { "tool_name" => "claude_code" }
     }
   end
-  let(:agent_session) do
+  let_it_be(:agent_session, refind: true) do
     AgentSession.create!(
       user: user,
       title: "Test Session",
@@ -44,7 +48,11 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
   it "renders only the messages in curated_data" do
     agent_session.update!(curated_data: {
                             "messages" => [
-                              { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Fix the bug" }] },
+                              {
+                                "index" => 0,
+                                "role" => "user",
+                                "content" => [{ "type" => "text", "text" => "Fix the bug" }]
+                              },
                             ],
                             "metadata" => { "tool_name" => "claude_code" }
                           })
@@ -72,7 +80,7 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
   end
 
   context "when session is unpublished" do
-    let(:unpublished_session) do
+    let_it_be(:unpublished_session) do
       AgentSession.create!(
         user: user,
         title: "Draft Session",
@@ -89,7 +97,6 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
     end
 
     it "raises when a non-owner tries to embed an unpublished session" do
-      other_user = create(:user)
       expect do
         generate_tag(unpublished_session.id, embedding_user: other_user)
       end.to raise_error(StandardError, /owner/)
@@ -103,7 +110,6 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
   end
 
   it "allows any user to embed a published session" do
-    other_user = create(:user)
     html = generate_tag(agent_session.id, embedding_user: other_user).render
     expect(html).to include("ltag-agent-session")
     expect(html).to include("Test Session")
@@ -214,7 +220,7 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
   end
 
   context "when a message contains a table of contents" do
-    let(:toc_text) do
+    let_it_be(:toc_text) do
       <<~MARKDOWN
         - [Introduction](#introduction)
         - [What's New in v2.0?](#whats-new-in-v20)
@@ -228,7 +234,7 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
         Changes.
       MARKDOWN
     end
-    let(:toc_session) do
+    let_it_be(:toc_session) do
       AgentSession.create!(
         user: user,
         title: "TOC Session",
@@ -257,8 +263,13 @@ RSpec.describe AgentSessionTag, type: :liquid_tag do
     end
 
     it "keeps the ids and links when embedded in an article" do
-      article = create(:article, user: user, body_markdown: "---\ntitle: TOC\npublished: true\n---\n\n" \
-                                                            "{% agent_session #{toc_session.id} %}")
+      article = create(
+        :article,
+        user: user,
+        with_tags: false,
+        with_main_image: false,
+        body_markdown: "---\ntitle: TOC\npublished: true\n---\n\n{% agent_session #{toc_session.id} %}",
+      )
       html = article.processed_html
       ids = html.scan(/<h2 id="(agent-session-[^"]+)"/).flatten
       hrefs = html.scan(/href="#(agent-session-[^"]+)"/).flatten
