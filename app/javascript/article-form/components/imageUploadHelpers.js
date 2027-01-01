@@ -92,6 +92,7 @@ export function handleImageUploadFailure(textAreaRef) {
       );
       editableBodyElement.selectionStart = newSelectionStart;
       editableBodyElement.selectionEnd = newSelectionStart;
+      editableBodyElement.dispatchEvent(new Event('input'));
     }
   };
 }
