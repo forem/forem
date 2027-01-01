@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "FeedEvents" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
   let(:payload_event) do
     {
       article_id: 1,

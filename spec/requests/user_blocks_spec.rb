@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "UserBlock" do
-  let(:blocker) { create(:user) }
-  let(:blocked) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:blocker, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:blocked, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   before { sign_in blocker }
 
@@ -38,26 +41,17 @@ RSpec.describe "UserBlock" do
       expect(response.parsed_body["result"]).to eq "not-logged-in"
     end
 
-    it "creates the correct user_block" do
+    it "creates the user_block and returns a JSON response with blocked", :aggregate_failures do
       post "/user_blocks", params: { user_block: { blocked_id: blocked.id } }
       expect(UserBlock.count).to eq 1
       expect(UserBlock.first.blocker_id).to eq blocker.id
       expect(UserBlock.first.blocked_id).to eq blocked.id
-    end
-
-    it "returns a JSON response with blocked" do
-      post "/user_blocks", params: { user_block: { blocked_id: blocked.id } }
       expect(response.media_type).to eq "application/json"
       expect(response.parsed_body["result"]).to eq "blocked"
     end
   end
 
   describe "DELETE /user_blocks/:blocked_id or #delete" do
-    before do
-      create(:user_block, blocker: blocker, blocked: blocked)
-      blocker.update(blocking_others_count: 1)
-    end
-
     it "renders 'not-logged-in' when not logged in" do
       sign_out blocker
       delete "/user_blocks/#{blocked.id}", params: { user_block: { blocked_id: blocked.id } }
@@ -67,22 +61,23 @@ RSpec.describe "UserBlock" do
     end
 
     it "renders 'not-blocking-anyone' if there is no one to unblock" do
-      UserBlock.delete_all
-      blocker.update(blocking_others_count: 0)
       delete "/user_blocks/#{blocked.id}", params: { user_block: { blocked_id: blocked.id } }
       expect(response.media_type).to eq "application/json"
       expect(response.parsed_body["result"]).to eq "not-blocking-anyone"
     end
 
     it "raises ActiveRecord::RecordNotFound error if UserBlock not found" do
-      missing_id = blocked.id
-      blocked.destroy
+      create(:user_block, blocker: blocker, blocked: blocked)
+      blocker.reload
+      missing_id = blocked.id + 1000
       expect do
         delete "/user_blocks/#{missing_id}", params: { user_block: { blocked_id: missing_id } }
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
 
     it "removes the correct user_block" do
+      create(:user_block, blocker: blocker, blocked: blocked)
+      blocker.reload
       delete "/user_blocks/#{blocked.id}", params: { user_block: { blocked_id: blocked.id } }
       expect(blocker.blocking?(blocked)).to be false
     end
