@@ -1,26 +1,43 @@
 /**
  * Helper function for the image markdown lint rules.
  *
- * It takes a full line of text which includes an image with empty or default alt text (i.e. format "![]()") and returns the image portion only.
+ * It takes a full line of text and the alt text of the image that triggered the rule, and returns that image's markdown only.
+ * A line can hold several images, so we search for the alt text rather than taking the first image on the line.
  * This allows us to point users towards the exact image markdown text that triggered the rule.
  *
  * @param {string} contentLine The full line of content as provided by markdownlint
+ * @param {string} altText The alt text of the image token that triggered the rule
  * @returns {string} a substring containing only the image text - e.g. "![alt text]()"
  */
-const getImageTextString = (contentLine) => {
-  let indexOfImageStart = contentLine.indexOf('!');
-  while (contentLine.charAt(indexOfImageStart + 1) !== '[') {
-    // It's possible for an image to be inserted on a line with text preceding it,
-    // this check helps ensure that the '!' is actually the image start
-    indexOfImageStart = contentLine.indexOf('!', indexOfImageStart + 1);
-    if (indexOfImageStart === -1) {
-      return;
-    }
+const getImageTextString = (contentLine, altText) => {
+  const indexOfImageStart = contentLine.indexOf(`![${altText}]`);
+  if (indexOfImageStart === -1) {
+    return;
   }
   // Find the next closing bracket from the image start
   // We don't need to worry about brackets inside the alt text as this check is only run on images with default or no alt text
   const indexOfImageEnd = contentLine.indexOf(')', indexOfImageStart);
+  if (indexOfImageEnd === -1) {
+    return;
+  }
   return contentLine.substring(indexOfImageStart, indexOfImageEnd + 1);
+};
+
+/**
+ * Builds the " at ![]()" part of an image suggestion, or an empty string if the image markdown can't be found.
+ *
+ * markdownlint doesn't count a newline inside an image's alt text or title when it assigns lines to later tokens,
+ * so an image's line may not contain its markdown. In that case we search the whole inline token instead.
+ *
+ * @param {object} inlineToken The inline token containing the image
+ * @param {object} imageToken The image token that triggered the rule
+ * @returns {string} e.g. " at ![](image.png)", or ""
+ */
+const getImageLocation = (inlineToken, imageToken) => {
+  const imageText =
+    getImageTextString(imageToken.line, imageToken.content) ??
+    getImageTextString(inlineToken.content, imageToken.content);
+  return imageText ? ` at ${imageText}` : '';
 };
 
 /**
@@ -33,17 +50,18 @@ export const noDefaultAltTextRule = {
   function: (params, onError) => {
     params.tokens
       .filter((token) => token.type === 'inline')
-      .forEach(({ children }) => {
-        children.forEach((contentChild) => {
+      .forEach((inlineToken) => {
+        inlineToken.children.forEach((contentChild) => {
           if (
             contentChild.type === 'image' &&
-            contentChild.line.toLowerCase().includes('![image description]')
+            contentChild.content.toLowerCase() === 'image description'
           ) {
             onError({
               lineNumber: contentChild.lineNumber,
               detail: '/p/editor_guide#alt-text-for-images',
-              context: `Consider replacing the 'Image description' in square brackets at ${getImageTextString(
-                contentChild.line,
+              context: `Consider replacing the 'Image description' in square brackets${getImageLocation(
+                inlineToken,
+                contentChild,
               )} with a description of the image`,
             });
           }
@@ -64,15 +82,13 @@ export const noEmptyAltTextRule = {
       .filter((token) => token.type === 'inline')
       .forEach((inlineToken) => {
         inlineToken.children.forEach((contentChild) => {
-          if (
-            contentChild.type === 'image' &&
-            contentChild.line.toLowerCase().includes('![]')
-          ) {
+          if (contentChild.type === 'image' && contentChild.content === '') {
             onError({
               lineNumber: inlineToken.lineNumber,
               detail: '/p/editor_guide#alt-text-for-images',
-              context: `Consider adding an image description in the square brackets at ${getImageTextString(
-                contentChild.line,
+              context: `Consider adding an image description in the square brackets${getImageLocation(
+                inlineToken,
+                contentChild,
               )}`,
             });
           }
