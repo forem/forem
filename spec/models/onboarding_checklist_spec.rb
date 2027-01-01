@@ -1,30 +1,30 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe OnboardingChecklist do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:user) { create(:user) }
-  let(:checklist) { user.onboarding_checklist }
+  before_all { RequestStore.clear! }
 
-  before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:checklist, refind: true) { create(:onboarding_checklist, user: user) }
 
   describe "auto-creation" do
-    it "is created when a user is created" do
-      expect(checklist).to be_present
+    before { allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(true) }
+
+    it "is created with empty items and without completed_at when a user is created", :aggregate_failures do
+      auto_user = create(:user, :without_profile, profile_image: nil)
+      auto_checklist = auto_user.onboarding_checklist
+
+      expect(auto_checklist).to be_present
+      expect(auto_checklist.items).to eq({})
+      expect(auto_checklist.completed_at).to be_nil
     end
 
     it "is not created when setting is disabled" do
       allow(Settings::General).to receive(:display_sidebar_onboarding_checklist).and_return(false)
-      new_user = create(:user)
+      new_user = create(:user, :without_profile, profile_image: nil)
       expect(new_user.onboarding_checklist).to be_nil
-    end
-
-    it "starts with empty items" do
-      expect(checklist.items).to eq({})
-    end
-
-    it "starts without completed_at" do
-      expect(checklist.completed_at).to be_nil
     end
   end
 
@@ -74,19 +74,19 @@ RSpec.describe OnboardingChecklist do
 
     it "returns completed: true for completed items" do
       checklist.complete_item!("fill_out_profile")
-      status = checklist.item_statuses.find { |s| s[:key] == "fill_out_profile" }
+      status = checklist.item_statuses.detect { |s| s[:key] == "fill_out_profile" }
       expect(status[:completed]).to be(true)
     end
 
     it "includes action URLs from route helpers" do
       statuses = checklist.item_statuses
-      urls = statuses.map { |s| s[:action_url] }
+      urls = statuses.pluck(:action_url)
       expect(urls).to all(start_with("/"))
     end
 
     it "includes i18n label keys" do
       statuses = checklist.item_statuses
-      keys = statuses.map { |s| s[:label_i18n_key] }
+      keys = statuses.pluck(:label_i18n_key)
       expect(keys).to include("views.sidebars.onboarding_progress.items.fill_out_profile")
     end
   end

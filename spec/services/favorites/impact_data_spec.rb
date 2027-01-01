@@ -1,12 +1,28 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Favorites::ImpactData, type: :service do
-  let(:user_a) { create(:user) }
-  let(:user_b) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  # Create user_b before user_a so descending impact order differs from PK order.
+  let_it_be(:user_b) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_a) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article_one, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:article_two, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false)
+  end
+  let_it_be(:comment_one, refind: true) { create(:comment, user: author, commentable: article_one) }
+
+  let(:available_articles) { [article_one, article_two] }
+  let(:available_comments) { [comment_one] }
 
   def favorite_article(user, comments_count: 0, public_reactions_count: 0, page_views_count: 0)
-    create(:article).tap do |article|
-      article.update_columns(
+    article = available_articles.shift || create(:article, user: author, with_tags: false, with_main_image: false)
+    article.tap do |record|
+      record.update_columns(
         favorited_by_user_id: user.id, favorited_at: Time.current,
         comments_count: comments_count, public_reactions_count: public_reactions_count,
         page_views_count: page_views_count
@@ -15,8 +31,9 @@ RSpec.describe Favorites::ImpactData, type: :service do
   end
 
   def favorite_comment(user, public_reactions_count: 0)
-    create(:comment).tap do |comment|
-      comment.update_columns(
+    comment = available_comments.shift || create(:comment, user: author, commentable: article_one)
+    comment.tap do |record|
+      record.update_columns(
         favorited_by_user_id: user.id, favorited_at: Time.current,
         public_reactions_count: public_reactions_count
       )

@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UpdateUserInterestEmbeddingWorker, type: :worker do
-  let(:user) { create(:user) }
-  let!(:user_activity) { create(:user_activity, user: user) }
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:user_activity, refind: true) { create(:user_activity, user: user) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
   describe "#perform" do
     it "sets the embedding directly if the user currently has none" do
@@ -22,7 +26,7 @@ RSpec.describe UpdateUserInterestEmbeddingWorker, type: :worker do
       # Blend factor is 0.3.
       # new_x = 0.0 * 0.7 + 1.0 * 0.3 = 0.3
       # new_y = 1.0 * 0.7 + 0.0 * 0.3 = 0.7
-      
+
       described_class.new.perform(user.id, article.id, 0.3)
 
       result = user_activity.reload.interest_embedding.to_a
