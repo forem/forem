@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe EdgeCache::BustComment, type: :service do
-  let(:commentable) { create(:article) }
-  let(:comment) { create(:comment, commentable: commentable) }
+  let_it_be(:commentable, refind: true) do
+    RequestStore.clear!
+    create(:article)
+  end
+  let(:comment) { build_stubbed(:comment, commentable: commentable, user: build_stubbed(:user, profile_image: nil)) }
 
   before do
     allow(EdgeCache::PurgeByKey).to receive(:call)
@@ -34,7 +38,7 @@ RSpec.describe EdgeCache::BustComment, type: :service do
 
   context "when commentable is not an article" do
     it "doesn't bust article comments" do
-      podcast_episode = create(:podcast_episode)
+      podcast_episode = build_stubbed(:podcast_episode, podcast: build_stubbed(:podcast, image: nil))
       described_class.call(podcast_episode)
       expect(described_class).not_to have_received(:bust_article_comment).with(podcast_episode)
     end

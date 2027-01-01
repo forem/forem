@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SyncWebpageReferencesWorker do
   describe "#perform" do
-    let(:article) { create(:article, body_markdown: "---\ntitle: My article\n---\n\nA link to https://example.com/page") }
+    subject(:worker) { described_class.new }
+
+    let_it_be(:article, refind: true) do
+      RequestStore.clear!
+      create(:article, body_markdown: "---\ntitle: My article\n---\n\nA link to https://example.com/page")
+    end
 
     before do
       allow(WebpageExtractor).to receive(:extract).and_return(["https://example.com/page", "https://test.com/other"])
@@ -10,10 +16,10 @@ RSpec.describe SyncWebpageReferencesWorker do
     end
 
     it "creates domains and references for extracted URLs" do
-      expect {
-        subject.perform("Article", article.id)
-      }.to change(LinkedDomain, :count).by(2)
-       .and change(WebpageReference, :count).by(2)
+      expect do
+        worker.perform("Article", article.id)
+      end.to change(LinkedDomain, :count).by(2)
+        .and change(WebpageReference, :count).by(2)
 
       expect(LinkedDomain.pluck(:host)).to include("example.com", "test.com")
     end
@@ -23,9 +29,9 @@ RSpec.describe SyncWebpageReferencesWorker do
       domain = LinkedDomain.create!(host: "old.com")
       WebpageReference.create!(record: article, linked_domain: domain, url: "https://old.com/page")
 
-      expect {
-        subject.perform("Article", article.id)
-      }.to change(WebpageReference, :count).from(1).to(2)
+      expect do
+        worker.perform("Article", article.id)
+      end.to change(WebpageReference, :count).from(1).to(2)
 
       expect(article.webpage_references.pluck(:url)).not_to include("https://old.com/page")
     end
@@ -34,7 +40,7 @@ RSpec.describe SyncWebpageReferencesWorker do
       domain_old = LinkedDomain.create!(host: "old.com")
       WebpageReference.create!(record: article, linked_domain: domain_old, url: "https://old.com/page")
 
-      subject.perform("Article", article.id)
+      worker.perform("Article", article.id)
 
       domain_new1 = LinkedDomain.find_by(host: "example.com")
       domain_new2 = LinkedDomain.find_by(host: "test.com")
@@ -47,19 +53,19 @@ RSpec.describe SyncWebpageReferencesWorker do
     it "skips invalid or blank URLs without failing" do
       allow(WebpageExtractor).to receive(:extract).and_return(["https://", "https://example.com/page"])
 
-      expect {
-        subject.perform("Article", article.id)
-      }.to change(LinkedDomain, :count).by(1)
-       .and change(WebpageReference, :count).by(1)
+      expect do
+        worker.perform("Article", article.id)
+      end.to change(LinkedDomain, :count).by(1)
+        .and change(WebpageReference, :count).by(1)
 
       expect(LinkedDomain.pluck(:host)).to include("example.com")
       expect(LinkedDomain.pluck(:host)).not_to include("")
     end
 
     it "does nothing if the record does not exist" do
-      expect {
-        subject.perform("Article", -1)
-      }.not_to change(WebpageReference, :count)
+      expect do
+        worker.perform("Article", -1)
+      end.not_to change(WebpageReference, :count)
     end
 
     it "resolves existing and duplicate hosts in bulk without redundant inserts" do

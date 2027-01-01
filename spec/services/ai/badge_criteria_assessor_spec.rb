@@ -3,13 +3,30 @@ require "rails_helper"
 RSpec.describe Ai::BadgeCriteriaAssessor do
   subject(:assessor) { described_class.new(article, criteria: criteria) }
 
-  let(:article) { create(:published_article) }
+  let(:article) do
+    build_stubbed(
+      :published_article,
+      user: build_stubbed(:user, profile_image: nil),
+      published_at: Time.current,
+      cached_tag_list: "javascript, html, discuss",
+      reading_time: 1,
+    )
+  end
   let(:criteria) { "well-researched technical content" }
 
   describe "#qualifies?" do
+    let(:ai_client) { instance_double(Ai::Base) }
+
+    before do
+      allow(Ai::Base).to receive(:new)
+        .with(hash_including(wrapper: instance_of(described_class), affected_content: article,
+                             affected_user: article.user))
+        .and_return(ai_client)
+    end
+
     context "when AI returns YES" do
       before do
-        allow_any_instance_of(Ai::Base).to receive(:call).and_return("YES")
+        allow(ai_client).to receive(:call).and_return("YES")
       end
 
       it "returns true" do
@@ -19,7 +36,7 @@ RSpec.describe Ai::BadgeCriteriaAssessor do
 
     context "when AI returns NO" do
       before do
-        allow_any_instance_of(Ai::Base).to receive(:call).and_return("NO")
+        allow(ai_client).to receive(:call).and_return("NO")
       end
 
       it "returns false" do
@@ -29,7 +46,7 @@ RSpec.describe Ai::BadgeCriteriaAssessor do
 
     context "when AI returns yes (lowercase)" do
       before do
-        allow_any_instance_of(Ai::Base).to receive(:call).and_return("yes")
+        allow(ai_client).to receive(:call).and_return("yes")
       end
 
       it "returns true" do
@@ -39,7 +56,9 @@ RSpec.describe Ai::BadgeCriteriaAssessor do
 
     context "when AI returns a response containing YES" do
       before do
-        allow_any_instance_of(Ai::Base).to receive(:call).and_return("Based on my analysis, YES, this article qualifies.")
+        allow(ai_client).to receive(:call).and_return(
+          "Based on my analysis, YES, this article qualifies.",
+        )
       end
 
       it "returns true" do
@@ -49,7 +68,7 @@ RSpec.describe Ai::BadgeCriteriaAssessor do
 
     context "when AI raises an error" do
       before do
-        allow_any_instance_of(Ai::Base).to receive(:call).and_raise(StandardError, "API error")
+        allow(ai_client).to receive(:call).and_raise(StandardError, "API error")
         allow(Rails.logger).to receive(:error)
       end
 
@@ -58,8 +77,9 @@ RSpec.describe Ai::BadgeCriteriaAssessor do
       end
 
       it "logs the error" do
-        expect(Rails.logger).to receive(:error).with(/Badge Criteria Assessment failed/)
         assessor.qualifies?
+
+        expect(Rails.logger).to have_received(:error).with(/Badge Criteria Assessment failed/)
       end
     end
   end
