@@ -4,6 +4,7 @@ import { forwardRef, createPortal } from 'preact/compat';
 import { UserListItemContent } from './UserListItemContent';
 import { useMediaQuery, BREAKPOINTS } from '@components/useMediaQuery';
 import { isInViewport } from '@utilities/viewport';
+import { tryExecCommand } from '@utilities/tryExecCommand';
 
 import {
   useTextAreaAutoResize,
@@ -315,11 +316,16 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
 
     const selectSuggestion = (suggestion) => {
       const { current: currentInput } = inputRef;
-      const { indexOfAutocompleteStart: indexOfSearchStart } =
+      const { isTriggered, indexOfAutocompleteStart: indexOfSearchStart } =
         getAutocompleteWordData({
           textArea: currentInput,
           triggerCharacter,
         });
+
+      if (!isTriggered || indexOfSearchStart < 0) {
+        dispatch({ type: 'exitComboboxMode' });
+        return;
+      }
 
       const currentSearchTerm = currentInput.value.substring(
         indexOfSearchStart,
@@ -336,25 +342,22 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
         indexOfSearchStart + currentSearchTerm.length,
       );
 
-      try {
-        document.execCommand(
-          'insertText',
-          false,
-          `${triggerCharacter}${suggestion.value} `,
-        );
-      } catch {
-        // In the event of any error using execCommand, we make sure the text area updates (but undo queue will not)
-        const { value: currentValue } = currentInput;
-        const newTextAreaValue = `${currentValue.substring(
-          0,
-          indexOfSearchStart,
-        )}${triggerCharacter}${suggestion.value}${currentValue.substring(
-          indexOfSearchStart + currentSearchTerm.length,
-        )} `;
-        currentInput.value = newTextAreaValue;
+      const replacement = `${triggerCharacter}${suggestion.value} `;
+      const applied = tryExecCommand('insertText', false, replacement);
+      if (!applied) {
+        const { value } = currentInput;
+        currentInput.value =
+          value.slice(0, indexOfSearchStart) +
+          replacement +
+          value.slice(indexOfSearchStart + currentSearchTerm.length);
+        const cursor = indexOfSearchStart + replacement.length;
+        currentInput.setSelectionRange(cursor, cursor);
       }
 
       currentInput.contentEditable = 'false';
+      if (!applied) {
+        currentInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
 
       // Clear suggestions
       dispatch({ type: 'exitComboboxMode' });

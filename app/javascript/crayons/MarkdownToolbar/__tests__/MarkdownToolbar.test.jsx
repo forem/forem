@@ -3,6 +3,7 @@ import { render, waitFor } from '@testing-library/preact';
 import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import { MarkdownToolbar } from '../MarkdownToolbar';
+import { AutocompleteTriggerTextArea } from '../../AutocompleteTriggerTextArea/AutocompleteTriggerTextArea';
 import { BREAKPOINTS } from '@components/useMediaQuery';
 
 describe('<MarkdownToolbar />', () => {
@@ -194,5 +195,106 @@ describe('<MarkdownToolbar />', () => {
 
     expect(getByRole('menuitem', { name: 'Some link' })).toBeInTheDocument();
     expect(getByRole('menuitem', { name: 'Some button' })).toBeInTheDocument();
+  });
+  it.each([
+    ['Bold', 'hello', 0, 5, '**hello**', 2, 7, 'insertText'],
+    ['Ordered list', '1. ', 3, 3, '', 0, 0, 'delete'],
+  ])(
+    'applies %s formatting when the native editing command returns false',
+    (
+      label,
+      initialValue,
+      start,
+      end,
+      expected,
+      cursorStart,
+      cursorEnd,
+      cmd,
+    ) => {
+      const originalExecCommand = document.execCommand;
+      document.execCommand = jest.fn(() => false);
+      try {
+        const { getByLabelText } = render(
+          <div>
+            <textarea id="markdown-body" defaultValue={initialValue} />
+            <MarkdownToolbar textAreaId="markdown-body" />
+          </div>,
+        );
+        const textarea = document.getElementById('markdown-body');
+        const onInput = jest.fn();
+        textarea.addEventListener('input', onInput);
+        textarea.setSelectionRange(start, end);
+        getByLabelText(label).click();
+        expect(document.execCommand).toHaveBeenCalledWith(
+          cmd,
+          false,
+          ...(cmd === 'delete' ? [] : [expected]),
+        );
+        expect(textarea).toHaveValue(expected);
+        expect(textarea.selectionStart).toBe(cursorStart);
+        expect(textarea.selectionEnd).toBe(cursorEnd);
+        expect(onInput).toHaveBeenCalledTimes(1);
+      } finally {
+        document.execCommand = originalExecCommand;
+      }
+    },
+  );
+  it('keeps the native change when the editing command succeeds', () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn((_command, _showUI, text) => {
+      document.getElementById('markdown-body').setRangeText(text);
+      return true;
+    });
+    try {
+      const { getByLabelText } = render(
+        <div>
+          <textarea id="markdown-body" defaultValue="hello" />
+          <MarkdownToolbar textAreaId="markdown-body" />
+        </div>,
+      );
+      const textarea = document.getElementById('markdown-body');
+      textarea.setSelectionRange(0, 5);
+      getByLabelText('Bold').click();
+      expect(textarea).toHaveValue('**hello**');
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
+  });
+  it('restores the formatted selection before notifying autocomplete and the form', async () => {
+    const originalExecCommand = document.execCommand;
+    document.execCommand = jest.fn(() => false);
+    try {
+      const fetchSuggestions = jest.fn(async () => []);
+      const onFormInput = jest.fn();
+      const { getByLabelText, queryByRole } = render(
+        <form onInput={onFormInput}>
+          <AutocompleteTriggerTextArea
+            id="markdown-body"
+            aria-label="Body"
+            triggerCharacter="@"
+            fetchSuggestions={fetchSuggestions}
+          />
+          <MarkdownToolbar textAreaId="markdown-body" />
+        </form>,
+      );
+      const textarea = getByLabelText('Body');
+      textarea.value = 'Great point @alex';
+      const inputSelection = jest.fn();
+      textarea.addEventListener('input', () =>
+        inputSelection(textarea.selectionStart, textarea.selectionEnd),
+      );
+      textarea.setSelectionRange(0, 5);
+      getByLabelText('Bold').click();
+
+      expect(textarea).toHaveValue('**Great** point @alex');
+      expect(textarea.selectionStart).toBe(2);
+      expect(textarea.selectionEnd).toBe(7);
+      expect(inputSelection).toHaveBeenCalledWith(2, 7);
+      expect(onFormInput).toHaveBeenCalledTimes(1);
+      expect(fetchSuggestions).not.toHaveBeenCalled();
+      expect(queryByRole('combobox')).not.toBeInTheDocument();
+    } finally {
+      document.execCommand = originalExecCommand;
+    }
   });
 });

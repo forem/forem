@@ -25,6 +25,7 @@ import HelpIcon from '@images/help.svg';
 import Templates from '@images/templates.svg';
 import EmojiIcon from '@images/emoji.svg';
 import { usePasteImage } from '@utilities/pasteImage';
+import { tryExecCommand } from '@utilities/tryExecCommand';
 import { useDragAndDrop } from '@utilities/dragAndDrop';
 import { loadEmojiPopupPicker } from '@utilities/emojiPickerLoader';
 import { gatherPriorityUserIds } from '../../shared/helpers/contextUsers';
@@ -42,19 +43,17 @@ const insertTextAtCursor = (textArea, text) => {
   textArea.focus({ preventScroll: true });
   textArea.setSelectionRange(selectionStart, selectionEnd);
 
-  if (document.activeElement === textArea) {
-    try {
-      document.execCommand('insertText', false, text);
-    } catch (e) {
-      textArea.value = value.slice(0, selectionStart) + text + value.slice(selectionEnd);
-    }
-  } else {
-    // Fallback: if focus trap or race condition prevented focusing the textarea, directly insert
-    textArea.value = value.slice(0, selectionStart) + text + value.slice(selectionEnd);
+  const applied =
+    document.activeElement === textArea &&
+    tryExecCommand('insertText', false, text);
+  if (!applied) {
+    textArea.value =
+      value.slice(0, selectionStart) + text + value.slice(selectionEnd);
   }
 
   textArea.contentEditable = 'false';
-  textArea.dispatchEvent(new Event('input'));
+  textArea.setSelectionRange(newPos, newPos);
+  textArea.dispatchEvent(new Event('input', { bubbles: !applied }));
   
   setTimeout(() => {
     textArea.focus({ preventScroll: true });
