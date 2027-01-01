@@ -74,7 +74,11 @@ const reducer = (state, action) => {
     case 'setIsComboboxMode':
       return { ...state, isComboboxMode: action.payload };
     case 'setSuggestions':
-      return { ...state, suggestions: action.payload };
+      return {
+        ...state,
+        suggestions: action.payload,
+        activeDescendentIndex: null,
+      };
     case 'setDropdownPositionPoints':
       return { ...state, dropdownPositionPoints: action.payload };
     case 'setActiveDescendentIndex':
@@ -147,6 +151,7 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
     const inputRef = useRef(null);
     const popoverRef = useRef(null);
     const wrapperRef = useRef(null);
+    const requestVersion = useRef(0);
 
     const { setTextArea, setAdditionalElements } = useTextAreaAutoResize();
 
@@ -183,8 +188,23 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
       }
     }, [replaceElement]);
 
+    useEffect(
+      () => () => {
+        requestVersion.current += 1;
+      },
+      [],
+    );
+
+    const exitComboboxMode = () => {
+      requestVersion.current += 1;
+      dispatch({ type: 'exitComboboxMode' });
+    };
+
     const handleInputChange = () => {
       const { current: currentInput } = inputRef;
+      const version = ++requestVersion.current;
+      dispatch({ type: 'setSuggestions', payload: [] });
+      dispatch({ type: 'setSuppressPopover', payload: false });
 
       const {
         isTriggered: isSearching,
@@ -197,7 +217,6 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
       dispatch({ type: 'setIsComboboxMode', payload: isSearching });
 
       if (!isSearching) {
-        dispatch({ type: 'setSuggestions', payload: [] });
         return;
       }
 
@@ -212,27 +231,36 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
         selectionStart,
       );
 
+      dispatch({
+        type: 'setEmptyStateMessage',
+        payload: searchInstructionsMessage,
+      });
+
       if (searchTerm.length >= MINIMUM_SEARCH_CHARS) {
-        fetchSuggestions(searchTerm).then((suggestions) => {
-          if (maxSuggestions && suggestions.length > maxSuggestions) {
+        fetchSuggestions(searchTerm)
+          .then((results) => {
+            if (version !== requestVersion.current) return;
+            const suggestions = Array.isArray(results) ? results : [];
+            dispatch({
+              type: 'setEmptyStateMessage',
+              payload: EMPTY_STATE_MESSAGE,
+            });
             dispatch({
               type: 'setSuggestions',
-              payload: suggestions.slice(0, maxSuggestions),
+              payload: maxSuggestions
+                ? suggestions.slice(0, maxSuggestions)
+                : suggestions,
             });
-            return;
-          }
-          dispatch({ type: 'setSuggestions', payload: suggestions });
-        });
-
-        dispatch({
-          type: 'setEmptyStateMessage',
-          payload: EMPTY_STATE_MESSAGE,
-        });
-      } else {
-        dispatch({
-          type: 'setEmptyStateMessage',
-          payload: searchInstructionsMessage,
-        });
+          })
+          .catch(() => {
+            if (version === requestVersion.current) {
+              dispatch({
+                type: 'setEmptyStateMessage',
+                payload: EMPTY_STATE_MESSAGE,
+              });
+              dispatch({ type: 'setSuggestions', payload: [] });
+            }
+          });
       }
 
       // Ensure dropdown is properly positioned
@@ -253,13 +281,14 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
 
     const handleKeyDown = (e) => {
       // If we are not in combobox mode, ignore
-      if (!isComboboxMode) {
+      if (!isComboboxMode || suppressPopover) {
         return;
       }
 
       switch (e.key) {
         case KEYS.DOWN:
           e.preventDefault();
+          if (!suggestions.length) return;
 
           if (
             activeDescendentIndex !== null &&
@@ -275,6 +304,7 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
           break;
         case KEYS.UP:
           e.preventDefault();
+          if (!suggestions.length) return;
           dispatch({
             type: 'setActiveDescendentIndex',
             payload:
@@ -285,14 +315,19 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
 
           break;
         case KEYS.ENTER:
-          e.preventDefault();
-          if (activeDescendentIndex !== null) {
+          if (
+            activeDescendentIndex !== null &&
+            suggestions[activeDescendentIndex]
+          ) {
+            e.preventDefault();
             selectSuggestion(suggestions[activeDescendentIndex]);
           }
           break;
         case KEYS.ESCAPE:
           e.preventDefault();
-          // Temporarily close the popover until next keypress
+          // Keep the popover closed until the next input change.
+          requestVersion.current += 1;
+          dispatch({ type: 'setSuggestions', payload: [] });
           dispatch({ type: 'setSuppressPopover', payload: true });
 
           return;
@@ -301,13 +336,13 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
     };
 
     // If a user clicks away from an in-progress search, we can assume they no longer wish to keep searching
-    const handleTextAreaClicked = () => dispatch({ type: 'exitComboboxMode' });
+    const handleTextAreaClicked = exitComboboxMode;
 
     // The textarea blurs when an option is clicked from the dropdown suggestions, in which case we don't want to
     // trigger the behaviour for the user having left the textarea completely, hence the `ignoreBlur` boolean.
     const handleBlur = () => {
       if (!ignoreBlur) {
-        dispatch({ type: 'exitComboboxMode' });
+        exitComboboxMode();
         return;
       }
       dispatch({ type: 'setIgnoreBlur', payload: false });
@@ -357,7 +392,7 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
       currentInput.contentEditable = 'false';
 
       // Clear suggestions
-      dispatch({ type: 'exitComboboxMode' });
+      exitComboboxMode();
     };
 
     const comboboxProps = isComboboxMode
@@ -366,7 +401,10 @@ export const AutocompleteTriggerTextArea = /* @__PURE__ */ forwardRef(
         'aria-haspopup': 'listbox',
         'aria-expanded': isComboboxMode,
         'aria-owns': `${id}-listbox`,
-        'aria-activedescendant': `${id}-suggestion-${activeDescendentIndex}`,
+        'aria-activedescendant':
+          activeDescendentIndex !== null
+            ? `${id}-suggestion-${activeDescendentIndex}`
+            : undefined,
       }
       : {};
 
