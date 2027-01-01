@@ -424,4 +424,35 @@ RSpec.describe "ArticlesUpdate" do
       expect(scheduled_article.published_at).to be_within(1.second).of(published_at_was)
     end
   end
+
+  describe "ai_disclosure_level" do
+    it "returns 422 for unrecognized values, normalizes synonyms, and ignores the field when disabled",
+       :aggregate_failures do
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(true)
+      article.update!(ai_disclosure_level: :no_ai)
+
+      put "/articles/#{article.id}", params: { article: { title: "Should Not Save", aiDisclosureLevel: "bogus" } },
+                                     as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["ai_disclosure_level"]).to include("is invalid")
+      expect(article.reload).to be_no_ai
+      expect(article.title).not_to eq("Should Not Save")
+
+      FeatureFlag.enable(:co_author_invitations)
+      third_user.follow(user)
+      put "/articles/#{article.id}",
+          params: { article: { ai_disclosure_level: "bogus", co_author_invitee_ids: [third_user.id] } }, as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(article.co_author_invitations).to be_empty
+
+      put "/articles/#{article.id}", params: { article: { ai_disclosure_level: "AI Assisted" } }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(article.reload).to be_some_ai
+
+      allow(Settings::General).to receive(:enable_ai_disclosure).and_return(false)
+      put "/articles/#{article.id}", params: { article: { ai_disclosure_level: "bogus" } }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(article.reload).to be_some_ai
+    end
+  end
 end
