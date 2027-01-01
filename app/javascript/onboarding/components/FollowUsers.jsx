@@ -1,6 +1,10 @@
 import { h, Component } from 'preact';
 import PropTypes from 'prop-types';
-import { getContentOfToken } from '../utilities';
+import {
+  getContentOfToken,
+  sendFollowStepRequest,
+  submitFollowStep,
+} from '../utilities';
 import { locale } from '../../utilities/locale';
 import { Navigation } from './Navigation';
 import { Spinner } from '@crayons/Spinner/Spinner';
@@ -39,6 +43,8 @@ export class FollowUsers extends Component {
       follows: [],
       selectedFollows: [],
       loading: true,
+      saving: false,
+      saveError: false,
     };
   }
 
@@ -74,28 +80,19 @@ export class FollowUsers extends Component {
   }
 
   handleComplete() {
-    const csrfToken = getContentOfToken('csrf-token');
     const { selectedFollows } = this.state;
-    const { next } = this.props;
     const idsGroupedByType = groupFollowIdsByType(selectedFollows);
-
-    fetch('/api/follows', {
-      method: 'POST',
-      headers: {
-        'X-CSRF-Token': csrfToken,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    return submitFollowStep(this, async () => {
+      if (!selectedFollows.length) return;
+      await sendFollowStepRequest('/api/follows', 'POST', {
         users: idsGroupedByType['user'],
         organizations: idsGroupedByType['organization'],
-      }),
-      credentials: 'same-origin',
+      });
     });
-
-    next();
   }
 
   handleSelectAll() {
+    if (this.followSubmissionInFlight) return;
     const { selectedFollows, follows } = this.state;
     if (selectedFollows.length === follows.length) {
       this.setState({
@@ -109,6 +106,7 @@ export class FollowUsers extends Component {
   }
 
   handleClick(follow) {
+    if (this.followSubmissionInFlight) return;
     let { selectedFollows } = this.state;
 
     if (!selectedFollows.includes(follow)) {
@@ -180,6 +178,7 @@ export class FollowUsers extends Component {
       <button
         type="button"
         class="crayons-btn crayons-btn--ghost-brand -ml-2"
+        disabled={this.state.saving}
         onClick={() => this.handleSelectAll()}
       >
         {followText}
@@ -203,6 +202,11 @@ export class FollowUsers extends Component {
           aria-labelledby="title"
           aria-describedby="subtitle"
         >
+          {this.state.saveError && (
+            <p role="alert" className="crayons-notice crayons-notice--danger m-2">
+              {locale('core.onboarding_follow_save_failed')}
+            </p>
+          )}
           <div className="onboarding-content toggle-bottom">
             <header className="onboarding-content-header">
               <h1 id="title" className="title">
@@ -259,6 +263,7 @@ export class FollowUsers extends Component {
                         aria-label={`Follow ${follow.name}`}
                         type="checkbox"
                         checked={selected}
+                        disabled={this.state.saving}
                         className="absolute opacity-0 absolute top-0 bottom-0 right-0 left-0"
                         onClick={() => this.handleClick(follow)}
                         data-testid="onboarding-user-following-status"
@@ -273,6 +278,7 @@ export class FollowUsers extends Component {
           <Navigation
             prev={prev}
             next={this.handleComplete}
+            disabled={this.state.saving}
             canSkip={canSkip}
             slidesCount={slidesCount}
             currentSlideIndex={currentSlideIndex}

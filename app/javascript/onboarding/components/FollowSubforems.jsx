@@ -1,6 +1,11 @@
 import { h, Component } from 'preact';
 import PropTypes from 'prop-types';
-import { getContentOfToken } from '../utilities';
+import {
+  getContentOfToken,
+  saveSelectedFollows,
+  submitFollowStep,
+} from '../utilities';
+import { locale } from '../../utilities/locale';
 import { Navigation } from './Navigation';
 
 export class FollowSubforems extends Component {
@@ -9,11 +14,14 @@ export class FollowSubforems extends Component {
 
     this.handleClick = this.handleClick.bind(this);
     this.handleComplete = this.handleComplete.bind(this);
+    this.savedFollows = new Set();
 
     this.state = {
       allSubforems: [],
       selectedSubforems: [],
       loading: true,
+      saving: false,
+      saveError: false,
       originalSubforemId: null,
     };
   }
@@ -79,6 +87,8 @@ export class FollowSubforems extends Component {
   }
 
   handleClick(subforem) {
+    if (this.followSubmissionInFlight || this.savedFollows.has(subforem.id))
+      return;
     let { selectedSubforems } = this.state;
     if (!selectedSubforems.includes(subforem)) {
       this.setState((prevState) => ({
@@ -94,36 +104,12 @@ export class FollowSubforems extends Component {
     }
   }
 
-  async handleComplete() {
-    const csrfToken = getContentOfToken('csrf-token');
+  handleComplete() {
     const { selectedSubforems } = this.state;
-
-    try {
-      // Follow selected subforems
-      const followPromises = selectedSubforems.map(subforem =>
-        fetch('/follows', {
-          method: 'POST',
-          headers: {
-            'X-CSRF-Token': csrfToken,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            followable_type: 'Subforem',
-            followable_id: subforem.id,
-          }),
-          credentials: 'same-origin',
-        })
-      );
-
-      await Promise.all(followPromises);
-    } catch (error) {
-      console.error('Error following subforems:', error);
-    }
-
-    // Clear the stored subforem ID
-    localStorage.removeItem('signup_subforem_id');
-    
-    this.props.next();
+    return submitFollowStep(this, async () => {
+      await saveSelectedFollows(selectedSubforems, 'Subforem', this.savedFollows);
+      localStorage.removeItem('signup_subforem_id');
+    });
   }
 
   renderFollowCount() {
@@ -164,6 +150,11 @@ export class FollowSubforems extends Component {
           aria-labelledby="title"
           aria-describedby="subtitle"
         >
+          {this.state.saveError && (
+            <p role="alert" className="crayons-notice crayons-notice--danger m-2">
+              {locale('core.onboarding_follow_save_failed')}
+            </p>
+          )}
           <div className="onboarding-content onboarding-content__subforems">
             <header className="onboarding-content-header">
               <h1 id="title" className="title">
@@ -184,6 +175,8 @@ export class FollowSubforems extends Component {
               {subforemsToShow.length > 0 ? (
                 subforemsToShow.map((subforem) => {
                   const selected = selectedSubforems.includes(subforem);
+                  const saved = this.savedFollows.has(subforem.id);
+                  const disabled = this.state.saving || saved;
                   const isOriginal = originalSubforemId && subforem.id.toString() === originalSubforemId;
                   
                   return (
@@ -192,6 +185,8 @@ export class FollowSubforems extends Component {
                       className={`onboarding-subforems__item ${
                         selected ? 'onboarding-subforems__item--selected' : ''
                       } ${isOriginal ? 'onboarding-subforems__item--original' : ''}`}
+                      aria-pressed={selected}
+                      aria-disabled={disabled}
                       aria-label={`Follow ${subforem.name}`}
                       key={subforem.id}
                       onClick={() => this.handleClick(subforem)}
@@ -223,13 +218,16 @@ export class FollowSubforems extends Component {
                             {subforem.name}
                           </div>
                           <div className="onboarding-subforems__item__description">
-                            {subforem.description || 'Join this community to connect with like-minded people.'}
+                            {saved
+                              ? locale('core.onboarding_follow_saved')
+                              : subforem.description || 'Join this community to connect with like-minded people.'}
                           </div>
                         </div>
                         <input
                           className="crayons-checkbox"
                           type="checkbox"
                           checked={selected}
+                          disabled={disabled}
                           tabIndex="-1"
                         />
                       </div>
@@ -268,6 +266,7 @@ export class FollowSubforems extends Component {
           <Navigation
             prev={prev}
             next={this.handleComplete}
+            disabled={this.state.saving}
             slidesCount={slidesCount}
             currentSlideIndex={currentSlideIndex}
             nextText="Continue"
