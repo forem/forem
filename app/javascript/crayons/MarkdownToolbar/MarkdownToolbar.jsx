@@ -9,10 +9,10 @@ import OverflowIcon from '@images/overflow-vertical.svg';
 import { ButtonNew as Button } from '@crayons/Buttons';
 import { useKeyboardShortcuts } from '@components/useKeyboardShortcuts';
 import { BREAKPOINTS, useMediaQuery } from '@components/useMediaQuery';
-import { getSelectionData } from '@utilities/textAreaUtils';
-
-// Placeholder text displayed while an image is uploading
-const UPLOADING_IMAGE_PLACEHOLDER = '![Uploading image](...)';
+import {
+  startMarkdownImageUpload,
+  finishMarkdownImageUpload,
+} from '@utilities/markdownImageUpload';
 
 const MAX_CORE_FORMATTERS_BY_SCREEN_SIZE = {
   small: 5,
@@ -81,9 +81,9 @@ export const MarkdownToolbar = ({
   additionalSecondaryToolbarElements = [],
 }) => {
   const textAreaRef = useRef(null);
+  const imageUploadRef = useRef(null);
 
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
-  const [storedCursorPosition, setStoredCursorPosition] = useState({});
   const smallScreen = useMediaQuery(`(max-width: ${BREAKPOINTS.Medium - 1}px)`);
   const largeScreen = useMediaQuery(
     `(min-width: ${BREAKPOINTS.Medium}px) and (max-width: ${
@@ -270,63 +270,16 @@ export const MarkdownToolbar = ({
 
   const handleImageUploadStarted = () => {
     const { current: textArea } = textAreaRef;
-    const { textBeforeSelection, textAfterSelection } =
-      getSelectionData(textArea);
+    imageUploadRef.current = startMarkdownImageUpload(textArea);
+    if (!imageUploadRef.current) return;
 
-    const { selectionEnd } = storedCursorPosition;
-
-    const textWithPlaceholder = `${textBeforeSelection}\n${UPLOADING_IMAGE_PLACEHOLDER}${textAfterSelection}`;
-    textArea.value = textWithPlaceholder;
-    // Make sure Editor text area updates via linkstate
     textArea.dispatchEvent(new Event('input'));
-
     textArea.focus({ preventScroll: true });
-
-    // Set cursor to the end of the placeholder
-    const newCursorPosition =
-      selectionEnd + UPLOADING_IMAGE_PLACEHOLDER.length + 1;
-
-    textArea.setSelectionRange(newCursorPosition, newCursorPosition);
   };
 
   const handleImageUploadEnd = (imageMarkdown = '') => {
-    const { current: textArea } = textAreaRef;
-
-    const {
-      selectionStart,
-      selectionEnd,
-      value: currentTextAreaValue,
-    } = textArea;
-
-    const indexOfPlaceholder = currentTextAreaValue.indexOf(
-      UPLOADING_IMAGE_PLACEHOLDER,
-    );
-
-    // User has deleted placeholder, nothing to do
-    if (indexOfPlaceholder === -1) return;
-
-    const newTextValue = textArea.value.replace(
-      UPLOADING_IMAGE_PLACEHOLDER,
-      imageMarkdown,
-    );
-
-    textArea.value = newTextValue;
-    // Make sure Editor text area updates via linkstate
-    textArea.dispatchEvent(new Event('input'));
-
-    // The change to image markdown length does not affect cursor position
-    if (indexOfPlaceholder > selectionStart) {
-      textArea.setSelectionRange(selectionStart, selectionEnd);
-      return;
-    }
-
-    const differenceInLength =
-      imageMarkdown.length - UPLOADING_IMAGE_PLACEHOLDER.length;
-
-    textArea.setSelectionRange(
-      selectionStart + differenceInLength,
-      selectionEnd + differenceInLength,
-    );
+    finishMarkdownImageUpload(imageUploadRef.current, imageMarkdown);
+    imageUploadRef.current = null;
   };
 
   const numberOfCoreFormatters = getNumberOfIconsToDisplayInToolbar({
@@ -419,12 +372,6 @@ export const MarkdownToolbar = ({
         onImageUploadError={handleImageUploadEnd}
         buttonProps={{
           onKeyUp: (e) => handleToolbarButtonKeyPress(e, 'toolbar-btn'),
-          onClick: () => {
-            const {
-              current: { selectionStart, selectionEnd },
-            } = textAreaRef;
-            setStoredCursorPosition({ selectionStart, selectionEnd });
-          },
           tooltip: smallScreen ? null : (
             <span aria-hidden="true">Upload image</span>
           ),

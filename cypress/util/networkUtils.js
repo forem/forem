@@ -23,7 +23,9 @@ export const getInterceptsForLingeringUserRequests = (
   const intercepts = ['@baseDataRequest'];
 
   if (!url.includes('/notifications')) {
-    cy.intercept('/notifications?i=i').as('notificationsRequest');
+    cy.intercept({ pathname: '/notifications', query: { i: '*' } }).as(
+      'notificationsRequest',
+    );
     cy.intercept('/notifications/counts').as('countsRequest');
 
     intercepts.push('@notificationsRequest');

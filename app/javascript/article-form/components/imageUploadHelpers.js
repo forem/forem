@@ -1,4 +1,8 @@
 import { handleImageFailure } from './dragAndDropHelpers';
+import {
+  startMarkdownImageUpload,
+  finishMarkdownImageUpload,
+} from '@utilities/markdownImageUpload';
 
 // Placeholder text displayed while an image is uploading
 const UPLOADING_IMAGE_PLACEHOLDER = '![Uploading image](...)';
@@ -10,19 +14,9 @@ const UPLOADING_IMAGE_PLACEHOLDER = '![Uploading image](...)';
  */
 export function handleImageUploading(textAreaRef) {
   return function () {
-    // Function is within the component to be able to access
-    // textarea ref.
-    const editableBodyElement = textAreaRef.current;
-
-    const { selectionStart, selectionEnd, value } = editableBodyElement;
-    const before = value.substring(0, selectionStart);
-    const after = value.substring(selectionEnd, value.length);
-    const newSelectionStart = `${before}\n${UPLOADING_IMAGE_PLACEHOLDER}`
-      .length;
-
-    editableBodyElement.value = `${before}\n${UPLOADING_IMAGE_PLACEHOLDER}\n${after}`;
-    editableBodyElement.selectionStart = newSelectionStart;
-    editableBodyElement.selectionEnd = newSelectionStart;
+    return startMarkdownImageUpload(textAreaRef.current, {
+      trailingNewline: true,
+    });
   };
 }
 
@@ -32,13 +26,17 @@ export function handleImageUploading(textAreaRef) {
  * @param {useRef} textAreaRef The reference of the text area with content.
  */
 export function handleImageUploadSuccess(textAreaRef) {
-  return function (response) {
+  return function (response, upload) {
+    if (upload === null) return;
+    const markdownImageLink = `![Image description](${response.links[0]})\n`;
+    if (upload) {
+      finishMarkdownImageUpload(upload, markdownImageLink);
+      return;
+    }
     // Function is within the component to be able to access
     // textarea ref.
     const editableBodyElement = textAreaRef.current;
-    const { links } = response;
 
-    const markdownImageLink = `![Image description](${links[0]})\n`;
     const { selectionStart, selectionEnd, value } = editableBodyElement;
     if (value.includes(UPLOADING_IMAGE_PLACEHOLDER)) {
       const newSelectedStart =
@@ -73,10 +71,15 @@ export function handleImageUploadSuccess(textAreaRef) {
  * @param {useRef} textAreaRef The reference of the text area with content.
  */
 export function handleImageUploadFailure(textAreaRef) {
-  return function (message) {
+  return function (message, upload) {
+    if (upload === null || (upload && !upload.textarea.isConnected)) return;
+    handleImageFailure(message);
+    if (upload) {
+      finishMarkdownImageUpload(upload);
+      return;
+    }
     // Function is within the component to be able to access
     // textarea ref.
-    handleImageFailure(message);
     const editableBodyElement = textAreaRef.current;
 
     const { value } = editableBodyElement;
