@@ -1,13 +1,14 @@
 require "rails_helper"
 
 RSpec.describe Articles::Builder, type: :service do
-  let(:user) { create(:user) }
+  let(:user) do
+    build_stubbed(:user, :without_profile, profile_image: nil, setting: Users::Setting.new(editor_version: :v2))
+  end
   let(:tag) { nil }
   let(:prefill) { nil }
 
   context "when tag_user_editor_v2" do
-    let(:user) { create(:user) }
-    let(:tag) { create(:tag) }
+    let(:tag) { build_stubbed(:tag) }
     let(:submission_template) { tag.submission_template_customized(user.name).to_s }
     let(:correct_attributes) do
       {
@@ -29,7 +30,7 @@ RSpec.describe Articles::Builder, type: :service do
   end
 
   context "when tag_user" do
-    let(:tag) { create(:tag, submission_template: "submission_template") }
+    let(:tag) { build_stubbed(:tag, submission_template: "submission_template") }
     let(:correct_attributes) do
       {
         body_markdown: tag.submission_template_customized(user.name),
@@ -48,7 +49,6 @@ RSpec.describe Articles::Builder, type: :service do
   end
 
   context "when prefill_user_editor_v2" do
-    let(:user) { create(:user) }
     let(:prefill) { "dsdweewewew" }
     let(:correct_attributes) do
       {
@@ -89,8 +89,7 @@ RSpec.describe Articles::Builder, type: :service do
   end
 
   context "when tag" do
-    let(:user) { create(:user) }
-    let(:tag) { create(:tag) }
+    let(:tag) { build_stubbed(:tag) }
     let(:correct_attributes) do
       {
         body_markdown: "---\ntitle: \npublished: false\ndescription: \ntags: #{tag.name}\n---\n\n",
@@ -100,7 +99,7 @@ RSpec.describe Articles::Builder, type: :service do
     end
 
     it "initializes an article with the correct attributes and does not need authorization" do
-      user.setting.update(editor_version: "v1")
+      user.setting.editor_version = "v1"
       subject, needs_authorization = described_class.call(user, tag, prefill)
 
       expect(subject).to be_an_instance_of(Article)
@@ -110,7 +109,6 @@ RSpec.describe Articles::Builder, type: :service do
   end
 
   context "when user_editor_v2" do
-    let(:user) { create(:user) }
     let(:correct_attributes) do
       {
         user_id: user.id
@@ -127,8 +125,6 @@ RSpec.describe Articles::Builder, type: :service do
   end
 
   context "when user_editor_v1" do
-    let(:user) { create(:user) }
-
     let(:correct_attributes) do
       {
         processed_html: "",
@@ -137,7 +133,7 @@ RSpec.describe Articles::Builder, type: :service do
     end
 
     it "initializes an article with the correct attributes and does not need authorization" do
-      user.setting.update(editor_version: "v1")
+      user.setting.editor_version = "v1"
       allow(FeatureFlag).to receive(:enabled?).with(:schedule_articles).and_return(true)
 
       subject, needs_authorization = described_class.call(user, tag, prefill)
