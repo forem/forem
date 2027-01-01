@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comment do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
-  let!(:comment) { create(:comment, user: user, commentable: article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:comment, refind: true) { create(:comment, user: user, commentable: article) }
 
   describe "counter cache behavior" do
     it "decrements the commentable comments_count when a comment is destroyed" do
