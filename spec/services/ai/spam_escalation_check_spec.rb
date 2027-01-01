@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::SpamEscalationCheck do
   subject(:check) { described_class.new(text: "DM me on Telegram @seller for verified accounts", content: article) }
 
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:article, refind: true) { create(:article) }
 
   context "when :spam_escalation is set to Jev" do
     before { enable_jev_for(:spam_escalation) }

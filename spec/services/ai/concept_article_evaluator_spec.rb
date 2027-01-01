@@ -1,9 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Ai::ConceptArticleEvaluator, type: :service do
-  let(:concept) { create(:concept, name: "Ruby on Rails", description: "Web framework in Ruby.") }
-  let(:user) { create(:user) }
-  let(:article) { create(:article, user: user) }
+  let(:concept) { build_stubbed(:concept, name: "Ruby on Rails", description: "Web framework in Ruby.") }
+  let(:user) { build_stubbed(:user, profile_image: nil) }
+  let(:article) { build_stubbed(:published_article, user: user) }
   let(:ai_client) { instance_double(Ai::Base) }
 
   before do

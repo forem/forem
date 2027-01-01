@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::SubforemFinder, type: :service do
-  let!(:current_subforem) { create(:subforem, domain: "current.example.com") }
-  let!(:rust_subforem) { create(:subforem, domain: "rust.example.com", discoverable: true) }
-  let!(:design_subforem) { create(:subforem, domain: "design.example.com", discoverable: true) }
-  let(:article) { create(:article, subforem_id: current_subforem.id, title: "Ownership in Rust") }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:current_subforem) { create(:subforem, domain: "current.example.com") }
+  let_it_be(:rust_subforem) { create(:subforem, domain: "rust.example.com", discoverable: true) }
+  let_it_be(:design_subforem) { create(:subforem, domain: "design.example.com", discoverable: true) }
+  let_it_be(:article) { create(:article, subforem_id: current_subforem.id, title: "Ownership in Rust") }
 
   before do
     allow(Settings::RateLimit).to receive(:internal_content_description_spec).and_return(nil)
