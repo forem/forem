@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ApiSecretsDestroy" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
   let(:api_secret) { create(:api_secret, user: user) }
 
   describe "DELETE /users/api_secrets" do
@@ -24,7 +28,7 @@ RSpec.describe "ApiSecretsDestroy" do
           delete "/users/api_secrets/9999"
         end.to raise_error(ActiveRecord::RecordNotFound)
 
-        secret = create(:api_secret)
+        secret = create(:api_secret, user: other_user)
         expect do
           delete "/users/api_secrets/#{secret.id}"
         end.to raise_error(Pundit::NotAuthorizedError)
@@ -49,11 +53,11 @@ RSpec.describe "ApiSecretsDestroy" do
     end
 
     context "when user is suspended", :proper_status do
-      let(:suspended_user) { create(:user, :suspended) }
-      let(:owned_secret) { create(:api_secret, user: suspended_user) }
+      let(:owned_secret) { create(:api_secret, user: user) }
 
       before do
-        sign_in suspended_user
+        user.add_role(:suspended)
+        sign_in user
       end
 
       # destroy? checks user_owner?, not spam_or_suspended? —
@@ -62,16 +66,16 @@ RSpec.describe "ApiSecretsDestroy" do
         owned_secret # ensure created
         expect do
           delete "/users/api_secrets/#{owned_secret.id}"
-        end.to change(suspended_user.api_secrets, :count).by(-1)
+        end.to change(user.api_secrets, :count).by(-1)
       end
     end
 
     context "when user has spam role", :proper_status do
-      let(:spam_user) { create(:user, :spam) }
-      let(:owned_secret) { create(:api_secret, user: spam_user) }
+      let(:owned_secret) { create(:api_secret, user: user) }
 
       before do
-        sign_in spam_user
+        user.add_role(:spam)
+        sign_in user
       end
 
       # destroy? checks user_owner?, not spam_or_suspended?
@@ -79,7 +83,7 @@ RSpec.describe "ApiSecretsDestroy" do
         owned_secret # ensure created
         expect do
           delete "/users/api_secrets/#{owned_secret.id}"
-        end.to change(spam_user.api_secrets, :count).by(-1)
+        end.to change(user.api_secrets, :count).by(-1)
       end
     end
   end

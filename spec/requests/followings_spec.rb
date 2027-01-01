@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "FollowingsController" do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   describe "GET /followings/users" do
-    let(:followed) { create(:user) }
+    let(:followed) { create(:user, :without_profile) }
 
     context "when user is unauthorized" do
       it "returns unauthorized" do
@@ -46,22 +49,17 @@ RSpec.describe "FollowingsController" do
     end
 
     context "when user is authorized" do
-      let(:first_followed_tag) { create(:tag, name: "tagone") }
-      let(:antifollowed_tag) { create(:tag, name: "tagtwo") }
-      let(:second_followed_tag) { create(:tag, name: "tagthree") }
+      let_it_be(:first_followed_tag) { create(:tag, name: "tagone") }
+      let_it_be(:antifollowed_tag) { create(:tag, name: "tagtwo") }
+      let_it_be(:second_followed_tag) { create(:tag, name: "tagthree") }
 
-      before do
-        sign_in user
-        first_followed = user.follow(first_followed_tag)
-        first_followed.update explicit_points: 5
-
-        antifollowed = user.follow(antifollowed_tag)
-        antifollowed.update explicit_points: -5
-
-        second_followed = user.follow(second_followed_tag)
-        second_followed.update explicit_points: 0
-        user.reload
+      before_all do
+        user.follow(second_followed_tag).update!(explicit_points: 0, created_at: 1.minute.ago)
+        user.follow(antifollowed_tag).update!(explicit_points: -5, created_at: 2.minutes.ago)
+        user.follow(first_followed_tag).update!(explicit_points: 5, created_at: 3.minutes.ago)
       end
+
+      before { sign_in user }
 
       it "returns the user's followings tag list with the correct format", :aggregate_failures do
         get followings_tags_path, params: { controller_action: "following_tags" }
