@@ -50,6 +50,8 @@ en:
     follow_back: Follow back
     following: Following
     image_upload_server_error: A server error has occurred!
+    reading_list_load_error: Could not load your reading list.
+    retry: Try again
     like: Like
     loading: loading...
     reaction: Reaction

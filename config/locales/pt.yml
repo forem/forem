@@ -50,6 +50,8 @@ pt:
     follow_back: Seguir de volta
     following: Seguindo
     image_upload_server_error: Ocorreu um erro no servidor!
+    reading_list_load_error: Não foi possível carregar sua lista de leitura.
+    retry: Tentar novamente
     like: Curtir
     loading: carregando...
     reaction: Reação
