@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ProfilePreviewCards" do
-  let(:user) { create(:profile, :with_DEV_info).user }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:profile, :with_DEV_info).user
+  end
 
   describe "GET /:id" do
     context "when signed out" do
@@ -9,15 +13,10 @@ RSpec.describe "ProfilePreviewCards" do
         expect { get profile_preview_card_path(9999) }.to raise_error(ActiveRecord::RecordNotFound)
       end
 
-      it "is a successful response" do
+      it "returns a successful response with the preview card content", :aggregate_failures do
         get profile_preview_card_path(user)
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns the data" do
-        get profile_preview_card_path(user)
-
         expect(response.body).to include("profile-preview-card__content")
       end
     end
@@ -29,31 +28,25 @@ RSpec.describe "ProfilePreviewCards" do
         expect { get profile_preview_card_path(9999) }.to raise_error(ActiveRecord::RecordNotFound)
       end
 
-      it "is a successful response" do
+      it "returns a successful response with the preview card content", :aggregate_failures do
         get profile_preview_card_path(user)
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns the data" do
-        get profile_preview_card_path(user)
-
         expect(response.body).to include("profile-preview-card__content")
       end
     end
   end
 
   describe "GET /:id as JSON" do
-    before do
-      create(:profile_field, label: "Education", display_area: :header)
-      create(:profile_field, label: "Work", display_area: :header)
+    let_it_be(:education_field) { create(:profile_field, label: "Education", display_area: :header) }
+    let_it_be(:work_field) do
+      create(:profile_field, label: "Work", display_area: :header,
+                             profile_field_group: education_field.profile_field_group)
     end
 
     let(:profile) { user.profile }
     let(:labels_to_attrs) do
-      %w[Work Education].index_with do |label|
-        ProfileField.find_by(label: label)&.attribute_name
-      end
+      { "Work" => work_field.attribute_name, "Education" => education_field.attribute_name }
     end
 
     context "when signed out" do
@@ -61,15 +54,10 @@ RSpec.describe "ProfilePreviewCards" do
         expect { get profile_preview_card_path(9999), as: :json }.to raise_error(ActiveRecord::RecordNotFound)
       end
 
-      it "is a successful response" do
+      it "returns a successful response with the preview card data", :aggregate_failures do
         get profile_preview_card_path(user), as: :json
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns the data", :aggregate_failures do
-        get profile_preview_card_path(user), as: :json
-
         preview_card = response.parsed_body
 
         expect(preview_card["summary"]).to eq(profile.summary)
@@ -80,7 +68,7 @@ RSpec.describe "ProfilePreviewCards" do
       end
 
       it "has the correct card color" do
-        user.setting.update(brand_color1: Faker::Color.hex_color)
+        user.setting.update!(brand_color1: Faker::Color.hex_color)
 
         get profile_preview_card_path(user), as: :json
 
@@ -114,15 +102,10 @@ RSpec.describe "ProfilePreviewCards" do
         expect { get profile_preview_card_path(9999), as: :json }.to raise_error(ActiveRecord::RecordNotFound)
       end
 
-      it "is a successful response" do
+      it "returns a successful response with the preview card data", :aggregate_failures do
         get profile_preview_card_path(user), as: :json
 
         expect(response).to have_http_status(:ok)
-      end
-
-      it "returns the data", :aggregate_failures do
-        get profile_preview_card_path(user), as: :json
-
         preview_card = response.parsed_body
 
         expect(preview_card["summary"]).to eq(profile.summary)
@@ -133,7 +116,7 @@ RSpec.describe "ProfilePreviewCards" do
       end
 
       it "has the correct card color" do
-        user.setting.update(brand_color1: Faker::Color.hex_color)
+        user.setting.update!(brand_color1: Faker::Color.hex_color)
 
         get profile_preview_card_path(user), as: :json
 
