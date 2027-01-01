@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Billboards::TrafficProfile do
   include ActiveSupport::Testing::TimeHelpers
@@ -68,33 +69,44 @@ RSpec.describe Billboards::TrafficProfile do
   describe ".compute, .fetch, and .multiplier_for" do
     # Wednesday 2026-11-18 15:00:00 UTC (wday = 3, hour = 15)
     let(:now) { Time.utc(2026, 11, 18, 15, 30, 0) }
-    let(:billboard) { create(:billboard) }
 
-    before do
+    before_all do
+      RequestStore.clear!
+      reference_now = Time.utc(2026, 11, 18, 15, 30, 0)
+      billboard = create(:billboard)
+      rows = []
+
       # Baseline traffic distributed across days and hours so the mean is well-defined
       7.times do |day_offset|
         [2, 8, 14, 20].each do |hour|
           ts = Time.utc(2026, 11, 10, hour, 15, 0) + day_offset.days
-          create(:billboard_event, billboard: billboard, category: "impression", counts_for: 100, created_at: ts)
+          rows << { display_ad_id: billboard.id, category: "impression", context_type: "home",
+                    counts_for: 100, seconds_visible: 10, created_at: ts, updated_at: ts }
         end
       end
 
       # Heavy traffic on Tuesdays at 14:00 UTC (wday 2) and light on Sundays at 04:00 UTC (wday 0)
       [0, 7, 14].each do |days_back|
         peak_ts = Time.utc(2026, 11, 17, 14, 20, 0) - days_back.days
-        create(:billboard_event, billboard: billboard, category: "impression", counts_for: 500, created_at: peak_ts)
+        rows << { display_ad_id: billboard.id, category: "impression", context_type: "home",
+                  counts_for: 500, seconds_visible: 10, created_at: peak_ts, updated_at: peak_ts }
 
         quiet_ts = Time.utc(2026, 11, 15, 4, 15, 0) - days_back.days
-        create(:billboard_event, billboard: billboard, category: "impression", counts_for: 5, created_at: quiet_ts)
+        rows << { display_ad_id: billboard.id, category: "impression", context_type: "home",
+                  counts_for: 5, seconds_visible: 10, created_at: quiet_ts, updated_at: quiet_ts }
       end
 
       # Non-impression events should be ignored
-      create(:billboard_event, billboard: billboard, category: "click", counts_for: 5_000,
-                               created_at: Time.utc(2026, 11, 15, 4, 20, 0))
+      click_ts = Time.utc(2026, 11, 15, 4, 20, 0)
+      rows << { display_ad_id: billboard.id, category: "click", context_type: "home",
+                counts_for: 5_000, seconds_visible: 10, created_at: click_ts, updated_at: click_ts }
 
       # Events older than the 3-week lookback window should be ignored
-      create(:billboard_event, billboard: billboard, category: "impression", counts_for: 5_000,
-                               created_at: now - 4.weeks)
+      old_ts = reference_now - 4.weeks
+      rows << { display_ad_id: billboard.id, category: "impression", context_type: "home",
+                counts_for: 5_000, seconds_visible: 10, created_at: old_ts, updated_at: old_ts }
+
+      BillboardEvent.insert_all!(rows)
     end
 
     it "samples impressions from the past 3 weeks and produces relative multipliers" do

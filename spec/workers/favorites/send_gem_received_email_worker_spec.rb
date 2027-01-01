@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Favorites::SendGemReceivedEmailWorker, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:leader) { create(:user, :community_leader_level_1, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+
   let(:worker) { subject }
-  let(:author) { create(:user) }
-  let(:leader) { create(:user, :community_leader_level_1) }
-  let(:article) { create(:article, user: author) }
   let(:mailer) { instance_double(NotifyMailer) }
   let(:message_delivery) { instance_double(ActionMailer::MessageDelivery, deliver_now: true) }
 

@@ -1,12 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Favorites::Remove, type: :service do
-  let(:admin) { create(:user, :admin) }
-  let(:leader) { create(:user, :community_leader_level_1) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:leader) { create(:user, :community_leader_level_1, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
+    create(:article, user: author, with_tags: false, with_main_image: false,
+                     favorited_by_user: leader, favorited_at: Time.current)
+  end
+  let_it_be(:comment, refind: true) do
+    create(:comment, user: author, commentable: article, favorited_by_user: leader, favorited_at: Time.current)
+  end
 
   it "clears the favorite from an article" do
-    article = create(:article, favorited_by_user: leader, favorited_at: Time.current)
-
     result = described_class.call(favoritable: article, admin: admin)
 
     expect(result.success?).to be true
@@ -15,15 +24,12 @@ RSpec.describe Favorites::Remove, type: :service do
   end
 
   it "clears the favorite from a comment" do
-    comment = create(:comment, favorited_by_user: leader, favorited_at: Time.current)
-
     described_class.call(favoritable: comment, admin: admin)
 
     expect(comment.reload.favorited_by_user_id).to be_nil
   end
 
   it "audit-logs the removal" do
-    article = create(:article, favorited_by_user: leader, favorited_at: Time.current)
     allow(Audit::Logger).to receive(:log).and_call_original
 
     described_class.call(favoritable: article, admin: admin)
