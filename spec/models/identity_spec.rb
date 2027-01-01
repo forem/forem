@@ -1,9 +1,18 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Identity do
-  let(:identity) { create(:identity, user: create(:user), uid: SecureRandom.hex) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   describe "validations" do
+    before_all do
+      omniauth_mock_providers_payload
+    end
+
+    let_it_be(:identity, refind: true) { create(:identity, user: user, uid: SecureRandom.hex) }
+
     before do
       omniauth_mock_providers_payload
     end
@@ -25,8 +34,6 @@ RSpec.describe Identity do
   end
 
   describe ".build_build_from_omniauth" do
-    let(:user) { create(:user) }
-
     before do
       omniauth_mock_providers_payload
     end

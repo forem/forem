@@ -1,10 +1,22 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "ArticleApprovals" do
+  before_all { RequestStore.clear! }
+
   describe "POST article_approvals" do
-    let(:tag)            { create(:tag, requires_approval: true) }
-    let(:user)           { create(:user) }
-    let(:article)        { create(:article, tags: tag.name) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:tag, refind: true) { create(:tag, requires_approval: true) }
+    let_it_be(:second_tag) { create(:tag, requires_approval: false) }
+    let_it_be(:third_tag) { create(:tag, requires_approval: false) }
+    let_it_be(:article, refind: true) { create(:published_article, user: author, tag_list: tag.name) }
+    let_it_be(:mixed_tags_article, refind: true) do
+      create(:published_article, user: author, tag_list: [tag.name, second_tag.name])
+    end
+    let_it_be(:unapproved_tags_article, refind: true) do
+      create(:published_article, user: author, tag_list: [third_tag.name, second_tag.name])
+    end
 
     context "when user is not tag mod" do
       before do
@@ -25,32 +37,25 @@ RSpec.describe "ArticleApprovals" do
         sign_in user
       end
 
-      it "does allow update" do
+      it "allows update when the sole tag or any tag requires approval", :aggregate_failures do
         post "/article_approvals", params: { approved: true, id: article.id }
         expect(article.reload.approved).to be(true)
+
+        post "/article_approvals", params: { approved: true, id: mixed_tags_article.id }
+        expect(mixed_tags_article.reload.approved).to be(true)
       end
 
-      it "does allow update when any tag requires approval" do
-        second_tag = create(:tag, requires_approval: false)
-        article = create(:article, tags: [tag.name, second_tag.name])
-        post "/article_approvals", params: { approved: true, id: article.id }
-        expect(article.reload.approved).to be(true)
-      end
-
-      it "does not allow update when multiple tags and none require approval" do
-        second_tag = create(:tag, requires_approval: false)
-        third_tag = create(:tag, requires_approval: false)
-        article = create(:article, tags: [third_tag.name, second_tag.name])
+      it "does not allow update when none of the article's tags require approval", :aggregate_failures do
         expect do
-          post "/article_approvals", params: { approved: true, id: article.id }
+          post "/article_approvals", params: { approved: true, id: unapproved_tags_article.id }
         end.to raise_error(Pundit::NotAuthorizedError)
-      end
+        expect(unapproved_tags_article.reload.approved).to be(false)
 
-      it "does not allow update with one tag and does not require approval" do
         tag.update_column(:requires_approval, false)
         expect do
           post "/article_approvals", params: { approved: true, id: article.id }
         end.to raise_error(Pundit::NotAuthorizedError)
+        expect(article.reload.approved).to be(false)
       end
     end
 
