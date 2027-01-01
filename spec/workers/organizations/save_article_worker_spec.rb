@@ -1,10 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Organizations::SaveArticleWorker do
   describe "perform" do
+    before_all { RequestStore.clear! }
+
+    let_it_be(:organization, refind: true) { create(:organization) }
+    let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article_ids) do
+      create_list(
+        :article, 3, user: author, organization: organization, with_tags: false, with_main_image: false
+      ).map(&:id)
+    end
+
     let(:worker) { subject }
-    let(:organization) { create(:organization) }
-    let!(:articles) { create_list(:article, 3, organization: organization) }
+    let(:articles) { Article.where(id: article_ids).order(:id).to_a }
 
     describe "save articles with worker" do
       it "refreshes every article's cached organization on a slug change", :aggregate_failures do
