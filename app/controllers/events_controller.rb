@@ -1,10 +1,17 @@
 class EventsController < ApplicationController
   EVENT_ARTICLES_LIMIT = 15
+  EVENT_ARTICLES_MAX_PAGE = 1000
+  EVENT_ARTICLES_DEFAULT_SORT = "popular".freeze
+  EVENT_ARTICLES_SORTS = {
+    "popular" => { hotness_score: :desc, published_at: :desc, id: :desc },
+    "latest" => { published_at: :desc, id: :desc },
+    "discussed" => { comments_count: :desc, published_at: :desc, id: :desc }
+  }.freeze
   COMMUNITY_ARTICLES_LIMIT = 15
   PAST_LANDING_LIMIT = 12
   SIBLING_SESSIONS_LIMIT = 4
-  private_constant :EVENT_ARTICLES_LIMIT, :COMMUNITY_ARTICLES_LIMIT, :PAST_LANDING_LIMIT,
-                   :SIBLING_SESSIONS_LIMIT
+  private_constant :EVENT_ARTICLES_LIMIT, :EVENT_ARTICLES_MAX_PAGE, :EVENT_ARTICLES_SORTS,
+                   :COMMUNITY_ARTICLES_LIMIT, :PAST_LANDING_LIMIT, :SIBLING_SESSIONS_LIMIT
 
   def index
     now = Time.current
@@ -236,13 +243,42 @@ class EventsController < ApplicationController
 
   def load_event_tagged_articles
     @event_articles = []
+    @event_articles_sort = EVENT_ARTICLES_DEFAULT_SORT
+    @event_articles_mine = false
+    @event_articles_page = 1
+    @event_articles_has_next = false
+
+    mine_requested = params[:filter] == "mine" && user_signed_in?
+    set_private_no_cache_header if mine_requested
     return unless @event.articles_visible?
 
-    @event_articles = @event.articles.published
-      .minimal_feed_column_select
-      .order(hotness_score: :desc, published_at: :desc)
-      .limit(EVENT_ARTICLES_LIMIT)
+    @event_articles_sort = resolve_event_articles_sort
+    @event_articles_mine = mine_requested
+    @event_articles_page = page_number_param.clamp(1, EVENT_ARTICLES_MAX_PAGE)
+
+    scope = @event.articles.published.minimal_feed_column_select
+    scope = scope.where(user_id: current_user.id) if @event_articles_mine
+
+    batch = scope
+      .order(EVENT_ARTICLES_SORTS.fetch(@event_articles_sort))
+      .offset((@event_articles_page - 1) * EVENT_ARTICLES_LIMIT)
+      .limit(EVENT_ARTICLES_LIMIT + 1)
       .to_a
+
+    @event_articles_has_next = @event_articles_page < EVENT_ARTICLES_MAX_PAGE && batch.size > EVENT_ARTICLES_LIMIT
+    @event_articles = batch.first(EVENT_ARTICLES_LIMIT)
+  end
+
+  def resolve_event_articles_sort
+    return EVENT_ARTICLES_DEFAULT_SORT unless params[:sort].is_a?(String)
+
+    params[:sort].presence_in(EVENT_ARTICLES_SORTS.keys) || EVENT_ARTICLES_DEFAULT_SORT
+  end
+
+  def set_private_no_cache_header
+    set_no_cache_header
+    response.headers["Cache-Control"] = "private, no-cache, no-store"
+    response.headers["Surrogate-Control"] = "no-store"
   end
 
   # Full-post story cards never read processed_html, so the main queries use

@@ -210,6 +210,23 @@ pt:
         heading: "Posts de %{event_title}"
         badge: Feed do Evento
         subtitle: Atualizações e artigos publicados especificamente para este evento.
+        sort:
+          aria_label: Ordenar posts do evento
+          popular: Populares
+          latest: Mais recentes
+          discussed: Mais discutidos
+        filter:
+          aria_label: Filtrar posts do evento
+          all: Todos os posts
+          mine: Meus posts
+        pagination:
+          aria_label: Páginas do feed do evento
+          page: "Página %{page}"
+        empty:
+          mine: Você ainda não publicou nenhum post para este evento.
+          show_all: Ver todos os posts do evento
+          page: Nenhum post nesta página.
+          back_to_first_page: Voltar para a página 1
       community_articles:
         heading_with_tag: "Posts recentes de #%{tag_name}"
         heading: "O que a comunidade tem escrito"

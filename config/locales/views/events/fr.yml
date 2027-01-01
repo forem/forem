@@ -210,6 +210,23 @@ fr:
         heading: "Publications de %{event_title}"
         badge: Fil de l'événement
         subtitle: Mises à jour et articles publiés spécifiquement pour cet événement.
+        sort:
+          aria_label: Trier les publications de l'événement
+          popular: Populaires
+          latest: Plus récentes
+          discussed: Plus discutées
+        filter:
+          aria_label: Filtrer les publications de l'événement
+          all: Toutes les publications
+          mine: Mes publications
+        pagination:
+          aria_label: Pages du fil de l'événement
+          page: "Page %{page}"
+        empty:
+          mine: Vous n'avez encore publié aucun article pour cet événement.
+          show_all: Voir toutes les publications de l'événement
+          page: Aucune publication sur cette page.
+          back_to_first_page: Retour à la page 1
       community_articles:
         heading_with_tag: "Derniers articles #%{tag_name}"
         heading: "Ce que la communauté publie"
