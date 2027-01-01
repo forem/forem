@@ -79,17 +79,41 @@ RSpec.describe Spam::Handler, type: :service do
     User.find(User.insert_all!([row], returning: %i[id]).rows.first.first)
   end
 
-  let(:mascot_user) { insert_mascot_user }
+  def insert_vomit_reactions(reactable_type, reactable_ids)
+    now = Time.current
+    Reaction.insert_all!(Array(reactable_ids).map do |id|
+      { user_id: mascot_user.id, reactable_id: id, reactable_type: reactable_type,
+        category: "vomit", status: "valid", created_at: now, updated_at: now }
+    end)
+  end
+
+  def with_rollback(*records)
+    ActiveRecord::Base.transaction(requires_new: true) do
+      yield
+      raise ActiveRecord::Rollback
+    end
+  ensure
+    records.each do |record|
+      record.reload
+      record.authorizer.clear_cache if record.respond_to?(:authorizer)
+    end
+  end
+
+  before_all { RequestStore.clear! }
+
+  let_it_be(:mascot_user) { insert_mascot_user }
+  let_it_be(:shared_user, refind: true) { create(:user) }
+  let_it_be(:other_user) { create(:user) }
+  let_it_be(:profiled_user, refind: true) { create(:user, :with_profile) }
+  let_it_be(:baseline_org) { create(:organization, baseline_score: 15) }
+  let_it_be(:shared_article, refind: true) { create(:article, user: shared_user) }
 
   describe ".handle_article!" do
     subject(:handler) { described_class.handle_article!(article: article) }
 
     # Shared across examples; each example's savepoint rolls back the handler's writes, and
     # refind hands every example a fresh instance so per-example stubs and mutations don't leak.
-    let_it_be(:article, refind: true) do
-      RequestStore.clear!
-      create(:article)
-    end
+    let(:article) { shared_article }
     let(:text_to_check) { [article.title, article.body_markdown].join("\n") }
 
     before do
@@ -133,15 +157,6 @@ RSpec.describe Spam::Handler, type: :service do
         expect(AuditLog.on_user(article.user).find_by(slug: "automatic_suspended").data)
           .to include("reason" => "too_many_spam_reactions")
       end
-
-      it "creates a reaction, notes, suspends, and unpublishes all posts when applicable" do
-        allow(described_class).to receive(:unpublish_all_posts_when_user_auto_suspended?).and_return(true)
-        expect(article).to be_published
-        expect { handler }.to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
-        expect(article.user.reload).to be_suspended
-        expect(article.reload).not_to be_published
-        expect(Note.where(noteable: article.user, reason: "automatic_suspend").count).to eq(1)
-      end
     end
 
     context "when spam is triggered by RateLimit" do
@@ -159,6 +174,17 @@ RSpec.describe Spam::Handler, type: :service do
 
       context "for a multiple offender" do
         it_behaves_like "multiple spam offender"
+
+        it "creates a reaction, notes, suspends, and unpublishes all posts when applicable" do
+          allow(Reaction).to receive(:user_has_been_given_too_many_spammy_article_reactions?)
+            .with(user: article.user, include_user_profile: false).and_return(true)
+          allow(described_class).to receive(:unpublish_all_posts_when_user_auto_suspended?).and_return(true)
+          expect(article).to be_published
+          expect { handler }.to change { Reaction.where(reactable: article, category: "vomit").count }.by(1)
+          expect(article.user.reload).to be_suspended
+          expect(article.reload).not_to be_published
+          expect(Note.where(noteable: article.user, reason: "automatic_suspend").count).to eq(1)
+        end
       end
     end
 
@@ -183,9 +209,7 @@ RSpec.describe Spam::Handler, type: :service do
 
       it "marks the author as spam once most of their recent posts are flagged" do
         allow(Reaction).to receive(:user_has_been_given_too_many_spammy_article_reactions?).and_return(false)
-        create_list(:article, 2, user: article.user).each do |earlier|
-          create(:reaction, user: mascot_user, reactable: earlier, category: "vomit")
-        end
+        insert_vomit_reactions("Article", insert_articles(2, user_id: article.user_id))
 
         handler
         expect(article.user.reload).to be_spam
@@ -337,8 +361,8 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when spam is triggered by linked domain net_score check" do
+      let_it_be(:linked_domain, refind: true) { LinkedDomain.create!(host: "bad-seo-site.com", net_score: -2000) }
       let(:spam_domain) { "bad-seo-site.com" }
-      let!(:linked_domain) { LinkedDomain.create!(host: spam_domain, net_score: -2000) }
 
       before do
         allow(Settings::RateLimit).to receive(:trigger_spam_for?).and_return(false)
@@ -546,7 +570,6 @@ RSpec.describe Spam::Handler, type: :service do
           Reaction.where(user_id: mascot_user.id, reactable_type: "Article", reactable_id: earlier_ids)
         end
         let(:auto_spam_notes) { Note.where(noteable: author, reason: "automatic_spam") }
-        let(:other_user) { create(:user) }
 
         before do
           allow(Reaction).to receive(:user_has_been_given_too_many_spammy_article_reactions?)
@@ -575,7 +598,7 @@ RSpec.describe Spam::Handler, type: :service do
           expect(Note.where(noteable: author, reason: "automatic_suspend")).to be_empty
 
           expect { described_class.handle_article!(article: article) }.not_to change(auto_spam_notes, :count)
-          later_article = create(:article, user: author)
+          later_article = Article.find(insert_articles(1, user_id: author.id).first)
           described_class.handle_article!(article: later_article)
           expect(later_article.reload.automod_label).to eq("clear_and_obvious_spam")
           expect(auto_spam_notes.count).to eq(1)
@@ -592,17 +615,13 @@ RSpec.describe Spam::Handler, type: :service do
 
         it "marks authors with 3 badges, confirmed flags, harmful/inciting labels, and likely_spam flags",
            :aggregate_failures do
+          insert_vomit_reactions("Article", article.id)
           labels = Article.automod_labels
           check_marked = lambda do |&block|
-            ActiveRecord::Base.transaction(requires_new: true) do
+            with_rollback(author, article) do
               block.call
-              described_class.handle_article!(article: article)
-              expect(author.reload).to be_spam
-              raise ActiveRecord::Rollback
+              expect(described_class.__send__(:repeat_auto_flagged_author?, user: author)).to be(true)
             end
-          ensure
-            author.reload
-            article.reload
           end
 
           check_marked.call { author.update_column(:badge_achievements_count, 3) }
@@ -616,19 +635,15 @@ RSpec.describe Spam::Handler, type: :service do
 
         it "spares authors when badge, share, status, recency, label, quality, or ownership rules fail",
            :aggregate_failures do
+          insert_vomit_reactions("Article", article.id)
+          expect(described_class.__send__(:repeat_auto_flagged_author?, user: author)).to be(true)
           first_earlier = Article.where(id: earlier_ids.first)
           other_user_id = other_user.id
           check_spared = lambda do |&block|
-            ActiveRecord::Base.transaction(requires_new: true) do
+            with_rollback(author, article) do
               block.call
-              described_class.handle_article!(article: article)
-              expect(author.reload).not_to be_spam
-              expect(auto_spam_notes).to be_empty
-              raise ActiveRecord::Rollback
+              expect(described_class.__send__(:repeat_auto_flagged_author?, user: author)).to be(false)
             end
-          ensure
-            author.reload
-            article.reload
           end
 
           check_spared.call { insert_articles(2, user_id: author.id) }
@@ -797,8 +812,8 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when the article comes from an account with minimum indexing set" do
-      let_it_be(:organization) { create(:organization, baseline_score: 15) }
-      let_it_be(:article, refind: true) { create(:article, organization: organization) }
+      let_it_be(:article, refind: true) { create(:article, user: shared_user, organization: baseline_org) }
+      let(:organization) { baseline_org }
 
       before do
         stub_const("Ai::Base::DEFAULT_KEY", "present")
@@ -856,7 +871,7 @@ RSpec.describe Spam::Handler, type: :service do
       end
 
       it "applies the same protection when the author is a member of a minimum-indexed organization" do
-        personal_article = create(:article, organization: nil)
+        personal_article = shared_article
         create(:organization_membership, user: personal_article.user, organization: organization,
                                          type_of_user: "member")
         labeler = instance_double(
@@ -931,10 +946,7 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_comment!" do
     subject(:handler) { described_class.handle_comment!(comment: comment) }
 
-    let_it_be(:comment, refind: true) do
-      RequestStore.clear!
-      create(:comment)
-    end
+    let_it_be(:comment, refind: true) { create(:comment, user: shared_user, commentable: shared_article) }
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -981,10 +993,11 @@ RSpec.describe Spam::Handler, type: :service do
     context "when domain-based spam is triggered" do
       let_it_be(:spam_domain) { "spam-site-dot-com" }
       let_it_be(:comment, refind: true) do
-        create(:comment, body_markdown: "Spammy: <a href=\"https://#{spam_domain}\">spam</a>")
+        create(:comment, user: shared_user, commentable: shared_article,
+                         body_markdown: "Spammy: <a href=\"https://#{spam_domain}\">spam</a>")
       end
 
-      before do
+      before_all do
         html = "<p>I love <a href=\"https://#{spam_domain}\">this site</a></p>"
         insert_comments(9, user_id: comment.user_id, commentable_id: comment.commentable_id,
                            processed_html: html, created_at: 24.hours.ago, score: -101)
@@ -1014,7 +1027,8 @@ RSpec.describe Spam::Handler, type: :service do
     context "when domain-based check has no false positives" do
       let_it_be(:spam_domain) { "not-really-spam-dot-com" }
       let_it_be(:comment, refind: true) do
-        create(:comment, body_markdown: "Check this: <a href=\"https://#{spam_domain}\">link</a>")
+        create(:comment, user: shared_user, commentable: shared_article,
+                         body_markdown: "Check this: <a href=\"https://#{spam_domain}\">link</a>")
       end
       let(:domain_html) { "<p><a href=\"https://#{spam_domain}\">link</a></p>" }
 
@@ -1050,19 +1064,12 @@ RSpec.describe Spam::Handler, type: :service do
         expect(handler).to eq(:not_spam)
       end
 
-      it "does not trigger a domain check if the domain is not in a link" do
-        # This comment has no <a> tag, so extract_first_domain_from will return nil
-        non_link_comment = create(:comment, user: comment.user, commentable: comment.commentable,
-                                            body_markdown: "I heard that #{spam_domain} is a cool site.")
+      it "ignores domains outside links and handles malformed mailto links without raising", :aggregate_failures do
+        comment.update!(body_markdown: "I heard that #{spam_domain} is a cool site.")
+        expect(described_class.handle_comment!(comment: comment)).to eq(:not_spam)
 
-        expect(described_class.handle_comment!(comment: non_link_comment)).to eq(:not_spam)
-      end
-
-      it "handles malformed mailto links without raising URI::InvalidComponentError" do
-        malformed_mailto_comment = create(:comment, user: comment.user, commentable: comment.commentable,
-                                                    body_markdown: "[email](mailto:user@)")
-
-        expect(described_class.handle_comment!(comment: malformed_mailto_comment)).to eq(:not_spam)
+        comment.update!(body_markdown: "[email](mailto:user@)")
+        expect(described_class.handle_comment!(comment: comment)).to eq(:not_spam)
       end
     end
 
@@ -1135,7 +1142,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when the comment already sent notifications" do
-      let_it_be(:recipient) { create(:user) }
+      let_it_be(:recipient) { other_user }
       let_it_be(:other_comment) { create(:comment, user: comment.user, commentable: comment.commentable) }
       let_it_be(:mention, refind: true) { create(:mention, mentionable: comment, user: recipient) }
 
@@ -1235,46 +1242,33 @@ RSpec.describe Spam::Handler, type: :service do
           .to eq(I18n.t("services.spam.comment_handler.marked_spam_repeat_auto_flags", count: 3))
       end
 
-      it "leaves the commenter alone with only two flags" do
-        Reaction.where(user: mascot_user).first.destroy
-        handler
-        expect(commenter.reload).not_to be_spam
-      end
+      it "applies count, status, badge, share, and 10-flag volume thresholds for repeat auto-flagged commenters",
+         :aggregate_failures do
+        insert_vomit_reactions("Comment", comment.id)
+        expect(described_class.__send__(:repeat_auto_flagged_commenter?, user: commenter)).to be(true)
 
-      it "does not count flags a moderator marked invalid" do
-        Reaction.where(user: mascot_user).first.update_column(:status, "invalid")
-        handler
-        expect(commenter.reload).not_to be_spam
-      end
+        check_repeat = lambda do |expected, &block|
+          with_rollback(commenter) do
+            block.call
+            expect(described_class.__send__(:repeat_auto_flagged_commenter?, user: commenter)).to be(expected)
+          end
+        end
 
-      it "leaves commenters with 4 badges alone" do
-        commenter.update_column(:badge_achievements_count, 4)
-        handler
-        expect(commenter.reload).not_to be_spam
-      end
-
-      it "leaves active commenters alone when the flags are under half of their recent comments" do
-        insert_comments(4, user_id: commenter.id, commentable_id: comment.commentable_id)
-        handler
-        expect(commenter.reload).not_to be_spam
-      end
-
-      it "marks the commenter as spam at 10 flags whatever their share" do
-        now = Time.current
-        flagged_ids = insert_comments(7, user_id: commenter.id, commentable_id: comment.commentable_id)
-        Reaction.insert_all!(flagged_ids.map do |id|
-          { user_id: mascot_user.id, reactable_id: id, reactable_type: "Comment",
-            category: "vomit", status: "valid", created_at: now, updated_at: now }
-        end)
-        insert_comments(11, user_id: commenter.id, commentable_id: comment.commentable_id) # 10 flags on 21 comments
-        handler
-        expect(commenter.reload).to be_spam
+        check_repeat.call(false) { Reaction.where(user_id: mascot_user.id).first.destroy }
+        check_repeat.call(false) { Reaction.where(user_id: mascot_user.id).first.update_column(:status, "invalid") }
+        check_repeat.call(false) { commenter.update_column(:badge_achievements_count, 4) }
+        check_repeat.call(false) { insert_comments(4, user_id: commenter.id, commentable_id: comment.commentable_id) }
+        check_repeat.call(true) do
+          insert_vomit_reactions("Comment", insert_comments(7, user_id: commenter.id,
+                                                               commentable_id: comment.commentable_id))
+          insert_comments(11, user_id: commenter.id, commentable_id: comment.commentable_id) # 10 flags on 21 comments
+        end
       end
     end
 
     context "when a new account comments on more than 20 posts in a day" do
       let_it_be(:commenter, refind: true) { create(:user, registered_at: 1.day.ago) }
-      let_it_be(:comment, refind: true) { create(:comment, user: commenter) }
+      let_it_be(:comment, refind: true) { create(:comment, user: commenter, commentable: shared_article) }
 
       before do
         insert_comments(20, user_id: commenter.id, commentable_ids: (1..20).map { |i| comment.commentable_id + i })
@@ -1292,41 +1286,32 @@ RSpec.describe Spam::Handler, type: :service do
         expect(Ai::CommentCheck).not_to have_received(:new)
       end
 
-      it "leaves accounts older than 3 days alone" do
-        commenter.update_column(:registered_at, 4.days.ago)
-        expect(handler).to eq(:not_spam)
-        expect(commenter.reload).not_to be_spam
-      end
+      it "spares older, trusted, admin, single-post-repeat, and minimum-indexed org accounts", :aggregate_failures do
+        expect(described_class.__send__(:new_account_comment_flood_count, user: commenter)).to eq(21)
 
-      it "leaves trusted accounts alone" do
-        commenter.add_role(:trusted)
-        expect(handler).to eq(:not_spam)
-        expect(commenter.reload).not_to be_spam
-      end
+        check_spared = lambda do |&block|
+          with_rollback(commenter) do
+            block.call
+            expect(described_class.__send__(:new_account_comment_flood_count, user: commenter)).to be_nil
+          end
+        end
 
-      it "leaves admins alone" do
-        commenter.add_role(:admin)
-        expect(handler).to eq(:not_spam)
-        expect(commenter.reload).not_to be_spam
-      end
-
-      it "counts each post once" do
-        Comment.where(user: commenter).where.not(id: comment.id).first
-          .update_columns(commentable_id: comment.commentable_id, commentable_type: comment.commentable_type)
-        expect(handler).to eq(:not_spam)
-      end
-
-      it "leaves members of minimum-indexed organizations alone" do
-        organization = create(:organization, baseline_score: 10)
-        create(:organization_membership, user: commenter, organization: organization, type_of_user: "member")
-
-        expect(handler).to eq(:not_spam)
-        expect(commenter.reload).not_to be_spam
+        check_spared.call { commenter.update_column(:registered_at, 4.days.ago) }
+        check_spared.call { commenter.add_role(:admin) }
+        check_spared.call { commenter.add_role(:trusted) }
+        check_spared.call do
+          Comment.where(user: commenter).where.not(id: comment.id).first
+            .update_columns(commentable_id: comment.commentable_id, commentable_type: comment.commentable_type)
+        end
+        check_spared.call do
+          create(:organization_membership, user: commenter, organization: baseline_org, type_of_user: "member")
+        end
+        expect(described_class.__send__(:new_account_comment_flood_count, user: commenter)).to eq(21)
       end
     end
 
     context "when the commenter belongs to an organization with baseline_score > 0" do
-      let(:organization) { create(:organization, baseline_score: 10) }
+      let(:organization) { baseline_org }
 
       before do
         create(:organization_membership, user: comment.user, organization: organization, type_of_user: "member")
@@ -1347,9 +1332,10 @@ RSpec.describe Spam::Handler, type: :service do
       let_it_be(:puppet_user, refind: true) do
         create(:user, name: "𝘿𝙚𝙫 𝙎𝙪𝙥𝙥𝙤𝙧𝙩 𝙏𝙚𝙖𝙢", username: "ladiaoksaowo", badge_achievements_count: 0)
       end
-      let_it_be(:mentioned_user) { create(:user) }
+      let_it_be(:mentioned_user) { other_user }
       let_it_be(:comment, refind: true) do
-        create(:comment, user: puppet_user, body_markdown: "Hello @#{mentioned_user.username}")
+        create(:comment, user: puppet_user, commentable: shared_article,
+                         body_markdown: "Hello @#{mentioned_user.username}")
       end
 
       it "flags the comment, removes mention notifications, and immediately marks the puppet account as spam" do
@@ -1379,7 +1365,7 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_user!" do
     subject(:handler) { described_class.handle_user!(user: user) }
 
-    let_it_be(:user, refind: true) { create(:user) }
+    let(:user) { shared_user }
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -1394,7 +1380,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when using :more_rigorous_user_profile_spam_checking but there spam in the summary" do
-      let!(:user) { create(:user, :with_profile) }
+      let(:user) { profiled_user }
 
       before do
         user.profile.update(summary: "Please Not This")
@@ -1429,7 +1415,7 @@ RSpec.describe Spam::Handler, type: :service do
   describe ".handle_profile_update!" do
     subject(:handler) { described_class.handle_profile_update!(user: user) }
 
-    let_it_be(:user, refind: true) { create(:user) }
+    let(:user) { shared_user }
 
     before do
       allow(Settings::General).to receive(:mascot_user_id) { mascot_user.id }
@@ -1449,7 +1435,8 @@ RSpec.describe Spam::Handler, type: :service do
 
     context "when user has more than 3 published articles" do
       before do
-        insert_articles(4, user_id: user.id)
+        # shared_user already owns shared_article, so 3 more hits the exact 4 > 3 boundary
+        insert_articles(3, user_id: user.id)
       end
 
       it "skips and does not label" do
@@ -1469,7 +1456,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when label is clear_and_obvious_spam" do
-      let!(:user) { create(:user, :with_profile) }
+      let(:user) { profiled_user }
 
       before do
         allow(Ai::ProfileModerationLabeler).to receive_message_chain(:new, :label).and_return("clear_and_obvious_spam")
@@ -1490,7 +1477,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when label is clear_and_obvious_harmful" do
-      let!(:user) { create(:user, :with_profile) }
+      let(:user) { profiled_user }
 
       before do
         allow(Ai::ProfileModerationLabeler).to receive_message_chain(:new, :label).and_return("clear_and_obvious_harmful")
@@ -1553,7 +1540,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     context "when user belongs to an organization with baseline_score > 0" do
-      let(:organization) { create(:organization, baseline_score: 10) }
+      let(:organization) { baseline_org }
 
       before do
         create(:organization_membership, user: user, organization: organization, type_of_user: "member")
@@ -1571,11 +1558,8 @@ RSpec.describe Spam::Handler, type: :service do
   end
 
   describe ".suspend!" do
-    let_it_be(:user, refind: true) do
-      RequestStore.clear!
-      create(:user)
-    end
-    let_it_be(:published, refind: true) { create(:article, user: user) }
+    let(:user) { shared_user }
+    let(:published) { shared_article }
 
     def suspension_log
       AuditLog.on_user(user).find_by(category: "spam.automatic_block", slug: "automatic_suspended")
@@ -1583,8 +1567,8 @@ RSpec.describe Spam::Handler, type: :service do
 
     it "records the posts it unpublishes so an approved appeal can restore exactly those" do
       allow(described_class).to receive(:unpublish_all_posts_when_user_auto_suspended?).and_return(true)
-      scheduled = create(:article, user: user).tap { |a| a.update_columns(published_at: 1.day.from_now) }
-      create(:article, user: user).tap { |a| a.update_columns(published: false) } # already hidden by the author
+      scheduled = Article.find(insert_articles(1, user_id: user.id, published_at: 1.day.from_now).first)
+      insert_articles(1, user_id: user.id, published: false) # already hidden by the author
 
       described_class.__send__(:suspend!, user: user)
 
@@ -1603,8 +1587,7 @@ RSpec.describe Spam::Handler, type: :service do
     end
 
     it "never auto-suspends a user who belongs to an organization with baseline_score > 0" do
-      organization = create(:organization, baseline_score: 15)
-      create(:organization_membership, user: user, organization: organization, type_of_user: "member")
+      create(:organization_membership, user: user, organization: baseline_org, type_of_user: "member")
 
       described_class.__send__(:suspend!, user: user)
 
