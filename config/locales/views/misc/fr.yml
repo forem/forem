@@ -161,6 +161,35 @@ fr:
         og:
           description: All videos on %{community}
       heading: "%{community} en Vidéo"
+      tag_heading_html: "%{tag} en Vidéo"
+      all_videos: Toutes les vidéos
+      tags_nav: Filtrer les vidéos par tag
+      sort:
+        aria_label: Trier les vidéos
+        trending: Tendances
+        latest: Plus récentes
+        shortest: Plus courtes
+      search:
+        placeholder: Rechercher des vidéos...
+        submit: Rechercher des vidéos
+        clear: Effacer la recherche
+        search_all: Rechercher dans toutes les vidéos
+        results_count:
+          one: 1 vidéo correspondante
+          other: "%{count} vidéos correspondantes"
+        results_count_overflow: "Plus de %{count} vidéos correspondantes"
+      empty:
+        default: Aucune vidéo n'a encore été publiée.
+        tag: "Aucune vidéo avec le tag #%{tag} pour le moment."
+        search: 'Aucune vidéo ne correspond à « %{q} ».'
+        tag_search: 'Aucune vidéo #%{tag} ne correspond à « %{q} ».'
+        page: Aucune vidéo sur cette page.
+      pagination:
+        aria_label: Pagination des vidéos
+        previous: Précédent
+        next: Suivant
+        page: Page %{page}
+        first_page: Retour à la première page
       beta_html: "<strong>Vidéo est en bêta:</strong> %{contact}"
       max_file_size: "Taille maximale du fichier : %{size}."
       upload: "🎥 Télécharger un fichier vidéo 🙌"

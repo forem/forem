@@ -161,6 +161,35 @@ en:
         og:
           description: All videos on %{community}
       heading: "%{community} on Video"
+      tag_heading_html: "%{tag} on Video"
+      all_videos: All videos
+      tags_nav: Filter videos by tag
+      sort:
+        aria_label: Sort videos
+        trending: Trending
+        latest: Latest
+        shortest: Shortest
+      search:
+        placeholder: Search videos...
+        submit: Search videos
+        clear: Clear search
+        search_all: Search all videos
+        results_count:
+          one: 1 matching video
+          other: "%{count} matching videos"
+        results_count_overflow: "%{count}+ matching videos"
+      empty:
+        default: No videos have been published yet.
+        tag: "No videos tagged #%{tag} yet."
+        search: 'No videos match "%{q}".'
+        tag_search: 'No #%{tag} videos match "%{q}".'
+        page: No videos on this page.
+      pagination:
+        aria_label: Videos pagination
+        previous: Previous
+        next: Next
+        page: Page %{page}
+        first_page: Back to first page
       beta_html: "<strong>Video is beta:</strong> %{contact}"
       upload: "🎥 Upload Video File 🙌"
       max_file_size: "Maximum file size: %{size}."
