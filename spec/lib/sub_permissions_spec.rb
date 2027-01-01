@@ -1,7 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe SubPermissions do
-  let(:user) { create(:user) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+  let_it_be(:other_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   def grant_row(user, resource_type)
     role = Role.find_by(name: "single_resource_admin", resource_type: resource_type, resource_id: nil)
@@ -56,15 +61,14 @@ RSpec.describe SubPermissions do
     before { user.add_role(:single_resource_admin, Billboard) }
 
     it "stores the configuration on the user's grant only" do
-      other = create(:user)
-      other.add_role(:single_resource_admin, Billboard)
+      other_user.add_role(:single_resource_admin, Billboard)
 
       result = described_class.update_grant(user: user, resource_type: "Billboard",
                                             sub_permissions: described_class.build(allow: %w[approve]))
 
       expect(result).to be_success
       expect(grant_row(user, "Billboard").sub_permissions).to eq({ "version" => 1, "allow" => %w[approve] })
-      expect(grant_row(other, "Billboard").sub_permissions).to be_nil
+      expect(grant_row(other_user, "Billboard").sub_permissions).to be_nil
     end
 
     it "clears the configuration with nil, restoring full access" do
@@ -106,19 +110,18 @@ RSpec.describe SubPermissions do
     end
 
     it "reports failure, not success, when the update matches no grant row" do
-      revoked = create(:user)
-      revoked.add_role(:single_resource_admin, Billboard)
-      revoked.remove_role(:single_resource_admin, Billboard)
+      other_user.add_role(:single_resource_admin, Billboard)
+      other_user.remove_role(:single_resource_admin, Billboard)
 
-      result = described_class.update_grant(user: revoked, resource_type: "Billboard",
+      result = described_class.update_grant(user: other_user, resource_type: "Billboard",
                                             sub_permissions: described_class.build(allow: []))
 
       expect(result).not_to be_success
-      expect(UserRole.where(user_id: revoked.id)).to be_empty
+      expect(UserRole.where(user_id: other_user.id)).to be_empty
     end
 
     it "refuses a user without the grant" do
-      result = described_class.update_grant(user: create(:user), resource_type: "Billboard",
+      result = described_class.update_grant(user: other_user, resource_type: "Billboard",
                                             sub_permissions: described_class.build(allow: []))
 
       expect(result).not_to be_success
@@ -164,7 +167,7 @@ RSpec.describe SubPermissions do
       described_class.update_grant(user: user, resource_type: "Billboard",
                                    sub_permissions: described_class.build(allow: %w[approve]))
       expect(described_class.unrestricted_grant?(user: user, resource: Billboard)).to be(false)
-      expect(described_class.unrestricted_grant?(user: create(:user), resource: Billboard)).to be(false)
+      expect(described_class.unrestricted_grant?(user: other_user, resource: Billboard)).to be(false)
     end
   end
 end

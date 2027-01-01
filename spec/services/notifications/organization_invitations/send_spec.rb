@@ -1,10 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::OrganizationInvitations::Send, type: :service do
-  let(:inviter) { create(:user) }
-  let(:invitee) { create(:user) }
-  let(:organization) { create(:organization) }
-  let(:membership) do
+  let_it_be(:inviter) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:invitee) { create(:user) }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:membership, refind: true) do
     create(:organization_membership, user: invitee, organization: organization, type_of_user: "pending")
   end
 
