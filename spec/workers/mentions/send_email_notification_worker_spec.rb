@@ -1,4 +1,5 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.shared_examples "a valid mentionable" do
   let(:mailer_class) { NotifyMailer }
@@ -36,21 +37,30 @@ RSpec.describe Mentions::SendEmailNotificationWorker, type: :worker do
   include_examples "#enqueues_on_correct_queue", "default", 1
 
   describe "#perform" do
-    let(:worker)  { subject }
-    let(:user)    { create(:user) }
-    let(:article) { create(:article) }
-    let(:comment) { create(:comment, user_id: user.id, commentable: article) }
+    before_all { RequestStore.clear! }
+
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article_author) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:article) { create(:article, user: article_author, with_tags: false, with_main_image: false) }
+    let_it_be(:comment, refind: true) { create(:comment, user_id: user.id, commentable: article) }
+    let_it_be(:comment_mention) do
+      create(:mention, user_id: user.id, mentionable_id: comment.id, mentionable_type: "Comment")
+    end
+    let_it_be(:article_mention) do
+      create(:mention, user_id: user.id, mentionable_id: article.id, mentionable_type: "Article")
+    end
+    let(:worker) { subject }
 
     it_behaves_like "a valid mentionable" do
-      let(:mention) { create(:mention, user_id: user.id, mentionable_id: comment.id, mentionable_type: "Comment") }
+      let(:mention) { comment_mention }
     end
 
     it_behaves_like "a valid mentionable" do
-      let(:mention) { create(:mention, user_id: user.id, mentionable_id: article.id, mentionable_type: "Article") }
+      let(:mention) { article_mention }
     end
 
     context "when mentionable author is spam or mentionable is flagged" do
-      let(:mention) { create(:mention, user_id: user.id, mentionable_id: comment.id, mentionable_type: "Comment") }
+      let(:mention) { comment_mention }
 
       it "does not send an email when the mentionable author is marked as spam" do
         allow(NotifyMailer).to receive(:with)
