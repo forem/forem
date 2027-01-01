@@ -1,7 +1,15 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AuthenticationHelper do
-  let(:user) { create(:user, :with_identity) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    omniauth_mock_providers_payload
+    create(:user, :with_identity, :without_profile, profile_image: nil)
+  ensure
+    omniauth_reset_mock
+  end
 
   before do
     omniauth_mock_providers_payload
@@ -14,17 +22,17 @@ RSpec.describe AuthenticationHelper do
       allow(user).to receive(:identities).and_return(user.identities.where(provider: provider))
 
       expected_result = Authentication::Providers.get!(provider)
-      expect(helper.authentication_enabled_providers_for_user(user)).to match_array([expected_result])
+      expect(helper.authentication_enabled_providers_for_user(user)).to contain_exactly(expected_result)
     end
 
-    it "does not return a disabled provider" do
+    it "does not return a disabled provider", :aggregate_failures do
       disabled_provider = %i[github]
       providers = Authentication::Providers.available - disabled_provider
       allow(Authentication::Providers).to receive(:enabled).and_return(providers)
-      user = create(:user, :with_identity)
 
       provider_names = helper.authentication_enabled_providers_for_user(user).map(&:provider_name)
-      expect(provider_names).not_to include(disabled_provider)
+      expect(provider_names).to match_array(providers)
+      expect(provider_names).not_to include(*disabled_provider)
     end
   end
 
@@ -53,7 +61,7 @@ RSpec.describe AuthenticationHelper do
       allow(Authentication::Providers).to receive(:available).and_return([provider])
 
       expected_result = provider.to_s
-      expect(helper.available_providers_array).to match_array([expected_result])
+      expect(helper.available_providers_array).to contain_exactly(expected_result)
     end
   end
 
@@ -78,8 +86,10 @@ RSpec.describe AuthenticationHelper do
     context "when invite-only-mode enabled and no enabled registration options" do
       before do
         allow(ForemInstance).to receive(:private?).and_return(true)
-        allow(Settings::Authentication).to receive(:providers).and_return([])
-        allow(Settings::Authentication).to receive(:allow_email_password_registration).and_return(false)
+        allow(Settings::Authentication).to receive_messages(
+          providers: [],
+          allow_email_password_registration: false,
+        )
       end
 
       it "returns 'crayons-hover-tooltip' class for relevant helpers" do
