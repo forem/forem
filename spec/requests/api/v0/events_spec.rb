@@ -1,6 +1,7 @@
 require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
 
+# Shares Api::EventsController with V1 (spec/requests/api/v1/events_spec.rb).
 RSpec.describe "Api::V0::Events" do
   before_all { RequestStore.clear! }
 
@@ -8,38 +9,27 @@ RSpec.describe "Api::V0::Events" do
   let_it_be(:admin_api_secret) { create(:api_secret, user: admin) }
   let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
   let_it_be(:user_api_secret) { create(:api_secret, user: user) }
-  let_it_be(:published_event, refind: true) { create(:event, published: true) }
+  let_it_be(:published_event, refind: true) do
+    create(:event, published: true, full_details: "Detailed context notes for agent")
+  end
   let_it_be(:draft_event) { create(:event, published: false) }
 
   let(:admin_headers) { { "api-key" => admin_api_secret.secret, "content-type" => "application/json" } }
   let(:user_headers) { { "api-key" => user_api_secret.secret, "content-type" => "application/json" } }
 
   describe "GET /api/events" do
-    context "when unauthenticated" do
-      it "returns only published events" do
-        get "/api/events"
-        expect(response).to have_http_status(:success)
+    it "scopes published and draft visibility by role on V0 with deprecation header", :aggregate_failures do
+      get "/api/events"
+      expect(response).to have_http_status(:success)
+      expect(controller).to be_a(Api::V0::EventsController)
+      expect(response.headers["Warning"]).to include("V0 (beta) API")
+      expect(response.parsed_body.pluck("id")).to eq([published_event.id])
 
-        json = response.parsed_body
-        expect(json.count).to eq(1)
-        expect(json.first["id"]).to eq(published_event.id)
-      end
-    end
+      get "/api/events", headers: user_headers
+      expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id)
 
-    context "when authenticated as basic user" do
-      it "returns only published events even when an admin also has an API key" do
-        admin_api_secret
-
-        get "/api/events", headers: user_headers
-        expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id)
-      end
-    end
-
-    context "when authenticated as an administrator" do
-      it "returns all events including drafts" do
-        get "/api/events", headers: admin_headers
-        expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id, draft_event.id)
-      end
+      get "/api/events", headers: admin_headers
+      expect(response.parsed_body.pluck("id")).to contain_exactly(published_event.id, draft_event.id)
     end
 
     context "when filtering by type_of" do
@@ -49,15 +39,13 @@ RSpec.describe "Api::V0::Events" do
       let_it_be(:meetup_event) { create(:event, published: true, type_of: :meetup) }
       let_it_be(:conference_event) { create(:event, published: true, type_of: :conference) }
 
-      it "returns only events matching the requested type_of when unauthenticated" do
+      it "filters by type_of for guests, basic users, and admins and ignores invalid values", :aggregate_failures do
         get "/api/events", params: { type_of: "challenge" }
         expect(response).to have_http_status(:success)
 
         json = response.parsed_body
         expect(json.pluck("id")).to contain_exactly(challenge_event.id)
-      end
 
-      it "filters by meetup and conference type_of" do
         get "/api/events", params: { type_of: "meetup" }
         expect(response).to have_http_status(:success)
         expect(response.parsed_body.pluck("id")).to contain_exactly(meetup_event.id)
@@ -65,26 +53,20 @@ RSpec.describe "Api::V0::Events" do
         get "/api/events", params: { type_of: "conference" }
         expect(response).to have_http_status(:success)
         expect(response.parsed_body.pluck("id")).to contain_exactly(conference_event.id)
-      end
 
-      it "returns only events matching the requested type_of for basic users" do
         get "/api/events", params: { type_of: "live_stream" }, headers: user_headers
         expect(response).to have_http_status(:success)
 
         json = response.parsed_body
         expect(json.pluck("id")).to include(stream_event.id)
         expect(json.pluck("id")).not_to include(challenge_event.id)
-      end
 
-      it "returns matching events including drafts for administrators" do
         get "/api/events", params: { type_of: "challenge" }, headers: admin_headers
         expect(response).to have_http_status(:success)
 
         json = response.parsed_body
         expect(json.pluck("id")).to contain_exactly(challenge_event.id, draft_challenge_event.id)
-      end
 
-      it "ignores invalid type_of values" do
         get "/api/events", params: { type_of: "nonexistent_type" }
         expect(response).to have_http_status(:success)
 
@@ -95,7 +77,7 @@ RSpec.describe "Api::V0::Events" do
 
     context "when events have tags" do
       before do
-        create_list(:event, 3, published: true).each { |event| event.update!(tag_list: "ruby, webdev") }
+        create_list(:event, 2, published: true, tag_list: "ruby, webdev")
       end
 
       it "returns each event's tag_list and loads taggings in one query" do
@@ -110,7 +92,7 @@ RSpec.describe "Api::V0::Events" do
 
         json = response.parsed_body
         tagged = json.reject { |event| event["id"] == published_event.id }
-        expect(tagged.size).to eq(3)
+        expect(tagged.size).to eq(2)
         expect(tagged.pluck("tag_list")).to all(contain_exactly("ruby", "webdev"))
         expect(taggings_queries).to eq(1)
       end
@@ -119,10 +101,8 @@ RSpec.describe "Api::V0::Events" do
 
   describe "GET /api/events/:id" do
     context "when requesting a published event with full_details" do
-      let!(:detailed_event) { create(:event, published: true, full_details: "Detailed context notes for agent") }
-
       it "returns the event including full_details" do
-        get "/api/events/#{detailed_event.id}"
+        get "/api/events/#{published_event.id}"
         expect(response).to have_http_status(:success)
 
         json = response.parsed_body
@@ -131,17 +111,13 @@ RSpec.describe "Api::V0::Events" do
     end
 
     context "when requesting a draft event" do
-      it "returns 404 for guests" do
+      it "returns 404 for guests and basic users and 200 for administrators", :aggregate_failures do
         get "/api/events/#{draft_event.id}"
         expect(response).to have_http_status(:not_found)
-      end
 
-      it "returns 404 for basic users" do
         get "/api/events/#{draft_event.id}", headers: user_headers
         expect(response).to have_http_status(:not_found)
-      end
 
-      it "returns the event for administrators" do
         get "/api/events/#{draft_event.id}", headers: admin_headers
         expect(response).to have_http_status(:success)
       end
@@ -165,17 +141,13 @@ RSpec.describe "Api::V0::Events" do
       }.to_json
     end
 
-    it "blocks unauthenticated requests" do
+    it "blocks non-admins and allows administrators to create events with full_details", :aggregate_failures do
       post "/api/events", params: valid_params, headers: { "content-type" => "application/json" }
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "blocks basic users" do
       post "/api/events", params: valid_params, headers: user_headers
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "allows administrators to create events with full_details" do
       expect do
         post "/api/events", params: valid_params, headers: admin_headers
       end.to change(Event, :count).by(1)
@@ -186,7 +158,7 @@ RSpec.describe "Api::V0::Events" do
   end
 
   describe "PATCH /api/events/:id" do
-    let_it_be(:event, refind: true) { create(:event, published: true) }
+    let(:event) { published_event }
     let(:update_params) do
       {
         event: {
@@ -196,25 +168,22 @@ RSpec.describe "Api::V0::Events" do
       }.to_json
     end
 
-    it "blocks unauthenticated requests" do
+    it "blocks non-admins and lets admins update full_details, allow_articles, and priority_elevation",
+       :aggregate_failures do
       patch "/api/events/#{event.id}", params: update_params, headers: { "content-type" => "application/json" }
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "blocks basic users" do
       patch "/api/events/#{event.id}", params: update_params, headers: user_headers
       expect(response).to have_http_status(:unauthorized)
-    end
 
-    it "allows administrators to update events with full_details" do
       patch "/api/events/#{event.id}", params: update_params, headers: admin_headers
       expect(response).to have_http_status(:success)
       expect(event.reload.title).to eq("Updated Stream Title")
       expect(event.full_details).to eq("Updated comprehensive agenda and FAQ dump")
       expect(response.parsed_body["full_details"]).to eq("Updated comprehensive agenda and FAQ dump")
-    end
 
-    it "allows administrators to toggle allow_articles" do
+      expect(event).to have_attributes(allow_articles: false, priority_elevation: false, elevated: false)
+
       patch "/api/events/#{event.id}",
             params: { event: { allow_articles: true } }.to_json,
             headers: admin_headers
@@ -222,9 +191,7 @@ RSpec.describe "Api::V0::Events" do
       expect(response).to have_http_status(:success)
       expect(event.reload.allow_articles).to be(true)
       expect(response.parsed_body["allow_articles"]).to be(true)
-    end
 
-    it "allows administrators to toggle priority_elevation and synchronizes elevated", :aggregate_failures do
       patch "/api/events/#{event.id}",
             params: { event: { priority_elevation: true } }.to_json,
             headers: admin_headers

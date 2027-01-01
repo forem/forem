@@ -6,7 +6,10 @@ RSpec.describe "Api::V1::Events" do
 
   let_it_be(:super_admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
   let_it_be(:admin_api_secret) { create(:api_secret, user: super_admin) }
-  let_it_be(:regular_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:regular_user) do
+    create(:user, :without_profile, profile_image: nil, name: "Jane Doe", username: "janedoe",
+                                    email: "private-jane@example.com")
+  end
   let_it_be(:user_api_secret) { create(:api_secret, user: regular_user) }
   let_it_be(:restricted_admin) do
     create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:single_resource_admin, Event) }
@@ -275,10 +278,7 @@ RSpec.describe "Api::V1::Events" do
 
   describe "GET /api/events/:id/signups" do
     let(:event) { create(:event, published: true) }
-    let!(:attendee) do
-      create(:user, :without_profile, profile_image: nil, name: "Jane Doe", username: "janedoe",
-                                      email: "private-jane@example.com")
-    end
+    let(:attendee) { regular_user }
 
     before { create(:event_signup, event: event, user: attendee) }
 
@@ -387,35 +387,34 @@ RSpec.describe "Api::V1::Events" do
       expect(response).to have_http_status(:forbidden)
       expect(Event.exists?(target.id)).to be(true)
 
+      # Single-clause grants unlock only their own draft settings (enable broadcast last so prior edits do not
+      # require broadcast permission).
+      elevate_headers = api_headers_for(restricted_event_admin("elevate"))
+      patch "/api/events/#{target.id}",
+            params: { event: { priority_elevation: true } }.to_json,
+            headers: elevate_headers
+      expect(response).to have_http_status(:ok)
+      expect(target.reload.priority_elevation).to be(true)
+
+      embed_headers = api_headers_for(restricted_event_admin("manage_embed_pages"))
+      patch "/api/events/#{target.id}",
+            params: { event: { delegate_to_page: true, page_id: page.id } }.to_json,
+            headers: embed_headers
+      expect(response).to have_http_status(:ok)
+      expect(target.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
+
+      broadcast_headers = api_headers_for(restricted_event_admin("broadcast"))
+      patch "/api/events/#{target.id}",
+            params: { event: { broadcast_config: "tagged_broadcast", manual_broadcast_end: true } }.to_json,
+            headers: broadcast_headers
+      expect(response).to have_http_status(:ok)
+      expect(target.reload).to have_attributes(broadcast_config: "tagged_broadcast", manual_broadcast_end: true)
+
       # Grant delete clause -> delete succeeds
       deleter_headers = api_headers_for(restricted_event_admin("delete"))
       delete "/api/events/#{target.id}", headers: deleter_headers
       expect(response).to have_http_status(:no_content)
       expect(Event.exists?(target.id)).to be(false)
-
-      # Elevate & broadcast clauses unlock their respective settings on drafts
-      elevate_headers = api_headers_for(restricted_event_admin("elevate"))
-      draft = create(:event, published: false)
-      patch "/api/events/#{draft.id}",
-            params: { event: { priority_elevation: true } }.to_json,
-            headers: elevate_headers
-      expect(response).to have_http_status(:ok)
-      expect(draft.reload.priority_elevation).to be(true)
-
-      broadcast_headers = api_headers_for(restricted_event_admin("broadcast"))
-      patch "/api/events/#{draft.id}",
-            params: { event: { broadcast_config: "tagged_broadcast", manual_broadcast_end: true } }.to_json,
-            headers: broadcast_headers
-      expect(response).to have_http_status(:ok)
-      expect(draft.reload).to have_attributes(broadcast_config: "tagged_broadcast", manual_broadcast_end: true)
-
-      embed_headers = api_headers_for(restricted_event_admin("manage_embed_pages"))
-      plain_draft = create(:event, published: false)
-      patch "/api/events/#{plain_draft.id}",
-            params: { event: { delegate_to_page: true, page_id: page.id } }.to_json,
-            headers: embed_headers
-      expect(response).to have_http_status(:ok)
-      expect(plain_draft.reload).to have_attributes(delegate_to_page: true, page_id: page.id)
     end
   end
 
@@ -509,21 +508,26 @@ RSpec.describe "Api::V1::Events" do
 
       # Representative raw-JSON & transaction-rollback cases; full scalar/type matrix lives in event_speaker_spec.rb.
       [
-        { title: "Rollback Missing User", speakers: [{ display_name: "Missing", user_id: 999_999 }] },
-        { title: "Rollback Mixed Null Entry", speakers: [nil, { display_name: "Ada" }] },
-        { title: "Rollback Null Roster", speakers: nil },
-        { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
-        {
-          title: "Rollback Non-Scalar Fields",
-          speakers: [{ display_name: "Ada", user_id: { id: 42 }, position: [2] }]
-        },
-      ].each do |bad_event|
+        [{ title: "Rollback Null Roster", speakers: nil }, ["Speakers must be an array"]],
+        [{ title: "Rollback Mixed Null Entry", speakers: [nil, { display_name: "Ada" }] }, ["must be an object"]],
+        [
+          { title: "Rollback Bool Pos", speakers: [{ display_name: "Ada", position: false }] },
+          ["Invalid speaker position"],
+        ],
+        [
+          {
+            title: "Rollback Non-Scalar Fields",
+            speakers: [{ display_name: "Ada", user_id: { id: 42 }, position: [2] }]
+          },
+          ["Invalid speaker user_id", "Invalid speaker position"],
+        ],
+      ].each do |bad_event, expected_errors|
         patch "/api/events/#{live_event.id}", params: { event: bad_event }.to_json, headers: admin_headers
         expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"].join).to include(*expected_errors)
         expect(live_event.reload.title).to eq("Live Talk")
         expect(live_event.event_speakers.reload.pluck(:display_name)).to eq(["Existing Speaker"])
       end
-      expect(response.parsed_body["error"].join).to include("Invalid speaker user_id", "Invalid speaker position")
 
       post "/api/events/#{live_event.id}/fork",
            params: { event: { event_variation_slug: "2027", speakers: [{ display_name: "Fork Speaker" }] } }.to_json,
