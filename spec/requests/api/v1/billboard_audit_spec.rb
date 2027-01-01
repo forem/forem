@@ -1,13 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "Billboard API audit logs" do
-  let(:admin) { create(:user, :admin) }
-  let(:api_secret) { create(:api_secret, user: admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin, refind: true) { create(:user, :admin, :without_profile, profile_image: nil) }
+  let_it_be(:api_secret) { create(:api_secret, user: admin) }
+  let_it_be(:billboard, refind: true) { create(:billboard, published: true) }
+
   let(:headers) do
     { "Accept" => "application/vnd.forem.api-v1+json", "content-type" => "application/json",
       "api-key" => api_secret.secret }
   end
-  let(:billboard) { create(:billboard, published: true) }
   let(:billboard_params) do
     { name: "Community announcement", body_markdown: "Announcement text", placement_area: "post_comments",
       type_of: "in_house", display_to: "all" }
