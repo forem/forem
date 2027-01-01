@@ -1,15 +1,24 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::FreeformContextNoteGenerator, type: :service do
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:commenter) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:first_comment) do
+    create(:comment, user: commenter, commentable: article, body_markdown: "First comment", score: 10)
+  end
+  let_it_be(:second_comment) do
+    create(:comment, user: commenter, commentable: article, body_markdown: "Second comment", score: 5)
+  end
+
   let(:ai_client) { instance_double(Ai::Base) }
   let(:generator) { described_class.new(article) }
 
   before do
     allow(Ai::Base).to receive(:new).and_return(ai_client)
-    # create some comments
-    create(:comment, commentable: article, body_markdown: "First comment", score: 10)
-    create(:comment, commentable: article, body_markdown: "Second comment", score: 5)
   end
 
   describe "#call" do
@@ -34,17 +43,17 @@ RSpec.describe Ai::FreeformContextNoteGenerator, type: :service do
     it "retries and succeeds when the first response is too long but less than 300" do
       long_response = "A" * 60 # Too long for 50 threshold, but < 300
       short_response = "This framework revolutionizes tech."
-      
+
       allow(ai_client).to receive(:call).and_return(long_response, short_response)
 
       expect { generator.call }.to change(ContextNote, :count).by(1)
       expect(ai_client).to have_received(:call).twice
     end
-    
+
     it "retries and succeeds when the first response is too short" do
       too_short = "A" * 9
       short_response = "This framework revolutionizes tech."
-      
+
       allow(ai_client).to receive(:call).and_return(too_short, short_response)
 
       expect { generator.call }.to change(ContextNote, :count).by(1)
