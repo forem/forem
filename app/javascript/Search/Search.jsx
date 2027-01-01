@@ -1,10 +1,9 @@
 import { h, Component, Fragment, createRef } from 'preact';
 import PropTypes from 'prop-types';
 import {
-  displaySearchResults,
+  getSearchResultsUrl,
   getSearchTermFromUrl,
-  hasInstantClick,
-  preloadSearchResults,
+  subscribeToSearchNavigation,
 } from '../utilities/search';
 import { KeyboardShortcuts } from '../shared/components/useKeyboardShortcuts';
 import { SearchForm } from './SearchForm';
@@ -59,7 +58,9 @@ export class Search extends Component {
   }
 
   componentDidMount() {
-    InstantClick.on('change', this.enableSearchPageListener);
+    this.unsubscribeSearchNavigation = subscribeToSearchNavigation(
+      this.enableSearchPageListener,
+    );
 
     window.addEventListener('popstate', this.syncSearchUrlWithInput);
   }
@@ -73,27 +74,29 @@ export class Search extends Component {
   };
 
   submit = (event) => {
-    event.preventDefault();
-
     const { value: searchTerm } = this.searchInputRef.current;
     const { searchTerm: currentSearchTerm } = this.props;
 
     this.enableSearchPageChecker = false;
 
-    if (hasInstantClick() && searchTerm !== currentSearchTerm) {
-      const { setSearchTerm } = this.props;
-      setSearchTerm(searchTerm);
+    if (searchTerm === currentSearchTerm) return;
 
-      preloadSearchResults({ searchTerm });
-      displaySearchResults({ searchTerm });
+    // A native GET only carries the form fields, so preserve active search options.
+    const params = new URLSearchParams(window.location.search);
+    const hasOptions = ['filters', 'sort_by', 'sort_direction'].some((name) =>
+      params.has(name),
+    );
+    if (hasOptions) {
+      const destination = getSearchResultsUrl({ searchTerm });
+      event.preventDefault();
+      window.location.assign(destination);
     }
   };
 
   componentWillUnmount() {
     document.removeEventListener('keydown', this.globalKeysListener);
     window.removeEventListener('popstate', this.syncSearchUrlWithInput);
-    InstantClick.off &&
-      InstantClick.off('change', this.enableSearchPageListener);
+    this.unsubscribeSearchNavigation();
   }
 
   minimizeHeader = (event) => {
