@@ -2,8 +2,8 @@ require "rails_helper"
 
 RSpec.describe FavoritesHelper do
   describe "#favorite_control_tag" do
-    let(:article) { create(:article) }
-    let(:comment) { create(:comment, commentable: article) }
+    let(:article) { build_stubbed(:article, user: nil, user_id: 1, with_tags: false, with_main_image: false) }
+    let(:comment) { build_stubbed(:comment, commentable: article, user: nil, user_id: 2) }
 
     def mount_node_for(favoritable, **options)
       html = helper.favorite_control_tag(favoritable, **options)
