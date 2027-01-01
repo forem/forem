@@ -1,13 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::PrefillMlhProfileWorker, type: :worker do
+  before_all do
+    RequestStore.clear!
+    omniauth_mock_mlh_payload
+  end
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
+  let_it_be(:mlh_identity) { create(:identity, user: user, provider: "mlh", token: "mlh-access-token") }
+  let_it_be(:user_without_identity, refind: true) { create(:user, :without_profile, profile_image: nil) }
+
   let(:worker) { subject }
-  let(:user) { create(:user) }
   let(:mapped) { { "location" => "Brooklyn, NY, US" } }
 
   before do
-    omniauth_mock_mlh_payload
-    create(:identity, user: user, provider: "mlh", token: "mlh-access-token")
     allow(Mlh::UserProfile).to receive(:call).and_return(mapped)
   end
 
@@ -65,10 +72,8 @@ RSpec.describe Users::PrefillMlhProfileWorker, type: :worker do
     end
 
     it "does nothing without an MLH identity" do
-      other_user = create(:user)
-
-      other_user.identities.destroy_all
-      worker.perform(other_user.id)
+      user_without_identity.identities.destroy_all
+      worker.perform(user_without_identity.id)
 
       expect(Mlh::UserProfile).not_to have_received(:call)
     end
