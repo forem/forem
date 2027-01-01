@@ -27,6 +27,161 @@ RSpec.describe "Videos" do
       expect(response.body).to include video_article.title
       expect(response.body).not_to include not_video_article.title
     end
+
+    def create_video(title:, tags: [], **columns)
+      article = create(:article, user: authorized_user, title: title, tag_list: tags)
+      article.update_columns(
+        { video: "video", video_thumbnail_url: "https://dummyimage.com/240x180.jpg" }.merge(columns),
+      )
+      article
+    end
+
+    def rendered_video_titles
+      Nokogiri::HTML(response.body).css(".media-card h2").map(&:text)
+    end
+
+    it "sorts by trending, latest, and shortest while falling back on invalid sort params", :aggregate_failures do
+      create_video(title: "Trending Talk", hotness_score: 500, video_duration_in_seconds: 600, published_at: 3.days.ago)
+      create_video(title: "Latest Demo", hotness_score: 100, video_duration_in_seconds: 0, published_at: 1.hour.ago)
+      create_video(title: "Quick Tip", hotness_score: 200, video_duration_in_seconds: 45, published_at: 2.days.ago)
+
+      get "/videos"
+      expect(rendered_video_titles).to eq(["Trending Talk", "Quick Tip", "Latest Demo"])
+      expect(response.body).to include('loading="eager"', 'fetchpriority="high"', 'data-localized="true"')
+      expect(response.body).not_to include('id="index-container"')
+      expect(response.headers["Cache-Control"]).to include("public")
+
+      get "/videos", params: { sort: "latest" }
+      expect(rendered_video_titles).to eq(["Latest Demo", "Quick Tip", "Trending Talk"])
+      expect(response.body).to include('name="sort" value="latest"')
+
+      get "/videos", params: { sort: "shortest" }
+      expect(rendered_video_titles).to eq(["Quick Tip", "Trending Talk", "Latest Demo"])
+
+      get "/videos", params: { sort: ["bogus"] }
+      expect(response).to have_http_status(:ok)
+      expect(rendered_video_titles).to eq(["Trending Talk", "Quick Tip", "Latest Demo"])
+    end
+
+    it "searches video titles safely, paginates with filters, and supports signed-in users", :aggregate_failures do
+      stub_const("VideosController::VIDEOS_PER_PAGE", 2)
+      3.times do |i|
+        create_video(title: "Rails 100% Tip #{i + 1}", hotness_score: 100 - i, published_at: (i + 1).hours.ago)
+      end
+      create_video(title: "Rails 1000 Guide")
+
+      sign_in authorized_user
+      get "/videos", params: { q: "100%", sort: "latest" }
+      expect(response.body).to include("2+ matching videos", "Rails 100% Tip 1")
+      expect(response.body).not_to include("Rails 1000 Guide")
+      expect(response.body).to include('href="/videos?page=2&amp;q=100%25&amp;sort=latest"')
+
+      get "/videos", params: { q: "100%", sort: "latest", page: 2 }
+      expect(response.body).to include("Rails 100% Tip 3", 'href="/videos?q=100%25&amp;sort=latest"')
+      expect(response.body).not_to include('rel="next"')
+
+      get "/videos", params: { q: "100%", sort: "latest", page: 9 }
+      expect(response.body).to include("No videos on this page.", 'data-testid="videos-empty-first-page"')
+      expect(response.body).to include('href="/videos?q=100%25&amp;sort=latest"')
+
+      stub_const("VideosController::MAX_PAGE", 1)
+      get "/videos", params: { q: "100%", sort: "latest", page: 1 }
+      expect(response.body).to include("Rails 100% Tip 1", "Rails 100% Tip 2")
+      expect(response.body).not_to include("Rails 100% Tip 3")
+      expect(response.body).not_to include('rel="next"')
+
+      get "/videos", params: { q: "100%", sort: "latest", page: 2 }
+      expect(response.body).to include("No videos on this page.", 'data-testid="videos-empty-first-page"')
+      expect(response.body).not_to include("Rails 100% Tip 1")
+
+      oversized_query = "#{'a' * VideosController::MAX_QUERY_LENGTH}extra"
+      get "/videos", params: { q: oversized_query }
+      expect(response.body).to include(
+        "maxlength=\"#{VideosController::MAX_QUERY_LENGTH}\"",
+        "value=\"#{'a' * VideosController::MAX_QUERY_LENGTH}\"",
+      )
+      expect(response.body).not_to include(oversized_query)
+    end
+
+    it "renders helpful empty states with recovery links", :aggregate_failures do
+      create(:tag, name: "rust")
+
+      get "/videos"
+      expect(response.body).to include("No videos have been published yet.")
+
+      get "/videos", params: { q: "nonexistent", sort: "latest" }
+      expect(response.body).to include("No videos match &quot;nonexistent&quot;.", 'href="/videos?sort=latest"')
+
+      get "/t/rust/videos"
+      expect(response.body).to include("No videos tagged #rust yet.", 'data-testid="videos-empty-all-link"')
+
+      get "/t/rust/videos", params: { q: "async" }
+      expect(response.body).to include(
+        "No #rust videos match &quot;async&quot;.", 'href="/t/rust/videos"', 'href="/videos?q=async"'
+      )
+    end
+
+    it "preserves fr and pt locales across links, forms, and localized copy", :aggregate_failures do
+      create(:tag, name: "ruby", bg_color_hex: "#abc")
+      create_video(title: "Ruby Async", tags: ["ruby"], published_at: Time.zone.local(2020, 5, 14, 12, 0, 0))
+
+      get "/videos"
+      expect(response.body).to include("May 14 &#39;20", "--tag-prefix: #aabbcc;")
+
+      get "/locale/fr/videos", params: { sort: "latest", q: "Ruby" }
+      expect(response.body).to include(
+        "Plus récentes", "1 vidéo correspondante", "14 mai &#39;20", 'action="/locale/fr/videos"',
+        'href="/locale/fr/videos?q=Ruby&amp;sort=shortest"', 'href="/locale/fr/t/ruby/videos?q=Ruby&amp;sort=latest"'
+      )
+
+      get "/locale/pt/t/ruby/videos", params: { sort: "shortest" }
+      expect(response.body).to include(
+        "Mais curtos", "Todos os vídeos", "14 de mai &#39;20",
+        'action="/locale/pt/t/ruby/videos"', 'href="/locale/pt/videos?sort=shortest"'
+      )
+    end
+
+    it "throttles unauthenticated video search bursts without caching 429 responses", :aggregate_failures do
+      Timecop.freeze do
+        memory_store = ActiveSupport::Cache::MemoryStore.new
+        allow(Rails).to receive(:cache).and_return(memory_store)
+        stub_const("VideosController::SEARCH_THROTTLE_LIMIT", 2)
+
+        get "/videos", params: { q: "ruby" }
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Cache-Control"]).to include("public")
+
+        get "/t/ruby/videos", params: { q: "ruby" }
+        expect(response).to have_http_status(:ok)
+
+        get "/t/ruby/videos", params: { q: "rails" }, headers: { "Fastly-Client-IP" => "10.0.0.2" }
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Cache-Control"]).to eq("no-store")
+        expect(response.headers["Surrogate-Control"]).to be_nil
+        expect(response.headers["Retry-After"].to_i).to be_between(1, VideosController::SEARCH_THROTTLE_PERIOD)
+
+        allow(ApplicationConfig).to receive(:[]).and_call_original
+        allow(ApplicationConfig).to receive(:[]).with("FASTLY_API_KEY").and_return("test-fastly-key")
+        get "/videos", params: { q: "rails" }, headers: { "Fastly-Client-IP" => "10.0.0.2" }
+        expect(response).to have_http_status(:ok)
+
+        get "/videos"
+        expect(response).to have_http_status(:ok)
+
+        sign_in authorized_user
+        get "/videos", params: { q: "ruby" }
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "has a partial index covering Article.with_video", :aggregate_failures do
+      index = Article.connection.indexes(:articles).detect do |idx|
+        idx.name == "index_articles_on_published_at_and_id_for_videos"
+      end
+      expect(index).to be_present
+      expect(index.columns).to eq(%w[published_at id])
+      expect(index.where).to include("published = true", "video", "-4")
+    end
   end
 
   describe "GET /t/:tag/videos" do
