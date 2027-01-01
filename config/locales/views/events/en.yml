@@ -210,6 +210,23 @@ en:
         heading: "Posts from %{event_title}"
         badge: Event Feed
         subtitle: Updates and articles published specifically for this event.
+        sort:
+          aria_label: Sort event posts
+          popular: Popular
+          latest: Latest
+          discussed: Most discussed
+        filter:
+          aria_label: Filter event posts
+          all: All posts
+          mine: My posts
+        pagination:
+          aria_label: Event feed pages
+          page: "Page %{page}"
+        empty:
+          mine: You haven't published any posts for this event yet.
+          show_all: View all event posts
+          page: No posts on this page.
+          back_to_first_page: Back to page 1
       community_articles:
         heading_with_tag: "Latest #%{tag_name} posts"
         heading: "What the community has been writing about"
