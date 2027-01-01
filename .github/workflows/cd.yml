@@ -82,12 +82,12 @@ jobs:
           heroku_app_name: ${{ secrets.HEROKU_APP_NAME }}
           heroku_email: ${{ secrets.HEROKU_EMAIL }}
       
-      - uses: honeybadger-io/github-notify-deploy-action@6c1f2e7d10bad73c5925f5cd8524da1107f9882d # v1.1.0
+      - uses: honeybadger-io/github-notify-deploy-action@aff9ff68c0b86ed19920a8fd8fe859f427ac051f # v2.0.0
         with:
           api_key: ${{ secrets.HONEYBADGER_API_KEY_RUBY }}
         if: matrix.environment == 'production'
       
-      - uses: honeybadger-io/github-notify-deploy-action@6c1f2e7d10bad73c5925f5cd8524da1107f9882d # v1.1.0
+      - uses: honeybadger-io/github-notify-deploy-action@aff9ff68c0b86ed19920a8fd8fe859f427ac051f # v2.0.0
         with:
           api_key: ${{ secrets.HONEYBADGER_API_KEY_JAVASCRIPT }}
         if: matrix.environment == 'production'
