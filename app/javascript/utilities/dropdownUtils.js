@@ -185,7 +185,9 @@ export const initializeDropdown = ({
       });
 
       // If the user did not click on another interactive item, return focus to the trigger
-      if (!target.matches(INTERACTIVE_ELEMENTS_QUERY)) {
+      const targetElement =
+        target instanceof Element ? target : target?.parentElement;
+      if (!targetElement?.closest?.(INTERACTIVE_ELEMENTS_QUERY)) {
         triggerButton.focus();
       }
     }
