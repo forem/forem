@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe GithubRepos::RepoSyncWorker, type: :worker do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    omniauth_mock_github_payload
+    create(:user, :without_profile, :with_identity, identities: ["github"], profile_image: nil)
+  end
+  let_it_be(:repo, refind: true) { create(:github_repo, user: user) }
+
   let(:worker) { subject }
-  let(:user) { create(:user, :with_identity, identities: ["github"]) }
-  let(:repo) { create(:github_repo, user: user) }
 
   before { omniauth_mock_github_payload }
 

@@ -1,8 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe GithubRepo do
-  let(:user) { create(:user, :with_identity, identities: ["github"]) }
-  let(:repo) { create(:github_repo, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    omniauth_mock_github_payload
+    create(:user, :without_profile, :with_identity, identities: ["github"], profile_image: nil)
+  end
+  let_it_be(:repo, refind: true) { create(:github_repo, user: user) }
 
   before do
     omniauth_mock_github_payload
@@ -49,9 +55,9 @@ RSpec.describe GithubRepo do
   describe ".upsert" do
     let(:params) do
       {
-        github_id_code: rand(1000),
+        github_id_code: generate(:github_id_code),
         name: Faker::Book.title,
-        url: Faker::Internet.url
+        url: generate(:url)
       }
     end
 
