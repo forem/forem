@@ -1,14 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AudienceSegmentPolicy, type: :policy do
   subject(:policy) { described_class.new(user, AudienceSegment) }
 
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:manual) { create(:audience_segment, name: "Manual") }
+  let_it_be(:system) { AudienceSegment.create!(type_of: :trusted) }
 
   it "preserves full access for an unrestricted resource grant while scoping visibility to manual segments" do
     user.add_role(:single_resource_admin, AudienceSegment)
-    manual = create(:audience_segment, name: "Manual")
-    system = AudienceSegment.create!(type_of: :trusted)
 
     expect(policy).to be_full_access
     expect(policy.visible_segments).to include(manual)
@@ -17,8 +20,6 @@ RSpec.describe AudienceSegmentPolicy, type: :policy do
 
   it "grants global admins full access to both manual and system segments and global sub-permission override" do
     user.add_role(:admin)
-    manual = create(:audience_segment, name: "Manual")
-    system = AudienceSegment.create!(type_of: :trusted)
 
     expect(policy).to be_full_access
     expect(policy.visible_segments).to include(manual, system)

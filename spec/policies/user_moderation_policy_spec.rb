@@ -1,14 +1,21 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserModerationPolicy do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   describe "#mark_spam?" do
     it "allows super_admin, admin, and super_moderator", :aggregate_failures do
-      expect(described_class.new(create(:user, :super_admin), :user_moderation).mark_spam?).to be(true)
-      expect(described_class.new(create(:user, :admin), :user_moderation).mark_spam?).to be(true)
-      expect(described_class.new(create(:user, :super_moderator), :user_moderation).mark_spam?).to be(true)
       expect(described_class.new(user, :user_moderation).mark_spam?).to be(false)
+
+      %i[super_admin admin super_moderator].each do |role|
+        user.add_role(role)
+        expect(described_class.new(user.reload, :user_moderation).mark_spam?).to be(true)
+        user.remove_role(role)
+        expect(described_class.new(user.reload, :user_moderation).mark_spam?).to be(false)
+      end
     end
 
     it "allows unrestricted UserModeration admins and restricted grants with mark_spam enabled", :aggregate_failures do
