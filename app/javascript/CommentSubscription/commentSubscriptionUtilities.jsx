@@ -13,6 +13,9 @@ export async function getCommentSubscriptionStatus(articleId) {
       `/notification_subscriptions/Article/${articleId}`,
     );
 
+    if (!response.ok) {
+      throw new Error(response.statusText);
+    }
     const subscriptionStatus = await response.json();
 
     return subscriptionStatus;
