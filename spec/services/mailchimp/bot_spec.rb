@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Mailchimp::Bot, type: :service do
-  let(:user) { create(:user, :with_newsletters, :ignore_mailchimp_subscribe_callback) }
-  let(:article) { create(:article, user_id: user.id) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, :with_newsletters, :ignore_mailchimp_subscribe_callback)
+  end
   let(:my_gibbon_client) { class_double Gibbon::Request }
   let(:tag) do
     create(:tag,
@@ -13,6 +17,7 @@ RSpec.describe Mailchimp::Bot, type: :service do
   end
 
   before do
+    allow(user).to receive(:subscribe_to_mailchimp_newsletter)
     allow(Gibbon::Request).to receive(:new) { my_gibbon_client }
     allow(my_gibbon_client).to receive(:lists) { my_gibbon_client }
     allow(my_gibbon_client).to receive(:tag_mods) { my_gibbon_client }

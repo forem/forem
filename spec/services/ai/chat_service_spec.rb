@@ -1,7 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::ChatService, type: :service do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:viewed_article, refind: true) do
+    create(:article, user: other_author, title: "Viewed Article", description: "Something I read",
+                     with_tags: false, with_main_image: false)
+  end
+  let_it_be(:saved_article, refind: true) do
+    create(:article, user: other_author, title: "Saved Article", description: "Something I saved",
+                     with_tags: false, with_main_image: false)
+  end
+
   let(:ai_client) { instance_double(Ai::Base) }
   let(:service) { described_class.new(user) }
 
@@ -11,14 +24,10 @@ RSpec.describe Ai::ChatService, type: :service do
 
   describe "#generate_response" do
     it "calls the AI client with a prompt including user context" do
-      create(:article, user: user, title: "My Article", description: "Something I wrote", published: true)
+      create(:article, user: user, title: "My Article", description: "Something I wrote",
+                       published: true, with_tags: false, with_main_image: false)
 
-      # Mock page view by creating an article and a page view for it
-      viewed_article = create(:article, title: "Viewed Article", description: "Something I read")
-      user.page_views.create(article: viewed_article)
-
-      # Mock reading list by creating a reaction
-      saved_article = create(:article, title: "Saved Article", description: "Something I saved")
+      user.page_views.create!(article: viewed_article)
       create(:reaction, user: user, reactable: saved_article, category: "readinglist")
 
       allow(ai_client).to receive(:call).and_return("Hello human")
@@ -33,11 +42,11 @@ RSpec.describe Ai::ChatService, type: :service do
     end
 
     it "excludes unpublished articles from viewed and reading list context" do
-      viewed_article = create(:article, title: "Viewed Draft", description: "Draft viewed")
-      user.page_views.create(article: viewed_article)
+      viewed_article.update_columns(title: "Viewed Draft", description: "Draft viewed")
+      user.page_views.create!(article: viewed_article)
       viewed_article.update_columns(published: false)
 
-      saved_article = create(:article, title: "Saved Draft", description: "Draft saved")
+      saved_article.update_columns(title: "Saved Draft", description: "Draft saved")
       create(:reading_reaction, user: user, reactable: saved_article)
       saved_article.update_columns(published: false)
 

@@ -1,11 +1,25 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe UserSubscriptions::CreateFromControllerParams, type: :service do
-  let(:subscriber) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:subscriber, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:source, refind: true) do
+    create(
+      :article,
+      :with_user_subscription_tag_role_user,
+      user: author,
+      with_user_subscription_tag: true,
+      with_tags: false,
+      with_main_image: false,
+    )
+  end
 
   it "returns an error for an invalid source type" do
-    source = create(:comment)
-    user_subscription_params = { source_type: source.class.name, source_id: source.id,
+    invalid_source = build_stubbed(:comment, user: author, commentable: source)
+    user_subscription_params = { source_type: invalid_source.class.name, source_id: invalid_source.id,
                                  subscriber_email: subscriber.email }
     user_subscription = described_class.call(subscriber, user_subscription_params)
 
@@ -15,7 +29,6 @@ RSpec.describe UserSubscriptions::CreateFromControllerParams, type: :service do
   end
 
   it "returns an error for an invalid source" do
-    source = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
     user_subscription_params = { source_type: source.class.name, source_id: source.id + 999,
                                  subscriber_email: subscriber.email }
     user_subscription = described_class.call(subscriber, user_subscription_params)
@@ -28,7 +41,6 @@ RSpec.describe UserSubscriptions::CreateFromControllerParams, type: :service do
   # TODO: [@forem/delightful]: re-enable this once email confirmation is re-enabled
   it "returns an error for an email mismatch" do
     skip "email confirmation disabled"
-    source = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
     user_subscription_params = { source_type: source.class.name, source_id: source.id,
                                  subscriber_email: "old@email.com" }
     user_subscription = described_class.call(subscriber, user_subscription_params)
@@ -39,8 +51,8 @@ RSpec.describe UserSubscriptions::CreateFromControllerParams, type: :service do
   end
 
   it "returns an error if a UserSubscription can't be created" do
-    source = create(:article, :with_user_subscription_tag_role_user)
-    user_subscription_params = { source_type: source.class.name, source_id: source.id,
+    source_without_tag = create(:article, user: author, with_tags: false, with_main_image: false)
+    user_subscription_params = { source_type: source_without_tag.class.name, source_id: source_without_tag.id,
                                  subscriber_email: subscriber.email }
     user_subscription = described_class.call(subscriber, user_subscription_params)
 
@@ -50,7 +62,6 @@ RSpec.describe UserSubscriptions::CreateFromControllerParams, type: :service do
   end
 
   it "creates a UserSubscription" do
-    source = create(:article, :with_user_subscription_tag_role_user, with_user_subscription_tag: true)
     user_subscription_params = { source_type: source.class.name, source_id: source.id,
                                  subscriber_email: subscriber.email }
     user_subscription = described_class.call(subscriber, user_subscription_params)
