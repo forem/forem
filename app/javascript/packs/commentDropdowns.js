@@ -83,18 +83,25 @@ const fetchMissingProfilePreviewCard = async (placeholderElement) => {
     jsCommentUserId: commentUserId,
     jsDropdownContentId: dropdownContentId,
   } = placeholderElement.dataset;
-  const response = await window.fetch(
-    `/profile_preview_cards/${commentUserId}`,
-  );
-  const htmlContent = await response.text();
+  try {
+    const response = await window.fetch(
+      `/profile_preview_cards/${commentUserId}`,
+    );
+    if (!response.ok || response.redirected) return;
 
-  const generatedElement = document.createElement('div');
-  generatedElement.innerHTML = htmlContent;
+    const htmlContent = await response.text();
+    if (!placeholderElement.isConnected) return;
 
-  const { firstElementChild: previewCard } = generatedElement;
-  previewCard.id = dropdownContentId;
+    const generatedElement = document.createElement('div');
+    generatedElement.innerHTML = htmlContent;
 
-  placeholderElement.parentNode.replaceChild(previewCard, placeholderElement);
+    const { firstElementChild: previewCard } = generatedElement;
+    if (!previewCard) return;
+    previewCard.id = dropdownContentId;
+    placeholderElement.replaceWith(previewCard);
+  } catch {
+    // Profile preview details are optional; keep the comment intact if loading fails.
+  }
 };
 
 /**
@@ -137,7 +144,9 @@ const observer = new MutationObserver((mutationsList) => {
 // does not trigger a storm of self-inflicted MutationObserver callbacks.
 initializeArticlePageDropdowns();
 
-const commentTreesContainer = document.getElementById('comment-trees-container');
+const commentTreesContainer = document.getElementById(
+  'comment-trees-container',
+);
 if (commentTreesContainer) {
   observer.observe(commentTreesContainer, {
     childList: true,
