@@ -1,0 +1,114 @@
+---
+ar:
+  views:
+    main:
+      aria_home: الصفحة الرئيسية لـ %{community}
+      header:
+        create_account: إنشاء حساب
+        login: تسجيل الدخول
+        nav:
+          aria_label: قائمة التنقل
+        moderation:
+          aria_label: الإشراف
+          icon: الإشراف
+        manage:
+          aria_label: إدارة Subforem
+          icon: إدارة Subforem
+        notifications:
+          aria_label: الإشعارات
+          icon: الإشعارات
+        skip: تخطٍّ إلى المحتوى
+      modal:
+        create_account:
+          aria_label: إنشاء حساب جديد
+          text: إنشاء حساب
+        login:
+          aria_label: تسجيل الدخول
+          text: تسجيل الدخول
+      nav:
+        admin: الإدارة
+        manage_subforem: إدارة Subforem
+        agent_sessions: جلسات الوكيل
+        dashboard: لوحة التحكم
+        placeholder: '...'
+        list: قائمة القراءة
+        moderator_center: مركز المشرفين
+        leadership: انتقاء المجتمع
+        other: أخرى
+        settings: الإعدادات
+        account: الحساب
+      nav_name:
+        About: حول
+        Code of Conduct: مدونة السلوك
+        Contact: اتصل بنا
+        FAQ: الأسئلة الشائعة
+        Home: الرئيسية
+        Listings: الإعلانات المبوّبة
+        Podcasts: البودكاست
+        Privacy Policy: سياسة الخصوصية
+        Reading List: قائمة القراءة
+        Tags: الوسوم
+        trends: الاتجاهات
+        Terms of use: شروط الاستخدام
+        Videos: الفيديوهات
+      side:
+        active_discussions: النقاشات النشطة
+        upcoming_events: الفعاليات القادمة
+        events:
+          headings:
+            upcoming_events: الفعاليات القادمة
+            live_events: الفعاليات المباشرة
+            live_and_upcoming_events: الفعاليات المباشرة والقادمة
+            upcoming_challenges: التحديات القادمة
+            live_challenges: التحديات المباشرة
+            live_and_upcoming_challenges: التحديات المباشرة والقادمة
+            upcoming_livestreams: البثوث المباشرة القادمة
+            live_livestreams: البثوث المباشرة الجارية
+            live_and_upcoming_livestreams: البثوث المباشرة الجارية والقادمة
+            upcoming_takeovers: فعاليات الاستحواذ القادمة
+            live_takeovers: فعاليات الاستحواذ المباشرة
+            live_and_upcoming_takeovers: فعاليات الاستحواذ المباشرة والقادمة
+            upcoming_meetups: اللقاءات القادمة
+            live_meetups: اللقاءات المباشرة
+            live_and_upcoming_meetups: اللقاءات المباشرة والقادمة
+            upcoming_conferences: المؤتمرات القادمة
+            live_conferences: المؤتمرات المباشرة
+            live_and_upcoming_conferences: المؤتمرات المباشرة والقادمة
+          types:
+            challenge: تحدٍّ
+            live_stream: بث مباشر
+            takeover: استحواذ
+            meetup: لقاء
+            conference: مؤتمر
+            other: فعالية
+          live_badge: مباشر
+          hosted_by: استضافة %{name}
+          watch_full_stream: الانضمام إلى البث الكامل
+          view_all: عرض جميع الفعاليات
+        listings:
+          heading: الإعلانات المبوّبة
+          all: عرض الكل
+          new: إنشاء إعلان مبوّب
+        trend: أدلة وموارد رائجة
+        recent: ما بُحث عنه مؤخرًا
+      tags:
+        aria_label: تخصيص أولوية الوسوم
+        follow: متابعة
+        my_tags: وسومي
+        popular_tags: الوسوم الشائعة
+      footer:
+        built:
+          text_html: مبني على %{forem} — البرنامج %{opensource} الذي يشغّل %{dev} ومجتمعات شاملة أخرى.
+          forem: Forem
+          opensource: مفتوح المصدر
+          dev: DEV
+        desc_html: '%{community} — %{desc}'
+        logo: شعار Forem
+        powered:
+          text_html: صُنع بحب وباستخدام %{rails}. %{community} <span title="copyright">&copy;</span> %{copyright}.
+          rails: Ruby on Rails
+        sidebar_desc_html: '%{community}
+
+          %{desc}'
+      create_post: إنشاء منشور
+      signout: تسجيل الخروج

@@ -1,0 +1,13 @@
+---
+ar:
+  views:
+    leaderboards:
+      index:
+        title: لوحة المتصدرين
+        heading: لوحة المتصدرين
+        subtitle: أفضل %{count} من حاملي الشارات على %{community_name}
+        rank: الترتيب
+        user: العضو
+        recent_badges: أحدث الشارات
+        badges: الشارات
+        no_users: لا يوجد مستخدمون في لوحة المتصدرين بعد.

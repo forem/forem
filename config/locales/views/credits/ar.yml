@@ -1,0 +1,66 @@
+---
+ar:
+  views:
+    credits:
+      meta:
+        title: الرصيد
+      ledger:
+        class:
+          listing: إعلان مبوّب
+        category: الفئة
+        item: العنصر
+        cost: التكلفة (بالرصيد)
+        date: التاريخ
+        misc: عناصر متنوعة
+      listing:
+        create: إنشاء إعلان مبوّب
+        dashboard: الانتقال إلى لوحة تحكم الإعلانات المبوّبة
+      new:
+        meta:
+          title: شراء رصيد
+        heading: شراء رصيد لـ @%{name}
+        hook:
+          text_html: يُستخدم الرصيد في %{listings} بالإضافة إلى المنتجات والخدمات القادمة.
+          listings: إعلانات %{community} المبوّبة
+        form:
+          amount:
+            label: الكمية المراد شراؤها
+            placeholder: أدخل أي كمية
+          method:
+            label: طريقة الدفع
+            number: '**** **** **** %{last}'
+            exp: '%{mm}/%{yy}'
+            add: إضافة بطاقة جديدة
+          submit: إتمام الشراء
+          submitting: جارٍ الإرسال...
+          note_org: '*جميع مسؤولي المؤسسة لديهم وصول إلى الرصيد المملوك للمؤسسة'
+        switch:
+          org: التبديل إلى %{name}
+          user: التبديل إلى الشراء الشخصي
+        status:
+          subtitle:
+            org: كم رصيدًا لدى %{name}؟
+            user: كم رصيدًا لدي حاليًا؟
+          desc:
+            org: لدى %{name} رصيد قدره %{count}.
+            user: لديك رصيد قدره %{count}.
+        how:
+          subtitle: كيف يمكنني كسب الرصيد؟
+          desc_html: يحصل الأعضاء على <strong>رصيد قدره 5</strong> مقابل كل شارة ملف شخصي تكسبها.
+      purchase: شراء رصيد إضافي
+      tag: 'الوسم: %{name}'
+      status:
+        user:
+          zero: ليس لديك رصيد شخصي للإنفاق
+          one: لديك رصيد شخصي للإنفاق قدره %{count}
+          two: لديك رصيد شخصي للإنفاق قدره %{count}
+          few: لديك رصيد شخصي للإنفاق قدره %{count}
+          many: لديك رصيد شخصي للإنفاق قدره %{count}
+          other: لديك رصيد شخصي للإنفاق قدره %{count}
+        org_html:
+          zero: ليس لدى %{name} رصيد للإنفاق (%{num})
+          one: 'رصيد %{name} المتاح للإنفاق: %{num}'
+          two: 'رصيد %{name} المتاح للإنفاق: %{num}'
+          few: 'رصيد %{name} المتاح للإنفاق: %{num}'
+          many: 'رصيد %{name} المتاح للإنفاق: %{num}'
+          other: 'رصيد %{name} المتاح للإنفاق: %{num}'

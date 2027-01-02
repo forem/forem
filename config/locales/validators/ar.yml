@@ -1,0 +1,24 @@
+---
+ar:
+  validators:
+    bytesize_validator:
+      non_negative: يجب أن يكون :maximum عددًا صحيحًا غير سالب
+    color_contrast_validator:
+      must_be_darker: يجب أن يكون أغمق لأغراض إمكانية الوصول
+    emoji_only_validator:
+      invalid_emoji: يحتوي على أحرف ليست رموزًا تعبيرية أو رموزًا تعبيرية غير صالحة
+    existing_published_article_id_validator:
+      default: يجب أن يكون معرّفًا صالحًا لمنشور تم نشره
+    profile_validator:
+      bio_too_long: النبذة التعريفية طويلة جدًا
+    cross_model_slug_validator:
+      is_taken: مستخدم بالفعل
+      is_invalid: غير صالح
+      is_reserved: محجوز
+      too_many_subdirectories: يحتوي على مجلدات فرعية كثيرة جدًا
+    valid_domain_csv_validator:
+      invalid_list_format: يجب أن يكون قائمة نطاقات صالحة مفصولة بفواصل
+    iso3166_hash_validator:
+      is_blank: يجب توفيره
+      invalid_key: يحتوي على رمز ISO 3166 غير صالح
+      invalid_value: يجب أن تكون القيم `:with_regions` أو `:without_regions`

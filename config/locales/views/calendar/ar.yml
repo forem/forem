@@ -1,0 +1,45 @@
+---
+ar:
+  views:
+    calendar:
+      meta:
+        title: التقويم
+      heading: التقويم
+      schedule:
+        label: اختيار الفعاليات
+        browse: استكشاف
+        mine: جدولي
+        empty: اختر «%{interest}» في إحدى الفعاليات أو انضم إلى تحدٍّ لإضافتها إلى جدولك.
+        empty_type: لا توجد في جدولك فعاليات من هذا النوع.
+        show_all: عرض جدولي الكامل
+      day_heading: '%A، %-d %B'
+      range:
+        from: من
+        to: إلى
+        apply: تطبيق
+      nav:
+        previous_month: الشهر السابق
+        next_month: الشهر التالي
+      weekdays:
+      - أحد
+      - اثنين
+      - ثلاثاء
+      - أربعاء
+      - خميس
+      - جمعة
+      - سبت
+      hint: حدّد يومًا، أو اسحب عبر عدة أيام، أو أدخل نطاق تواريخ.
+      full_month: عرض الشهر كاملًا
+      legend:
+        selected: محدد
+        today: اليوم
+        has_events: توجد فعاليات
+      today: اليوم
+      empty: لا توجد فعاليات في هذا النطاق. جرّب شهرًا آخر!
+      event:
+        attending: سأحضر
+        view: عرض الفعالية
+      pagination:
+        label: صفحات الفعاليات
+        previous: الصفحة السابقة
+        next: الصفحة التالية

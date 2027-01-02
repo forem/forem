@@ -1,0 +1,7 @@
+---
+ar:
+  views:
+    survey:
+      enter_response: أدخل ردك هنا...
+      thank_you_response: شكرًا لك على ردك.
+      thank_you_completing: شكرًا لك على إكمال الاستبيان!

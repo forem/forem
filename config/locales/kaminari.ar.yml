@@ -1,0 +1,10 @@
+---
+ar:
+  views:
+    pagination:
+      aria_next: الصفحة التالية
+      aria_previous: الصفحة السابقة
+  helpers:
+    page_entries_info:
+      more_pages:
+        display_entries: '%{first}&nbsp;-&nbsp;%{last} من %{total}'

@@ -1,0 +1,46 @@
+---
+ar:
+  views:
+    reactions:
+      category:
+        hands: أيدٍ
+        like: إعجاب
+        readinglist: قائمة القراءة
+        thinking: تفكير
+        thumbsup: إبهام مرفوع
+        thumbsdown: إبهام منخفض
+        unicorn: يونيكورن
+        vomit: إبلاغ
+        lightbulb: مصباح
+        raised_hands: أيدٍ مرفوعة
+        rocket: صاروخ
+        exploding_head: رأس منفجر
+        fire: نار
+      drawer_button: إضافة تفاعل
+      summary:
+        count_html:
+          zero: '%{count}%{start} تفاعل %{end}'
+          one: '%{count}%{start} تفاعل %{end}'
+          two: '%{count}%{start} تفاعلان %{end}'
+          few: '%{count}%{start} تفاعلات %{end}'
+          many: '%{count}%{start} تفاعلًا %{end}'
+          other: '%{count}%{start} تفاعل %{end}'
+        title: التفاعلات
+      like:
+        title: إعجاب
+        aria_label: إعجاب
+        icon: زر قلب المفضلة
+        text: إعجاب
+      unicorn:
+        title: يونيكورن
+        aria_label: التفاعل بيونيكورن
+      readingList:
+        title: حفظ
+        aria_label: إضافة إلى قائمة القراءة
+        icon: زر الحفظ
+        text: حفظ
+      subscribe:
+        title: الاشتراك في التعليقات
+        aria_label: الاشتراك في التعليقات
+        icon: زر الحفظ
+        text: الاشتراك في التعليقات
