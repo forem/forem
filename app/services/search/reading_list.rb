@@ -11,7 +11,7 @@ module Search
       "reactions.id AS reaction_id",
       "reactions.user_id AS reaction_user_id",
     ].freeze
-    REACTION_ATTRIBUTES = %i[id reactable_id user_id].freeze
+    REACTION_ATTRIBUTES = %i[id reactable_id user_id created_at].freeze
     USER_ATTRIBUTES = %i[id name profile_image username].freeze
     NATIVE_PLUCK_COLUMNS = [
       Arel.sql("reactions.id"),
@@ -114,6 +114,7 @@ module Search
       # because we need to fetch the total number of articles, pre pagination
       total = relation.count
 
+      relation = relation.order("reactions.created_at DESC", "reactions.id DESC") if term.blank?
       relation = relation.select(*ATTRIBUTES)
       relation = relation.page(page).per(per_page)
 
