@@ -2,39 +2,57 @@ require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AnalyticsService, type: :service do
+  before_all { RequestStore.clear! }
+
   # Group setup precedes the per-example subforem reset and clock freeze.
   # Re-fetch shared records after each rollback to discard cached associations.
-  let_it_be(:user, refind: true) do
-    RequestStore.clear!
-    with_analytics_time { create(:user) }
-  end
+  let_it_be(:user, refind: true) { with_analytics_time { create(:user, :without_profile, profile_image: nil) } }
+  let_it_be(:second_user, refind: true) { with_analytics_time { create(:user, :without_profile, profile_image: nil) } }
+  let_it_be(:third_user, refind: true) { with_analytics_time { create(:user, :without_profile, profile_image: nil) } }
+  let_it_be(:fourth_user, refind: true) { with_analytics_time { create(:user, :without_profile, profile_image: nil) } }
+  let_it_be(:organization, refind: true) { with_analytics_time { create(:organization) } }
 
-  let(:organization) { create(:organization) }
-  let(:article) { create(:article, user: user, published: true) }
+  let(:article) { insert_article(user: user) }
 
   shared_context "with a published analytics article" do
     let_it_be(:article, refind: true) do
       RequestStore.clear!
-      with_analytics_time { create(:article, user_id: user.id, published: true) }
+      with_analytics_time { insert_article(user: user) }
     end
   end
 
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
-
-    if name == :article
-      options[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags) || options.key?(:with_tags)
-      options[:with_main_image] = false unless options.key?(:with_main_image)
-    elsif name == :follow && !options.key?(:follower) && !options.key?(:follower_id)
-      options[:follower] = create(:user)
-    elsif name == :reaction && !options.key?(:user) && !options.key?(:user_id)
-      options[:user] = create(:user)
-    end
-    super
+  def insert_row(model, **row)
+    model.find(model.insert_all!([row], returning: %i[id]).rows.first.first)
   end
 
-  def create_list(name, amount, *traits, **options)
-    Array.new(amount) { create(name, *traits, **options) }
+  def insert_article(user:, organization: nil, published: true, published_at: Time.current, **attrs)
+    now = Time.current
+    slug = "analytics-#{SecureRandom.hex(6)}"
+    insert_row(Article, user_id: user.id, organization_id: organization&.id,
+                        subforem_id: RequestStore.store[:subforem_id], published: published,
+                        published_at: published_at, title: "Analytics Post", slug: slug,
+                        path: "/#{user.username}/#{slug}", body_markdown: "Body",
+                        created_at: now, updated_at: now, **attrs)
+  end
+
+  def insert_comment(article:, author: user, score: 1, created_at: Time.current)
+    insert_row(Comment, commentable_id: article.id, commentable_type: "Article", user_id: author.id,
+                        score: score, body_markdown: "Comment #{SecureRandom.hex(6)}",
+                        created_at: created_at, updated_at: created_at)
+  end
+
+  def insert_follow(followable:, follower: second_user, blocked: false, created_at: Time.current)
+    insert_row(Follow, followable_id: followable.id, followable_type: followable.class.name,
+                       follower_id: follower.id, follower_type: follower.class.name,
+                       blocked: blocked, created_at: created_at, updated_at: created_at)
+  end
+
+  def insert_reactions(article, *categories, reactor: user, created_at: Time.current)
+    rows = categories.map do |cat|
+      { reactable_id: article.id, reactable_type: "Article", user_id: reactor&.id,
+        category: cat.to_s, status: "valid", created_at: created_at, updated_at: created_at }
+    end
+    Reaction.insert_all!(rows, returning: %i[id]).rows.first.first
   end
 
   def with_analytics_time(&block)
@@ -65,8 +83,7 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "raises an error if an article does not belong to the user" do
-      other_user = create(:user)
-      article = create(:article, user: other_user)
+      article = insert_article(user: second_user)
       expect { described_class.new(user, article_id: article.id) }.to raise_error(ArgumentError)
     end
 
@@ -91,18 +108,10 @@ RSpec.describe AnalyticsService, type: :service do
       # org existed; the article's stats should reflect the article's own
       # lifetime instead. (Time is frozen at 2019-04-01 by the outer before
       # block, so we use dates relative to that anchor.)
-      org = create(:organization)
+      org = organization
       org.update_columns(created_at: Time.zone.parse("2019-03-27"))
-      author = create(:user)
-      add_membership(org, author, "admin")
-      article = create(
-        :article,
-        :past,
-        user: author,
-        organization: org,
-        published: true,
-        past_published_at: Time.zone.parse("2018-05-01"),
-      )
+      add_membership(org, second_user, "admin")
+      article = insert_article(user: second_user, organization: org, published_at: Time.zone.parse("2018-05-01"))
 
       service = described_class.new(
         org,
@@ -164,13 +173,13 @@ RSpec.describe AnalyticsService, type: :service do
       include_context "with a published analytics article"
 
       it "returns the total number of comments" do
-        create(:comment, commentable: article, user: user, score: 1)
+        insert_comment(article: article, author: user, score: 1)
         expected_stats = { total: 1 }
         expect(analytics_service.totals[:comments]).to eq(expected_stats)
       end
 
       it "returns zero as total if there are no scored comments" do
-        create(:comment, commentable: article, user: user, score: 0)
+        insert_comment(article: article, author: user, score: 0)
         expected_stats = { total: 0 }
         expect(analytics_service.totals[:comments]).to eq(expected_stats)
       end
@@ -186,8 +195,7 @@ RSpec.describe AnalyticsService, type: :service do
           total: 0, like: 0, readinglist: 0, unicorn: 0,
           exploding_head: 0, raised_hands: 0, fire: 0, gem: 0, unique_reactors: 0
         )
-        reaction = create(:reaction, reactable: article, user: user)
-        reaction.update_columns(category: "thumbsdown")
+        insert_reactions(article, :thumbsdown)
         expect(analytics_service.totals[:reactions][:total]).to eq(0)
       end
 
@@ -202,9 +210,7 @@ RSpec.describe AnalyticsService, type: :service do
         create(:reaction, reactable: article, category: :unicorn, user: user)
         expect(described_class.new(user).totals[:reactions]).to include(total: 1, like: 0, readinglist: 0, unicorn: 1)
 
-        %i[readinglist exploding_head raised_hands fire].each do |category|
-          create(:reaction, reactable: article, category: category, user: user)
-        end
+        insert_reactions(article, :readinglist, :exploding_head, :raised_hands, :fire)
         expect(analytics_service.totals[:reactions]).to eq(
           total: 5, like: 0, readinglist: 1, unicorn: 1,
           exploding_head: 1, raised_hands: 1, fire: 1, gem: 0, unique_reactors: 1
@@ -212,7 +218,7 @@ RSpec.describe AnalyticsService, type: :service do
       end
 
       it "includes gems in total and deduplicates gem givers in unique_reactors", :aggregate_failures do
-        curator = create(:user, :without_profile, profile_image: nil)
+        curator = second_user
         article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.current)
         create(:reaction, reactable: article, category: :like, user: curator)
 
@@ -227,17 +233,15 @@ RSpec.describe AnalyticsService, type: :service do
       end
 
       it "returns the number of unique reactors" do
-        user2 = create(:user, :without_profile, profile_image: nil)
-        create(:reaction, reactable: article, category: :like, user: user)
-        create(:reaction, reactable: article, category: :unicorn, user: user)
-        create(:reaction, reactable: article, category: :like, user: user2)
+        insert_reactions(article, :like, :unicorn)
+        insert_reactions(article, :like, reactor: second_user)
         expect(analytics_service.totals[:reactions][:unique_reactors]).to eq(2)
       end
     end
 
     describe "follows stats" do
       it "returns the total number of follows" do
-        create(:follow, followable: user)
+        insert_follow(followable: user)
         expected_stats = { total: 1 }
         expect(analytics_service.totals[:follows]).to eq(expected_stats)
       end
@@ -281,7 +285,7 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "enqueues missing article IDs in canonical order" do
-      articles = create_list(:article, 2, user: user, published: true)
+      articles = Array.new(2) { insert_article(user: user) }
       allow(Articles::BackfillActivitiesWorker).to receive(:perform_async)
 
       described_class.new(user).totals
@@ -322,7 +326,7 @@ RSpec.describe AnalyticsService, type: :service do
       include_context "with a published analytics article"
 
       it "returns the total number of comments" do
-        comment = create(:comment, commentable: article, user: user, score: 1)
+        comment = insert_comment(article: article, author: user, score: 1)
         expected_stats = { total: 1 }
         date = format_date(comment.created_at)
         analytics_service = described_class.new(user, start_date: date)
@@ -330,7 +334,7 @@ RSpec.describe AnalyticsService, type: :service do
       end
 
       it "returns zero as total if there are no scored comments" do
-        comment = create(:comment, commentable: article, user: user, score: 0)
+        comment = insert_comment(article: article, author: user, score: 0)
         expected_stats = { total: 0 }
         date = format_date(comment.created_at)
         analytics_service = described_class.new(user, start_date: date)
@@ -375,21 +379,18 @@ RSpec.describe AnalyticsService, type: :service do
       end
 
       it "returns unique reactors per day" do
-        user2 = create(:user, :without_profile, profile_image: nil)
-        create(:reaction, reactable: article, category: :like, user: user)
-        reaction = create(:reaction, reactable: article, category: :unicorn, user: user)
-        create(:reaction, reactable: article, category: :like, user: user2)
-        date = format_date(reaction.created_at)
+        insert_reactions(article, :like, :unicorn)
+        insert_reactions(article, :like, reactor: second_user)
+        date = format_date(Time.current)
         analytics_service = described_class.new(user, start_date: date)
         expect(analytics_service.grouped_by_day[date][:reactions][:unique_reactors]).to eq(2)
       end
 
       it "ignores anonymous NULL user_id reactions and skips ARRAY_AGG when no Gems exist", :aggregate_failures do
-        reactor = create(:user, :without_profile, profile_image: nil)
-        curator = create(:user, :without_profile, profile_image: nil)
-        anon_reaction = create(:reaction, reactable: article, category: :like, user: user)
-        anon_reaction.update_columns(user_id: nil)
-        logged_in_reaction = create(:reaction, reactable: article, category: :like, user: reactor)
+        reactor = second_user
+        curator = third_user
+        insert_reactions(article, :like, reactor: nil)
+        logged_in_reaction = Reaction.find(insert_reactions(article, :like, reactor: reactor))
         date = format_date(logged_in_reaction.created_at)
 
         queries = []
@@ -421,10 +422,9 @@ RSpec.describe AnalyticsService, type: :service do
 
       it "places reactions and Gems on the weekly-bucketing cutoff day into the same daily bucket",
          :aggregate_failures do
-        curator = create(:user, :without_profile, profile_image: nil)
+        curator = second_user
         cutoff_time = Time.zone.parse("2019-04-04T12:00:00Z")
-        cutoff_reaction = create(:reaction, reactable: article, category: :like, user: curator)
-        cutoff_reaction.update_columns(created_at: cutoff_time)
+        insert_reactions(article, :like, reactor: curator, created_at: cutoff_time)
         article.update_columns(favorited_by_user_id: curator.id, favorited_at: cutoff_time)
 
         Rails.cache.clear
@@ -441,7 +441,7 @@ RSpec.describe AnalyticsService, type: :service do
 
     describe "follows stats for a specific day" do
       it "returns the total number of follows" do
-        follow = create(:follow, followable: user)
+        follow = insert_follow(followable: user)
         date = format_date(follow.created_at)
         analytics_service = described_class.new(user, start_date: date)
         expected_stats = { total: 1 }
@@ -449,9 +449,9 @@ RSpec.describe AnalyticsService, type: :service do
       end
 
       it "only counts follows inside the requested range" do
-        create(:follow, followable: user, created_at: Time.zone.parse("2019-04-02T23:59:00Z"))
-        create(:follow, followable: user, created_at: Time.zone.parse("2019-04-03T00:01:00Z"))
-        create(:follow, followable: user, created_at: Time.zone.parse("2019-04-10T12:00:00Z"))
+        insert_follow(followable: user, follower: second_user, created_at: Time.zone.parse("2019-04-02T23:59:00Z"))
+        insert_follow(followable: user, follower: third_user, created_at: Time.zone.parse("2019-04-03T00:01:00Z"))
+        insert_follow(followable: user, follower: fourth_user, created_at: Time.zone.parse("2019-04-10T12:00:00Z"))
 
         stats = described_class.new(user, start_date: "2019-04-01", end_date: "2019-04-02").grouped_by_day
 
@@ -462,7 +462,7 @@ RSpec.describe AnalyticsService, type: :service do
       it "keeps counting follows from earlier in the first weekly bucket" do
         # 2019-04-01 is a Monday; a > DAILY_HISTORY_DAYS range starting mid-week
         # snaps the first bucket back to that Monday.
-        create(:follow, followable: user, created_at: Time.zone.parse("2019-04-01T13:00:00Z"))
+        insert_follow(followable: user, created_at: Time.zone.parse("2019-04-01T13:00:00Z"))
 
         stats = described_class.new(user, start_date: "2019-04-03", end_date: "2019-12-31").grouped_by_day
 
@@ -576,8 +576,10 @@ RSpec.describe AnalyticsService, type: :service do
   end
 
   describe "#top_contributors" do
+    include_context "with a published analytics article"
+
     let(:analytics_service) { described_class.new(user) }
-    let(:contributor) { create(:user) }
+    let(:contributor) { second_user }
 
     it "returns an empty array when there are no articles" do
       expect(described_class.new(build_stubbed(:user)).top_contributors).to eq([])
@@ -586,8 +588,8 @@ RSpec.describe AnalyticsService, type: :service do
     it "excludes self-interactions, readinglist reactions, and comments with score <= 0" do
       create(:reaction, reactable: article, category: :like, user: user)
       create(:reaction, reactable: article, category: :readinglist, user: contributor)
-      create(:comment, commentable: article, user: contributor, score: 0)
-      create(:comment, commentable: article, user: user, score: 1)
+      insert_comment(article: article, author: contributor, score: 0)
+      insert_comment(article: article, author: user, score: 1)
       expect(analytics_service.top_contributors).to eq([])
     end
 
@@ -600,7 +602,7 @@ RSpec.describe AnalyticsService, type: :service do
         username: contributor.username, reactions_count: 1, comments_count: 0, score: 1
       )
 
-      create(:comment, commentable: article, user: contributor, score: 1)
+      insert_comment(article: article, author: contributor, score: 1)
       combined = analytics_service.top_contributors
       expect(combined.length).to eq(1)
       expect(combined.first).to include(reactions_count: 1, comments_count: 1, score: 7)
@@ -611,26 +613,25 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "orders by score descending with gems at 8x, comments at 6x, and reactions at 1x", :aggregate_failures do
-      user_b = create(:user)
-      user_c = create(:user)
-      gem_article = create(:article, user: user, published: true)
-      gem_article.update_columns(favorited_by_user_id: user_c.id, favorited_at: Time.current)
+      user_b = third_user
+      user_c = fourth_user
+      insert_article(user: user, favorited_by_user_id: user_c.id, favorited_at: Time.current)
 
       create(:reaction, reactable: article, category: :like, user: contributor) # score 1
-      create(:comment, commentable: article, user: user_b, score: 1) # score 6
+      insert_comment(article: article, author: user_b, score: 1) # score 6
 
       result = analytics_service.top_contributors
       expect(result.pluck(:username)).to eq([user_c.username, user_b.username, contributor.username])
       expect(result.first).to include(gems_count: 1, comments_count: 0, reactions_count: 0, score: 8)
       expect(analytics_service.top_contributors(limit: 1).pluck(:username)).to eq([user_c.username])
 
-      create(:comment, commentable: article, user: user_b, score: 1) # 2 comments = 12 > 1 gem = 8
+      insert_comment(article: article, author: user_b, score: 1) # 2 comments = 12 > 1 gem = 8
       expect(analytics_service.top_contributors.first[:username]).to eq(user_b.username)
     end
 
     it "works with organization owner" do
       add_membership(organization, user, "member")
-      org_article = create(:article, user: user, organization: organization, published: true)
+      org_article = insert_article(user: user, organization: organization)
       create(:reaction, reactable: org_article, category: :like, user: contributor)
       service = described_class.new(organization)
       result = service.top_contributors
@@ -654,57 +655,57 @@ RSpec.describe AnalyticsService, type: :service do
   end
 
   describe "#follower_engagement" do
+    include_context "with a published analytics article"
+
     let(:analytics_service) { described_class.new(user) }
-    let(:follower) { create(:user) }
+    let(:follower) { second_user }
 
     it "returns zero ratio when user has no followers" do
-      other_user = create(:user)
-      create(:article, user: other_user, published: true)
-      service = described_class.new(other_user)
+      insert_article(user: second_user)
+      service = described_class.new(second_user)
       expect(service.follower_engagement).to eq({ total_followers: 0, engaged_followers: 0, ratio: 0.0 })
     end
 
     it "excludes unengaged, readinglist, low-score comment, blocked-follower, and non-follower activity",
        :aggregate_failures do
-      article
-      create(:follow, follower: follower, followable: user, blocked: false)
+      insert_follow(follower: follower, followable: user, blocked: false)
       expect(analytics_service.follower_engagement).to eq(total_followers: 1, engaged_followers: 0, ratio: 0.0)
 
-      blocked_follower = create(:user)
-      create(:follow, follower: blocked_follower, followable: user, blocked: true)
-      create(:reaction, reactable: article, category: :readinglist, user: follower)
-      create(:comment, commentable: article, user: follower, score: 0)
-      create(:reaction, reactable: article, category: :like, user: blocked_follower)
-      create(:reaction, reactable: article, category: :like, user: create(:user))
+      blocked_follower = third_user
+      insert_follow(follower: blocked_follower, followable: user, blocked: true)
+      insert_reactions(article, :readinglist, reactor: follower)
+      insert_comment(article: article, author: follower, score: 0)
+      insert_reactions(article, :like, reactor: blocked_follower)
+      insert_reactions(article, :like, reactor: fourth_user)
 
       expect(analytics_service.follower_engagement).to eq(total_followers: 1, engaged_followers: 0, ratio: 0.0)
     end
 
     it "counts followers who reacted or commented once and calculates ratio with multiple followers",
        :aggregate_failures do
-      create(:follow, follower: follower, followable: user, blocked: false)
-      comment = create(:comment, commentable: article, user: follower, score: 1)
+      insert_follow(follower: follower, followable: user, blocked: false)
+      comment = insert_comment(article: article, author: follower, score: 1)
       expect(analytics_service.follower_engagement).to eq(total_followers: 1, engaged_followers: 1, ratio: 100.0)
 
       create(:reaction, reactable: article, category: :like, user: follower)
       expect(analytics_service.follower_engagement).to eq(total_followers: 1, engaged_followers: 1, ratio: 100.0)
 
-      comment.destroy!
+      comment.delete
       expect(analytics_service.follower_engagement).to eq(total_followers: 1, engaged_followers: 1, ratio: 100.0)
 
-      create_list(:follow, 2, followable: user, blocked: false)
+      insert_follow(follower: third_user, followable: user, blocked: false)
+      insert_follow(follower: fourth_user, followable: user, blocked: false)
       expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 1, ratio: 33.3)
 
-      gem_follower = Follow.where(followable: user).where.not(follower_id: follower.id).first.follower
-      article.update_columns(favorited_by_user_id: gem_follower.id, favorited_at: Time.current)
+      article.update_columns(favorited_by_user_id: third_user.id, favorited_at: Time.current)
       expect(analytics_service.follower_engagement).to eq(total_followers: 3, engaged_followers: 2, ratio: 66.7)
     end
 
     it "works with organization owner" do
       add_membership(organization, user, "member")
-      org_article = create(:article, user: user, organization: organization, published: true)
-      org_follower = create(:user)
-      create(:follow, follower: org_follower, followable: organization, blocked: false)
+      org_article = insert_article(user: user, organization: organization)
+      org_follower = third_user
+      insert_follow(follower: org_follower, followable: organization, blocked: false)
       create(:reaction, reactable: org_article, category: :like, user: org_follower)
       service = described_class.new(organization)
       result = service.follower_engagement
@@ -714,6 +715,8 @@ RSpec.describe AnalyticsService, type: :service do
   end
 
   describe "#grouped_by_day_json and #dashboard_json" do
+    include_context "with a published analytics article"
+
     it "matches the Ruby hash serialization with ArticleActivity rows and falls back when native returns nil",
        :aggregate_failures do
       ArticleActivity.create!(
@@ -743,7 +746,7 @@ RSpec.describe AnalyticsService, type: :service do
         },
       )
 
-      curator = create(:user)
+      curator = second_user
       article.update_columns(favorited_by_user_id: curator.id, favorited_at: Time.zone.parse("2019-04-01T15:00:00Z"))
 
       service = described_class.new(user, start_date: "2019-04-01", end_date: "2019-04-02")
@@ -779,25 +782,23 @@ RSpec.describe AnalyticsService, type: :service do
   end
 
   describe "unpublished and draft articles" do
-    let(:org) { create(:organization) }
+    let(:org) { organization }
 
     it "retains historical activity for previously published unpublished articles across user and org scopes",
        :aggregate_failures do
-      unpublished_post = create(:article, :past, user: user, organization: org, past_published_at: 3.days.ago,
-                                                 with_tags: false, with_main_image: false)
-      create(:page_view, article: unpublished_post, counts_for_number_of_views: 12)
-      create(:reaction, reactable: unpublished_post, category: :like)
-      create(:comment, commentable: unpublished_post, score: 2)
-      unpublished_post.update_columns(published: false, page_views_count: 12)
+      unpublished_post = insert_article(user: user, organization: org, published: false, published_at: 3.days.ago,
+                                        nth_published_by_author: 1, page_views_count: 12)
+      create(:page_view, user: user, article: unpublished_post, counts_for_number_of_views: 12)
+      insert_reactions(unpublished_post, :like, reactor: second_user)
+      insert_comment(article: unpublished_post, author: second_user, score: 2)
 
-      never_published_draft = create(:unpublished_article, user: user, organization: org)
-      create(:page_view, article: never_published_draft, counts_for_number_of_views: 99)
-      never_published_draft.update_columns(page_views_count: 99)
+      never_published_draft = insert_article(user: user, organization: org, published: false,
+                                             published_at: nil, page_views_count: 99)
+      create(:page_view, user: user, article: never_published_draft, counts_for_number_of_views: 99)
 
-      scheduled_post = create(:article, user: user, organization: org, published: true,
-                                        published_at: 2.days.from_now, with_tags: false, with_main_image: false)
-      create(:page_view, article: scheduled_post, counts_for_number_of_views: 99)
-      scheduled_post.update_columns(page_views_count: 99)
+      scheduled_post = insert_article(user: user, organization: org, published: true,
+                                      published_at: 2.days.from_now, page_views_count: 99)
+      create(:page_view, user: user, article: scheduled_post, counts_for_number_of_views: 99)
 
       user_totals = described_class.new(user).totals
       expect(user_totals.dig(:page_views, :total)).to eq(12)
@@ -816,12 +817,8 @@ RSpec.describe AnalyticsService, type: :service do
     end
 
     it "uses created_at as start_date_floor for never-published drafts and scheduled articles", :aggregate_failures do
-      draft = create(:unpublished_article, user: user)
-      draft.update_columns(created_at: 2.days.ago)
-
-      scheduled = create(:article, user: user, published: true, published_at: 3.days.from_now,
-                                   with_tags: false, with_main_image: false)
-      scheduled.update_columns(created_at: 1.day.ago)
+      draft = insert_article(user: user, published: false, published_at: nil, created_at: 2.days.ago)
+      scheduled = insert_article(user: user, published: true, published_at: 3.days.from_now, created_at: 1.day.ago)
 
       draft_service = described_class.new(user, article_id: draft.id, default_start_to_floor: true)
       expect(draft_service.start_date_floor).to eq(draft.created_at.to_date)
@@ -830,8 +827,7 @@ RSpec.describe AnalyticsService, type: :service do
       scheduled_service = described_class.new(user, article_id: scheduled.id, default_start_to_floor: true)
       expect(scheduled_service.start_date_floor).to eq(scheduled.created_at.to_date)
 
-      other_user = create(:user, :without_profile, profile_image: nil)
-      expect { described_class.new(other_user, article_id: draft.id) }.to raise_error(
+      expect { described_class.new(second_user, article_id: draft.id) }.to raise_error(
         ArgumentError, I18n.t("services.analytics_service.no_stats")
       )
     end
