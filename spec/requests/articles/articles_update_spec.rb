@@ -83,6 +83,21 @@ RSpec.describe "ArticlesUpdate" do
     expect(article.reload.organization_id).to be_nil
   end
 
+  it "moves an organization article to the selected personal series", :aggregate_failures do
+    personal_collection = create(:collection, user: user, slug: "shared-series")
+    create(:article, user: user, with_collection: personal_collection, with_tags: false, with_main_image: false)
+    org_collection = create(:collection, user: user, organization: user_org, slug: personal_collection.slug)
+    article.update_columns(organization_id: user_org.id, collection_id: org_collection.id)
+
+    put "/articles/#{article.id}", params: {
+      article: { organizationId: "", series: personal_collection.slug, bodyMarkdown: "Sample article body" }
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(article.reload.organization_id).to be_nil
+    expect(article.collection).to eq(personal_collection)
+  end
+
   it "allows an org admin to manage member co-authors and reassign the author while rejecting outsiders",
      :aggregate_failures do
     admin_org_id = user_org.id

@@ -30,9 +30,9 @@ module Articles
     def collection
       return unless attributes[:series].present?
 
-      # Use organization from attributes if being changed, otherwise use the passed organization
-      org = if attributes[:organization_id].present?
-              Organization.find_by(id: attributes[:organization_id])
+      # An explicit blank organization ID selects a personal series.
+      org = if attributes.key?(:organization_id)
+              Organization.find_by(id: attributes[:organization_id]) if attributes[:organization_id].present?
             else
               organization
             end
