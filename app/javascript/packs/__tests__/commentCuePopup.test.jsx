@@ -1,3 +1,5 @@
+import '@testing-library/jest-dom';
+import { act, fireEvent, screen } from '@testing-library/preact';
 import { init } from '../commentCuePopup';
 
 function buildPage({ flag = 'comment_cue_popup', message = 'Jump in!' } = {}) {
@@ -66,5 +68,26 @@ describe('comment cue init', () => {
     expect(sentinel.parentElement).toBe(wrapper);
     expect(wrapper.lastElementChild).toBe(sentinel);
     expect(observeMock).toHaveBeenCalledWith(sentinel);
+  });
+
+  it('exposes the cue and dismiss action when the sentinel becomes visible', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    try {
+      buildPage();
+      init();
+      const sentinel = document.querySelector('.comment-cue-sentinel');
+      expect(sentinel).toHaveAttribute('aria-hidden', 'true');
+
+      const observer = observerSpy.mock.instances[0];
+      act(() => observer.callback([{ isIntersecting: true }]));
+
+      expect(screen.getByRole('status')).toHaveTextContent('Jump in!');
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(sessionStorage.getItem('commentCueDismissed:42')).toBe('1');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

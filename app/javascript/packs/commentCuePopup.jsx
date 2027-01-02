@@ -38,6 +38,7 @@ export function init() {
         if (!entry.isIntersecting) continue;
 
         observer.disconnect();
+        sentinel.removeAttribute('aria-hidden');
         render(
           <CommentCuePopup
             message={message}
