@@ -306,6 +306,62 @@ RSpec.describe Rack::Timeout, type: :initializer do
         expect(conn.active?).to be(true)
       end
     end
+
+    it "reconnects and retries allow_retry: true string SQL select_all when query cache is enabled" do
+      pg_error = PG::ConnectionBad.new(
+        "PQconsumeInput() FATAL:  invalid server parameter\nSSL connection has been closed unexpectedly\n",
+      )
+      isolated_pool.enable_query_cache do
+        isolated_pool.with_connection do |conn|
+          conn.execute("SELECT 1")
+          raw_conn = conn.instance_variable_get(:@raw_connection)
+          attempts = 0
+          allow(conn).to receive(:reconnect!).and_call_original
+          allow(raw_conn).to receive(:async_exec).and_wrap_original do |method, *args|
+            raise pg_error if args.first == "SELECT 1 AS ok" && (attempts += 1) == 1
+
+            method.call(*args)
+          end
+
+          result = conn.unprepared_statement do
+            conn.select_all("SELECT 1 AS ok", "DiscussionLock Load", [], preparable: true, allow_retry: true)
+          end
+
+          expect(result.to_a).to eq([{ "ok" => 1 }])
+          expect(attempts).to eq(2)
+          expect(conn).to have_received(:reconnect!).with(restore_transactions: true).once
+        end
+      end
+    end
+
+    it "does not retry allow_retry: false string SQL or leak allow_retry after errors under query cache" do
+      pg_error = PG::ConnectionBad.new(
+        "PQconsumeInput() FATAL:  invalid server parameter\nSSL connection has been closed unexpectedly\n",
+      )
+      isolated_pool.enable_query_cache do
+        isolated_pool.with_connection do |conn|
+          conn.execute("SELECT 1")
+          expect do
+            conn.unprepared_statement do
+              conn.select_all("SELECT * FROM nonexistent_query_cache_retry_table", "Bad SQL", [],
+                              preparable: false, allow_retry: true)
+            end
+          end.to raise_error(ActiveRecord::StatementInvalid)
+
+          raw_conn = conn.instance_variable_get(:@raw_connection)
+          allow(conn).to receive(:reconnect!).and_call_original
+          allow(raw_conn).to receive(:async_exec).and_raise(pg_error)
+
+          expect do
+            conn.unprepared_statement do
+              conn.select_all("SELECT 1 AS ok", "Raw SQL", [], preparable: false, allow_retry: false)
+            end
+          end.to raise_error(ActiveRecord::ConnectionFailed, /invalid server parameter/)
+          expect(raw_conn).to have_received(:async_exec).once
+          expect(conn).not_to have_received(:reconnect!)
+        end
+      end
+    end
   end
 
   describe "ActiveRecord::StatementCache retryability" do
@@ -318,6 +374,26 @@ RSpec.describe Rack::Timeout, type: :initializer do
       expect(article.discussion_lock).to be_present
       expect(DiscussionLock).to have_received(:find_by_sql)
         .with(anything, anything, hash_including(preparable: true, allow_retry: true))
+    end
+
+    it "preserves allow_retry: true through QueryCache#select_all for cached associations and find_by" do
+      article = create(:article)
+      create(:discussion_lock, article: article)
+      article.reload
+      conn = ActiveRecord::Base.connection
+      allow(conn).to receive(:internal_exec_query).and_call_original
+
+      ActiveRecord::Base.cache do
+        expect(article.discussion_lock).to be_present
+        expect(Article.find_by(id: article.id)).to eq(article)
+      end
+
+      expect(conn).to have_received(:internal_exec_query)
+        .with(a_string_including("discussion_locks"), "DiscussionLock Load", anything,
+              hash_including(allow_retry: true))
+      expect(conn).to have_received(:internal_exec_query)
+        .with(a_string_including("articles"), "Article Load", anything,
+              hash_including(allow_retry: true))
     end
   end
 end
