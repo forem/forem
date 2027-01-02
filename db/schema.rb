@@ -600,6 +600,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_23_170000) do
     t.index ["public_reactions_count", "user_id"], name: "index_comments_on_public_reactions_count_for_beloved", where: "(public_reactions_count >= 25)"
     t.index ["score"], name: "index_comments_on_score"
     t.index ["semantic_embedding"], name: "index_comments_on_semantic_embedding", opclass: :vector_cosine_ops, using: :hnsw
+    t.index ["user_id", "commentable_id"], name: "index_comments_on_user_id_and_commentable_id_for_profile", where: "((deleted = false) AND ((commentable_type)::text = 'Article'::text) AND (score > '-75'::integer))"
     t.index ["user_id"], name: "index_comments_on_user_id"
     t.check_constraint "public_reactions_count >= 0", name: "check_comments_public_reactions_count_non_negative"
   end
