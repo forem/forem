@@ -19,19 +19,23 @@
     <div class="admin-bb-kpi admin-bb-kpi--success">
       <span class="admin-bb-kpi__label"><%= t("views.admin.billboard_campaigns.kpis.active") %></span>
       <span class="admin-bb-kpi__value">
-        <%= number_with_delimiter(@overview.active_campaigns) %>
-        <span class="fs-base fw-normal color-base-60">/ <%= number_with_delimiter(@overview.total_campaigns) %></span>
+        <%= @overview.timed_out ? "—" : number_with_delimiter(@overview.active_campaigns) %>
+        <% unless @overview.timed_out %>
+          <span class="fs-base fw-normal color-base-60">/ <%= number_with_delimiter(@overview.total_campaigns) %></span>
+        <% end %>
       </span>
       <span class="admin-bb-kpi__meta">
-        <span><%= t("views.admin.billboard_campaigns.kpis.live_billboards", count: number_with_delimiter(@overview.total_live_billboards)) %></span>
+        <span><%= @overview.timed_out ? t("views.admin.billboards.kpis.unavailable") : t("views.admin.billboard_campaigns.kpis.live_billboards", count: number_with_delimiter(@overview.total_live_billboards)) %></span>
       </span>
     </div>
 
     <div class="admin-bb-kpi admin-bb-kpi--brand">
       <span class="admin-bb-kpi__label"><%= t("views.admin.billboard_campaigns.kpis.paced") %></span>
-      <span class="admin-bb-kpi__value"><%= number_with_delimiter(@overview.paced_campaigns) %></span>
+      <span class="admin-bb-kpi__value"><%= @overview.timed_out ? "—" : number_with_delimiter(@overview.paced_campaigns) %></span>
       <span class="admin-bb-kpi__meta">
-        <% if @overview.throttled_campaigns.positive? %>
+        <% if @overview.timed_out %>
+          <span><%= t("views.admin.billboards.kpis.unavailable") %></span>
+        <% elsif @overview.throttled_campaigns.positive? %>
           <%= link_to t("views.admin.billboard_campaigns.kpis.throttled_count", count: @overview.throttled_campaigns),
                       admin_billboard_campaigns_path(status: "throttled"),
                       class: "admin-bb-pill admin-bb-pill--info" %>
@@ -41,25 +45,33 @@
       </span>
     </div>
 
-    <div class="admin-bb-kpi <%= @overview.ended_campaigns.positive? ? 'admin-bb-kpi--warning' : '' %>">
+    <div class="admin-bb-kpi <%= !@overview.timed_out && @overview.ended_campaigns.positive? ? 'admin-bb-kpi--warning' : '' %>">
       <span class="admin-bb-kpi__label"><%= t("views.admin.billboard_campaigns.kpis.ended") %></span>
-      <span class="admin-bb-kpi__value"><%= number_with_delimiter(@overview.ended_campaigns) %></span>
+      <span class="admin-bb-kpi__value"><%= @overview.timed_out ? "—" : number_with_delimiter(@overview.ended_campaigns) %></span>
       <span class="admin-bb-kpi__meta">
-        <%= link_to t("views.admin.billboard_campaigns.status.expired"), admin_billboard_campaigns_path(status: "expired"), class: "c-link" %>
-        <span>&middot;</span>
-        <%= link_to t("views.admin.billboard_campaigns.status.capped"), admin_billboard_campaigns_path(status: "capped"), class: "c-link" %>
+        <% if @overview.timed_out %>
+          <span><%= t("views.admin.billboards.kpis.unavailable") %></span>
+        <% else %>
+          <%= link_to t("views.admin.billboard_campaigns.status.expired"), admin_billboard_campaigns_path(status: "expired"), class: "c-link" %>
+          <span>&middot;</span>
+          <%= link_to t("views.admin.billboard_campaigns.status.capped"), admin_billboard_campaigns_path(status: "capped"), class: "c-link" %>
+        <% end %>
       </span>
     </div>
 
     <div class="admin-bb-kpi">
       <span class="admin-bb-kpi__label"><%= t("views.admin.billboard_campaigns.kpis.total_delivery") %></span>
-      <span class="admin-bb-kpi__value" title="<%= number_with_delimiter(@overview.total_impressions) %>">
-        <%= admin_bb_compact_number(@overview.total_impressions) %>
+      <span class="admin-bb-kpi__value" title="<%= @overview.timed_out ? '' : number_with_delimiter(@overview.total_impressions) %>">
+        <%= @overview.timed_out ? "—" : admin_bb_compact_number(@overview.total_impressions) %>
       </span>
       <span class="admin-bb-kpi__meta">
-        <span><%= t("views.admin.billboards.kpis.clicks_short", count: admin_bb_compact_number(@overview.total_clicks)) %></span>
-        <span>&middot;</span>
-        <span><%= t("views.admin.billboards.kpis.ctr_short", ctr: admin_bb_ctr_percentage(@overview.total_clicks, @overview.total_impressions)) %></span>
+        <% if @overview.timed_out %>
+          <span><%= t("views.admin.billboards.kpis.unavailable") %></span>
+        <% else %>
+          <span><%= t("views.admin.billboards.kpis.clicks_short", count: admin_bb_compact_number(@overview.total_clicks)) %></span>
+          <span>&middot;</span>
+          <span><%= t("views.admin.billboards.kpis.ctr_short", ctr: admin_bb_ctr_percentage(@overview.total_clicks, @overview.total_impressions)) %></span>
+        <% end %>
       </span>
     </div>
   </section>

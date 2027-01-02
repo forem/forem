@@ -43,6 +43,17 @@ RSpec.describe Billboards::AdminAnalytics do
       expect(summary.total_campaigns_count).to eq(2)
     end
 
+    it "computes active_campaigns_count via an indexed subquery instead of COUNT(DISTINCT CASE)" do
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, p| queries << p[:sql] }
+      described_class.overview_summary(now: now, use_cache: false)
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      overview_sql = queries.detect { |sql| sql.include?("active_campaigns_count") }
+      expect(overview_sql).to include("WHERE d2.billboard_campaign_id IS NOT NULL")
+      expect(overview_sql).not_to include("COUNT(DISTINCT CASE")
+    end
+
     it "caches the overview summary and avoids caching timed-out responses", :aggregate_failures do
       memory_store = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_store)
@@ -108,6 +119,26 @@ RSpec.describe Billboards::AdminAnalytics do
       expect(rollup.avg_seconds_visible).to be_within(0.01).of(4.0)
       expect(rollups[ended.id]).to be_nil
     end
+
+    it "caches the campaigns overview on the read replica and skips caching timeouts", :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      allow(Rails.logger).to receive(:warn)
+
+      allow(ReadOnlyDatabaseService).to receive(:with_connection).and_raise(ActiveRecord::QueryCanceled, "timeout")
+      timed_out = described_class.campaigns_overview_summary(now: now)
+      expect(timed_out.timed_out).to be(true)
+      expect(memory_store.read(described_class::CAMPAIGNS_OVERVIEW_CACHE_KEY)).to be_nil
+
+      allow(ReadOnlyDatabaseService).to receive(:with_connection).and_call_original
+      BillboardCampaign.create!(name: "Cached Campaign")
+
+      first = described_class.campaigns_overview_summary(now: now)
+      second = described_class.campaigns_overview_summary(now: now)
+      expect(first.timed_out).to be(false)
+      expect(second.total_campaigns).to eq(1)
+      expect(ReadOnlyDatabaseService).to have_received(:with_connection).twice
+    end
   end
 
   describe ".campaign_daily_series" do
@@ -162,6 +193,27 @@ RSpec.describe Billboards::AdminAnalytics do
       expect(series.points.first.date).to eq(first_utc_day)
       expect(series.points.first.impressions).to eq(42)
       expect(series.total_impressions).to eq(42)
+    end
+
+    it "caches daily series regardless of ID order and skips caching timeouts", :aggregate_failures do
+      memory_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(memory_store)
+      allow(Rails.logger).to receive(:warn)
+      other_billboard = create(:billboard, approved: true, published: true)
+      create(:billboard_event, billboard: billboard, category: "impression", counts_for: 75, created_at: now - 1.hour)
+
+      allow(ReadOnlyDatabaseService).to receive(:with_connection).and_raise(ActiveRecord::QueryCanceled, "timeout")
+      expect(described_class.campaign_daily_series([billboard.id, other_billboard.id], days: 7, now: now).timed_out)
+        .to be(true)
+
+      allow(ReadOnlyDatabaseService).to receive(:with_connection).and_call_original
+      first = described_class.campaign_daily_series([billboard.id, other_billboard.id], days: 7, now: now)
+      second = described_class.campaign_daily_series([other_billboard.id, billboard.id], days: 7, now: now)
+
+      expect(first.timed_out).to be(false)
+      expect(second).to eq(first)
+      expect(second.past_24h_impressions).to eq(75)
+      expect(ReadOnlyDatabaseService).to have_received(:with_connection).twice
     end
   end
 

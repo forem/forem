@@ -6,6 +6,8 @@ module Admin
     ].freeze
 
     CAMPAIGN_FILTER_KEYS = %i[search status sort].freeze
+    SAMPLE_ARTICLE_PATH_CACHE_KEY = "admin/billboards/sample_article_path/v1".freeze
+    SAMPLE_ARTICLE_PATH_CACHE_TTL = 5.minutes
 
     def admin_bb_compact_number(value)
       num = value.to_i
@@ -138,8 +140,7 @@ module Admin
     def admin_billboard_live_preview_path(billboard)
       query = "bb_test_placement_area=#{ERB::Util.url_encode(billboard.placement_area)}&bb_test_id=#{billboard.id}"
       if billboard.placement_area == "agent_post"
-        sample_path = Article.published.order(published_at: :desc).limit(1).pick(:path) || "/"
-        "#{sample_path}?agent_view=1&#{query}"
+        "#{admin_billboard_sample_article_path}?agent_view=1&#{query}"
       elsif billboard.placement_area == "agent_page"
         "/?agent_view=1&#{query}"
       else
@@ -148,6 +149,15 @@ module Admin
     end
 
     private
+
+    def admin_billboard_sample_article_path
+      RequestStore.store[:admin_billboard_sample_article_path] ||= Rails.cache.fetch(
+        SAMPLE_ARTICLE_PATH_CACHE_KEY,
+        expires_in: SAMPLE_ARTICLE_PATH_CACHE_TTL,
+      ) do
+        Article.published.order(published_at: :desc).limit(1).pick(:path) || "/"
+      end
+    end
 
     def admin_bb_filter_chip_label(key, value, campaigns_by_id)
       case key
