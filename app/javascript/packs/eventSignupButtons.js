@@ -5,8 +5,30 @@ import {
 } from '../utilities/billboardShadowDom';
 
 let observer;
+const statusRequests = new Map();
+const signupRequests = new Map();
+const validSlug = (slug) => Boolean(slug) && !/[^a-z0-9-]/.test(slug);
+
+const matchingButtons = (nameSlug, variationSlug) =>
+  queryAllIncludingBillboardShadows(
+    `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
+  );
+
+const disableForSignup = (button) => {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.dataset.eventSignupPending = 'true';
+};
+
+const enableAfterSignup = (button) => {
+  if (button.dataset.eventSignupPending !== 'true') return;
+  button.disabled = false;
+  button.removeAttribute('data-event-signup-pending');
+};
 
 const updateButtonState = (button, isSignedUp) => {
+  // Leave failed status checks eligible for a later refresh.
+  button.setAttribute('data-fetched', 'true');
   button.setAttribute('data-signed-up', isSignedUp ? 'true' : 'false');
   button.setAttribute('aria-pressed', isSignedUp ? 'true' : 'false');
 
@@ -55,13 +77,21 @@ const updateButtonState = (button, isSignedUp) => {
 
 const fetchStatuses = () => {
   const buttons = queryAllIncludingBillboardShadows(
-    '[data-event-signup-button="true"]:not([data-fetched])',
-  );
-  if (buttons.length === 0) return;
-
-  buttons.forEach((button) => {
-    button.setAttribute('data-fetched', 'true');
+    '[data-event-signup-button="true"]',
+  ).filter((button) => {
+    const key = `${button.dataset.eventNameSlug}/${button.dataset.eventVariationSlug}`;
+    if (signupRequests.has(key)) {
+      disableForSignup(button);
+      return false;
+    }
+    // InstantClick can restore controls after their request settled off-page.
+    if (button.dataset.eventSignupPending === 'true') {
+      enableAfterSignup(button);
+      button.removeAttribute('data-fetched');
+    }
+    return !button.hasAttribute('data-fetched');
   });
+  if (buttons.length === 0) return;
 
   const userStatus = document.body.getAttribute('data-user-status');
   if (userStatus === 'logged-out') {
@@ -69,20 +99,20 @@ const fetchStatuses = () => {
     return;
   }
 
-  const eventButtons = {};
+  const eventKeys = new Set();
   buttons.forEach((button) => {
     const nameSlug = button.dataset.eventNameSlug;
     const variationSlug = button.dataset.eventVariationSlug;
-    if (!nameSlug || !variationSlug) return;
-    const key = `${nameSlug}/${variationSlug}`;
-    if (!eventButtons[key]) {
-      eventButtons[key] = [];
-    }
-    eventButtons[key].push(button);
+    if (!validSlug(nameSlug) || !validSlug(variationSlug)) return;
+    eventKeys.add(`${nameSlug}/${variationSlug}`);
   });
 
-  Object.keys(eventButtons).forEach((key) => {
+  eventKeys.forEach((key) => {
     const [nameSlug, variationSlug] = key.split('/');
+    if (statusRequests.has(key)) return;
+
+    const request = Symbol();
+    statusRequests.set(key, request);
     fetch(`/events/${nameSlug}/${variationSlug}/signup_status`, {
       headers: {
         Accept: 'application/json',
@@ -93,12 +123,20 @@ const fetchStatuses = () => {
         return res.json();
       })
       .then((data) => {
-        eventButtons[key].forEach((button) => {
+        if (statusRequests.get(key) !== request) return;
+        matchingButtons(nameSlug, variationSlug).forEach((button) => {
           updateButtonState(button, data.signed_up);
         });
       })
       .catch((err) => {
-        console.error('Error fetching signup status:', err);
+        if (statusRequests.get(key) === request) {
+          console.error('Error fetching signup status:', err);
+        }
+      })
+      .finally(() => {
+        if (statusRequests.get(key) === request) {
+          statusRequests.delete(key);
+        }
       });
   });
 };
@@ -123,7 +161,10 @@ const handleEventSignupClick = (e) => {
 
   const nameSlug = button.dataset.eventNameSlug;
   const variationSlug = button.dataset.eventVariationSlug;
-  if (!nameSlug || !variationSlug) return;
+  if (!validSlug(nameSlug) || !validSlug(variationSlug)) return;
+
+  const key = `${nameSlug}/${variationSlug}`;
+  if (signupRequests.has(key)) return;
 
   const isSignedUp = button.getAttribute('data-signed-up') === 'true';
 
@@ -134,7 +175,11 @@ const handleEventSignupClick = (e) => {
     }
   }
 
-  button.disabled = true;
+  const request = Symbol();
+  signupRequests.set(key, request);
+  // A status response from before this change must not restore the old state.
+  statusRequests.delete(key);
+  matchingButtons(nameSlug, variationSlug).forEach(disableForSignup);
 
   const csrfToken =
     document.querySelector("meta[name='csrf-token']")?.getAttribute('content') || '';
@@ -154,24 +199,25 @@ const handleEventSignupClick = (e) => {
       return res.json();
     })
     .then((data) => {
-      const matchingButtons = queryAllIncludingBillboardShadows(
-        `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
-      );
-      matchingButtons.forEach((btn) => {
+      if (signupRequests.get(key) !== request) return;
+      matchingButtons(nameSlug, variationSlug).forEach((btn) => {
         updateButtonState(btn, data.signed_up);
       });
     })
     .catch((err) => {
+      if (signupRequests.get(key) !== request) return;
+      // The signup may have changed on the server before the response failed.
+      matchingButtons(nameSlug, variationSlug).forEach((btn) => {
+        btn.removeAttribute('data-fetched');
+      });
       console.error('Error during event signup:', err);
       alert('Something went wrong. Please try again.');
     })
     .finally(() => {
-      const matchingButtons = queryAllIncludingBillboardShadows(
-        `[data-event-signup-button="true"][data-event-name-slug="${nameSlug}"][data-event-variation-slug="${variationSlug}"]`,
-      );
-      matchingButtons.forEach((btn) => {
-        btn.disabled = false;
-      });
+      if (signupRequests.get(key) !== request) return;
+      signupRequests.delete(key);
+      matchingButtons(nameSlug, variationSlug).forEach(enableAfterSignup);
+      fetchStatuses();
     });
 };
 
@@ -227,6 +273,15 @@ if (window.eventSignupCleanup) {
 }
 
 window.eventSignupCleanup = () => {
+  signupRequests.forEach((_request, key) => {
+    const [nameSlug, variationSlug] = key.split('/');
+    matchingButtons(nameSlug, variationSlug).forEach((btn) => {
+      enableAfterSignup(btn);
+      btn.removeAttribute('data-fetched');
+    });
+  });
+  signupRequests.clear();
+  statusRequests.clear();
   if (observer) {
     observer.disconnect();
   }
