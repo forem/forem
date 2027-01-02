@@ -124,6 +124,22 @@ describe('analytics/client', () => {
 
       expect(fetchMock).toHaveBeenCalledWith('/api/analytics/dashboard?start=2024-05-01');
     });
+
+    it.each([
+      [undefined, '/api/analytics/dashboard'],
+      [{ organizationId: 42 }, '/api/analytics/dashboard?organization_id=42'],
+      [{ articleId: 7 }, '/api/analytics/dashboard?article_id=7'],
+      [
+        { organizationId: 42, articleId: 7 },
+        '/api/analytics/dashboard?organization_id=42&article_id=7',
+      ],
+    ])(
+      'omits the start date for an unknown lifetime floor (%o)',
+      async (context, url) => {
+        await callDashboardAPI(undefined, context);
+        expect(fetchMock).toHaveBeenCalledWith(url);
+      },
+    );
   });
 
   describe('call*API error + retry integration', () => {
