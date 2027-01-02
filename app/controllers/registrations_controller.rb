@@ -63,6 +63,7 @@ class RegistrationsController < Devise::RegistrationsController
         sign_in(resource)
         redirect_to new_admin_creator_setting_path
       elsif ForemInstance.smtp_enabled?
+        session[ConfirmationsController::PENDING_CONFIRMATION_SESSION_KEY] = resource.id
         redirect_to confirm_email_path(email: resource.email)
       else
         sign_in(resource)

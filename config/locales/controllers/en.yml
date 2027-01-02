@@ -25,6 +25,7 @@ en:
     moderated: Not allowed due to moderation action
   confirmations_controller:
     email_sent: Email sent! Please contact support at %{email} if you are having trouble receiving your confirmation instructions.
+    set_password: Your email is confirmed. Set a new password to finish securing your account.
   credits_controller:
     done:
       one: "%{count} new credits purchased!"
