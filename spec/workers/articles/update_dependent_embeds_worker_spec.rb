@@ -2,35 +2,45 @@ require "rails_helper"
 require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
-  # Authors every article and comment that doesn't pass its own user, so examples share one account.
-  let_it_be(:default_user, refind: true) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:default_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:shared_org, refind: true) { create(:organization, slug: "sharedembedorg") }
+  let_it_be(:shared_article, refind: true) { create(:published_article, user: default_user, tag_list: "") }
+  let_it_be(:second_article, refind: true) { create(:published_article, user: default_user, tag_list: "") }
+  let_it_be(:shared_link_billboard, refind: true) do
+    create(:billboard, approved: true, published: true, render_mode: :forem_markdown,
+                       body_markdown: "{% link #{shared_article.path} %}")
+  end
+  let_it_be(:shared_org_feed_billboard, refind: true) do
+    create(:billboard, approved: true, published: true, render_mode: :forem_markdown,
+                       body_markdown: "{% feed org=#{shared_org.slug} limit=3 %}")
+  end
+  let_it_be(:shared_link_holder, refind: true) do
+    create(:published_article, user: default_user, title: "Holder Post", tag_list: "",
+                               body_markdown: "Post embed:\n{% link #{shared_article.path} %}")
+  end
+  let_it_be(:shared_link_comment, refind: true) do
+    create(:comment, user: default_user, commentable: shared_link_holder,
+                     body_markdown: "Comment embed:\n{% link #{shared_article.path} %}")
+  end
 
   include_examples "#enqueues_on_correct_queue", "low_priority", 1
 
-  def create(name, *traits, **options)
-    return super(:user, :without_profile, *traits, profile_image: nil, **options) if name == :user
+  # Drains only targeted embed/scoring Sidekiq workers instead of running unrelated callbacks inline.
+  def with_embed_workers(*worker_classes)
+    result = yield
+    class_names = worker_classes.map(&:to_s)
+    loop do
+      pending = Sidekiq::Job.jobs.select { |job| class_names.include?(job["class"]) }
+      break if pending.empty?
 
-    super(name, *traits, **lightweight_factory_options(name, options))
-  end
-
-  def lightweight_factory_options(name, options)
-    case name
-    when :article
-      defaults = { with_main_image: false }
-      defaults[:user] = default_user unless options.key?(:user_id)
-      defaults[:with_tags] = false unless options.key?(:tag_list) || options.key?(:tags)
-      defaults.merge(options)
-    when :published_article
-      defaults = { tag_list: "" }
-      defaults[:user] = default_user unless options.key?(:user_id)
-      defaults.merge(options)
-    when :billboard
-      options.key?(:organization_id) ? options : { organization: nil }.merge(options)
-    when :comment
-      options.key?(:user_id) ? options : { user: default_user }.merge(options)
-    else
-      options
+      pending.each { |job| Sidekiq::Queues.delete_for(job["jid"], job["queue"], job["class"]) }
+      pending.uniq { |job| [job["class"], job["args"]] }.each do |job|
+        job["class"].constantize.process_job(job)
+      end
     end
+    result
   end
 
   describe ".schedule_for_engagement" do
@@ -43,19 +53,12 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
     it "ignores articles without embeds, then uses a 15-second priority debounce window for active Billboards, " \
        "coalesces bursts, and holds the reservation until perform starts", :aggregate_failures do
-      article = create(:article)
+      article = shared_article
 
       expect(described_class.schedule_for_engagement(article.id)).to be(false)
       expect(described_class).not_to have_received(:perform_in)
 
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% link #{article.path} %}",
-      )
-      SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
+      SyncLiquidEmbedReferencesWorker.new.perform("Billboard", shared_link_billboard.id)
 
       expect(described_class.schedule_for_engagement(article.id)).to be(true)
       expect(described_class.schedule_for_engagement(article.id)).to be(false)
@@ -82,8 +85,8 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
     it "uses a 60-second debounce for fresh non-billboard embeds, scales exponentially by age, " \
        "and applies a post-refresh cooldown on archive content", :aggregate_failures do
-      target = create(:article)
-      holder = create(:published_article, title: "Holder Post", body_markdown: "Check out:\n{% link #{target.path} %}")
+      target = shared_article
+      holder = shared_link_holder
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder.id)
 
       expect(described_class.schedule_for_engagement(target.id)).to be(true)
@@ -145,15 +148,8 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       allow(described_class).to receive(:perform_in).and_call_original
       allow(described_class).to receive(:perform_async).and_call_original
 
-      article = create(:article)
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% link #{article.path} %}",
-      )
-      SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
+      article = shared_article
+      SyncLiquidEmbedReferencesWorker.new.perform("Billboard", shared_link_billboard.id)
       described_class.jobs.clear
       memory_cache.clear
 
@@ -177,16 +173,11 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
     end
 
     it "merges consecutive organization and tag removals in pending cache context" do
-      org = create(:organization, slug: "mergedorg")
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% feed org=mergedorg %}",
-      )
+      org = shared_org
+      billboard = shared_org_feed_billboard
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
-      article = create(:article, organization: org, tag_list: "")
+      article = shared_article
+      article.update_column(:organization_id, org.id)
       memory_cache.clear
 
       described_class.schedule_for_article_change(
@@ -226,36 +217,23 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
   describe "#perform" do
     it "refreshes Billboards first, preserves ?bb= params, updates metadata, and purges Fastly", :aggregate_failures do
-      org = create(:organization, slug: "prioritybborg")
-      article = create(:article, organization: org, title: "Initial Title", published: true)
+      org = shared_org
+      article = shared_article
+      article.update_columns(organization_id: org.id, title: "Initial Title")
 
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        placement_area: "feed_first",
-        special_behavior: :persistent,
-        render_mode: :forem_markdown,
-        body_markdown: "{% feed org=prioritybborg limit=3 %}",
-        minimized_body_markdown: "{% link #{article.path} %}",
-      )
-      holder_article = create(
-        :published_article,
-        title: "Holder Post",
-        body_markdown: "Post embed:\n{% link #{article.path} %}",
-      )
-      holder_comment = create(
-        :comment,
-        commentable: holder_article,
-        body_markdown: "Comment embed:\n{% link #{article.path} %}",
-      )
+      billboard = shared_org_feed_billboard
+      billboard.update!(placement_area: "feed_first", special_behavior: :persistent,
+                        minimized_body_markdown: "{% link #{article.path} %}")
+      holder_article = shared_link_holder
+      holder_comment = shared_link_comment
 
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder_article.id)
       SyncLiquidEmbedReferencesWorker.new.perform("Comment", holder_comment.id)
 
       allow(EdgeCache::PurgeByKey).to receive(:call)
-      new_article = create(:article, organization: org, title: "Brand New Org Launch", published: true)
+      new_article = second_article
+      new_article.update_columns(organization_id: org.id, title: "Brand New Org Launch")
       original_content_updated_at = billboard.content_updated_at
 
       update_tables_order = []
@@ -300,10 +278,13 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
     it "updates {% feed tag=... %} embeds and skips non-displayed articles on sort=recent feeds" do
       create(:tag, name: "featuredtag")
-      older = create(:article, title: "Older Tagged Post", tag_list: "featuredtag", published: true)
-      older.update_columns(published_at: 2.hours.ago)
-      displayed = create(:article, title: "Newest Tagged Post", tag_list: "featuredtag", published: true)
-      displayed.update_columns(published_at: 1.minute.ago)
+      # Seed newer post on the lower PK so sort=recent ordering cannot pass by PK order.
+      displayed = shared_article
+      displayed.update_columns(title: "Newest Tagged Post", cached_tag_list: "featuredtag",
+                               tags_array: ["featuredtag"], published_at: 1.minute.ago)
+      older = second_article
+      older.update_columns(title: "Older Tagged Post", cached_tag_list: "featuredtag",
+                           tags_array: ["featuredtag"], published_at: 2.hours.ago)
 
       billboard = create(
         :billboard,
@@ -329,20 +310,16 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
     end
 
     it "removes deleted articles from dependent embeds and feeds" do
-      org = create(:organization, slug: "deletefeedorg")
-      doomed = create(:article, organization: org, title: "Soon Deleted Post", published: true)
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% feed org=deletefeedorg limit=3 %}",
-      )
+      org = shared_org
+      doomed = shared_article
+      doomed.update_columns(organization_id: org.id, title: "Soon Deleted Post")
+      billboard = shared_org_feed_billboard
+      billboard.refresh_embedded_markdown!(bust_caches: false)
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
-      expect(billboard.processed_html).to include("Soon Deleted Post")
+      expect(billboard.reload.processed_html).to include("Soon Deleted Post")
 
       doomed_id = doomed.id
-      doomed.destroy!
+      doomed.delete
       described_class.new.perform(
         doomed_id,
         { "org_ids" => [org.id], "tags" => [], "membership_changed" => true },
@@ -352,16 +329,10 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
     end
 
     it "isolates errors per record so a failing record never prevents other embeds from updating" do
-      target = create(:article, title: "Before Isolation")
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% link #{target.path} %}",
-      )
+      target = shared_article
+      billboard = shared_link_billboard
       broken_page = create(:page, body_markdown: "{% link #{target.path} %}")
-      healthy_comment = create(:comment, commentable: target, body_markdown: "{% link #{target.path} %}")
+      healthy_comment = shared_link_comment
 
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
       SyncLiquidEmbedReferencesWorker.new.perform("Page", broken_page.id)
@@ -371,13 +342,14 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       target.update_column(:title, "After Isolation")
 
       expect { described_class.new.perform(target.id) }.not_to raise_error
+      expect(Pages::BustCacheWorker).to have_received(:perform_async).with(broken_page.slug)
       expect(billboard.reload.processed_html).to include("After Isolation")
       expect(healthy_comment.reload.processed_html).to include("After Isolation")
     end
 
     it "does not trigger async_bust or DB updates if rendered HTML did not change" do
-      target = create(:article, title: "Unchanged Title")
-      holder = create(:published_article, title: "Holder Title", body_markdown: "{% link #{target.path} %}")
+      target = shared_article
+      holder = shared_link_holder
       SyncLiquidEmbedReferencesWorker.new.perform("Article", holder.id)
 
       allow(Articles::BustCacheWorker).to receive(:perform_async)
@@ -396,7 +368,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
     end
 
     it "refreshes template-backed Pages via render_from_page_template when embedded articles change" do
-      target = create(:article, title: "Template Initial Title")
+      target = shared_article
       page_template = create(:page_template)
       page = create(
         :page,
@@ -405,7 +377,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
         template_data: { "title" => "Hub", "content" => "{% link #{target.path} %}" },
       )
       SyncLiquidEmbedReferencesWorker.new.perform("Page", page.id)
-      expect(page.processed_html).to include("Template Initial Title")
+      expect(page.processed_html).to include(target.title)
 
       target.update_column(:title, "Template Updated Title")
       described_class.new.perform(target.id)
@@ -417,15 +389,9 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       memory_cache = ActiveSupport::Cache::MemoryStore.new
       allow(Rails).to receive(:cache).and_return(memory_cache)
 
-      target = create(:article, title: "Shared Target")
-      billboard = create(
-        :billboard,
-        approved: true,
-        published: true,
-        render_mode: :forem_markdown,
-        body_markdown: "{% link #{target.path} %}",
-      )
-      archive_holder = create(:published_article, title: "Old Archive", body_markdown: "{% link #{target.path} %}")
+      target = shared_article
+      billboard = shared_link_billboard
+      archive_holder = shared_link_holder
       archive_holder.update_columns(published_at: 120.days.ago, created_at: 120.days.ago)
 
       SyncLiquidEmbedReferencesWorker.new.perform("Billboard", billboard.id)
@@ -455,37 +421,46 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
     it "refreshes sort=score feeds when a private readinglist reaction moves an article across a limit=1 boundary",
        :aggregate_failures do
-      org = create(:organization, slug: "scoresortorg")
-      leader = create(:published_article, organization: org, title: "Score Leader Post")
-      challenger = create(:published_article, organization: org, title: "Score Challenger Post")
-      established_reader1 = create(:user, registered_at: 30.days.ago)
-      established_reader2 = create(:user, registered_at: 30.days.ago)
-      established_reader3 = create(:user, registered_at: 30.days.ago)
+      org = shared_org
+      leader = shared_article
+      challenger = second_article
+      leader.update_columns(organization_id: org.id, title: "Score Leader Post")
+      challenger.update_columns(organization_id: org.id, title: "Score Challenger Post")
+      now = Time.current
+      reader_ids = User.insert_all!(
+        [1, 2].map do |n|
+          { username: "score_reader_#{n}", email: "score_reader_#{n}@example.com", name: "Score Reader #{n}",
+            registered_at: 30.days.ago, created_at: now, updated_at: now }
+        end,
+        returning: %w[id],
+      ).rows.flatten
+      established_reader1, established_reader2 = User.where(id: reader_ids).order(:id).to_a
 
-      Sidekiq::Testing.inline! do
+      with_embed_workers(Reactions::UpdateRelevantScoresWorker, Articles::ScoreCalcWorker) do
         leader.update_score
         challenger.update_score
         create(:reaction, category: "readinglist", reactable: leader, user: established_reader1)
       end
       expect(leader.reload.score).to be > challenger.reload.score
 
-      billboard = Sidekiq::Testing.inline! do
+      billboard = with_embed_workers(SyncLiquidEmbedReferencesWorker) do
         create(
           :billboard,
           approved: true,
           published: true,
           render_mode: :forem_markdown,
-          body_markdown: "{% feed org=scoresortorg sort=score limit=1 %}",
+          body_markdown: "{% feed org=#{org.slug} sort=score limit=1 %}",
         )
       end
       expect(billboard.reload.processed_html).to include("Score Leader Post")
       expect(billboard.processed_html).not_to include("Score Challenger Post")
 
       # Two private readinglist bookmarks push challenger ahead of leader in score
-      bookmarks = Sidekiq::Testing.inline! do
+      bookmarks = with_embed_workers(Reactions::UpdateRelevantScoresWorker, Articles::ScoreCalcWorker,
+                                     described_class) do
         [
+          create(:reaction, category: "readinglist", reactable: challenger, user: established_reader1),
           create(:reaction, category: "readinglist", reactable: challenger, user: established_reader2),
-          create(:reaction, category: "readinglist", reactable: challenger, user: established_reader3),
         ]
       end
       expect(challenger.reload.score).to be > leader.reload.score
@@ -493,7 +468,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(billboard.processed_html).not_to include("Score Leader Post")
 
       # Destroying those private bookmarks drops challenger back below leader and refreshes the feed
-      Sidekiq::Testing.inline! do
+      with_embed_workers(Reactions::UpdateRelevantScoresWorker, Articles::ScoreCalcWorker, described_class) do
         bookmarks.each(&:destroy!)
       end
       expect(leader.reload.score).to be > challenger.reload.score
@@ -502,10 +477,10 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
     end
 
     it "resyncs Page references when a shared PageTemplate's body_markdown is edited or cleared of embeds" do
-      post_a = create(:published_article, title: "Shared Template Post A")
-      post_b = create(:published_article, title: "Shared Template Post B")
+      post_a = shared_article
+      post_b = second_article
 
-      page_template, page = Sidekiq::Testing.inline! do
+      page_template, page = with_embed_workers(SyncLiquidEmbedReferencesWorker) do
         tmpl = create(:page_template, body_markdown: "<div>{% link #{post_a.path} %}</div>")
         pg = create(:page, page_template: tmpl, body_markdown: nil, template_data: { "title" => "Hub" })
         [tmpl, pg]
@@ -513,7 +488,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(page.liquid_embed_references.pluck(:referenced_id)).to eq([post_a.id])
 
       # Edit shared PageTemplate from Post A -> Post B and run ReRenderPagesWorker
-      Sidekiq::Testing.inline! do
+      with_embed_workers(PageTemplates::ReRenderPagesWorker, SyncLiquidEmbedReferencesWorker) do
         page_template.update!(body_markdown: "<div>{% link #{post_b.path} %}</div>")
       end
       expect(page.liquid_embed_references.reload.pluck(:referenced_id)).to eq([post_b.id])
@@ -523,7 +498,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(page.reload.processed_html).to include("Updated Shared Template Post B")
 
       # Remove the last Liquid embed from the shared PageTemplate
-      Sidekiq::Testing.inline! do
+      with_embed_workers(PageTemplates::ReRenderPagesWorker, SyncLiquidEmbedReferencesWorker) do
         page_template.update!(body_markdown: "<div>Plain static template</div>")
       end
       expect(page.liquid_embed_references.reload).to be_empty
@@ -533,7 +508,7 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       tag_name = "brandnewtopic#{SecureRandom.hex(3)}"
       expect(Tag.find_by(name: tag_name)).to be_nil
 
-      billboard = Sidekiq::Testing.inline! do
+      billboard = with_embed_workers(SyncLiquidEmbedReferencesWorker) do
         create(
           :billboard,
           approved: true,
@@ -546,8 +521,8 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
       expect(ref.referenced_type).to eq("Tag")
       expect(ref.referenced_id).to be_nil
 
-      first_article = Sidekiq::Testing.inline! do
-        create(:published_article, title: "Inaugural Topic Post", tag_list: tag_name)
+      first_article = with_embed_workers(described_class) do
+        create(:published_article, user: default_user, title: "Inaugural Topic Post", tag_list: tag_name)
       end
 
       created_tag = Tag.find_by!(name: tag_name)
@@ -558,7 +533,8 @@ RSpec.describe Articles::UpdateDependentEmbedsWorker, type: :worker do
 
   describe "#perform with a persisted source article" do
     it "reads only narrow metadata columns from the source article instead of hydrating the full row" do
-      source_article = create(:article, organization: create(:organization))
+      source_article = shared_article
+      source_article.update_column(:organization_id, shared_org.id)
       queries = []
       callback = ->(*, payload) { queries << payload[:sql] }
 
