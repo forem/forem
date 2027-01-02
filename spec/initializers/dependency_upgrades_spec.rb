@@ -28,8 +28,27 @@ describe "Dependency Upgrades Verification" do
   end
 
   describe "PgHero" do
-    it "is loaded" do
+    it "is loaded and analyzes queries with PgQuery" do
       expect(defined?(PgHero)).to eq("constant")
+      expect(defined?(PgQuery)).to eq("constant")
+      expect(Gem::Version.new(PgQuery::VERSION)).to be >= Gem::Version.new("18.1.0")
+
+      normalized = PgQuery.normalize("SELECT id FROM users WHERE email = 'user@example.com'")
+      expect(normalized).to eq("SELECT id FROM users WHERE email = $1")
+
+      database = PgHero::Database.new(:primary, {})
+      structure = database.__send__(
+        :best_index_structure,
+        "SELECT id FROM users WHERE email = 'user@example.com' AND created_at > '2025-01-01' ORDER BY id DESC",
+      )
+      expect(structure).to eq(
+        table: "users",
+        where: [
+          { column: "email", op: "=" },
+          { column: "created_at", op: ">" },
+        ],
+        sort: [{ column: "id", direction: "desc" }],
+      )
     end
   end
 end

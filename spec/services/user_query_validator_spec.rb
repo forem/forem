@@ -223,5 +223,105 @@ RSpec.describe UserQueryValidator do
       validator = described_class.new(query)
       expect(validator.valid?).to be true
     end
+
+    it "rejects unauthorized tables referenced inside a same-named non-recursive CTE" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH api_secrets AS (SELECT user_id FROM api_secrets)
+          SELECT user_id FROM api_secrets
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be false
+      expect(validator.error_messages).to include("Query references unauthorized tables: api_secrets")
+    end
+
+    it "allows nested CTEs redefining the same CTE name without mistaking them for unauthorized tables" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH active_users AS (
+            WITH active_users AS (SELECT id FROM users)
+            SELECT id FROM active_users
+          )
+          SELECT id FROM active_users
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be true
+      expect(validator.error_messages).to be_empty
+    end
+
+    it "rejects unauthorized tables referenced in a sibling subquery outside a same-named CTE scope" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH api_secrets AS (SELECT id AS user_id FROM users)
+          SELECT user_id FROM api_secrets
+        )
+        AND id IN (SELECT user_id FROM api_secrets)
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be false
+      expect(validator.error_messages).to include("Query references unauthorized tables: api_secrets")
+    end
+
+    it "rejects unauthorized tables referenced in an earlier sibling CTE before a same-named CTE is defined" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH
+            first_cte AS (SELECT user_id FROM api_secrets),
+            api_secrets AS (SELECT id AS user_id FROM users)
+          SELECT user_id FROM first_cte
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be false
+      expect(validator.error_messages).to include("Query references unauthorized tables: api_secrets")
+    end
+
+    it "rejects unauthorized outer tables even when a subquery defines a CTE with the same name" do
+      query = <<~SQL.squish
+        SELECT users.id FROM users
+        JOIN api_secrets ON users.id = api_secrets.user_id
+        WHERE users.id IN (
+          WITH api_secrets AS (SELECT id AS user_id FROM users)
+          SELECT user_id FROM api_secrets
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be false
+      expect(validator.error_messages).to include("Query references unauthorized tables: api_secrets")
+    end
+
+    it "rejects schema-qualified unauthorized tables even inside a same-named CTE scope" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH api_secrets AS (SELECT id AS user_id FROM users)
+          SELECT user_id FROM public.api_secrets
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be false
+      expect(validator.error_messages).to include("Query references unauthorized tables: public.api_secrets")
+    end
+
+    it "allows chained CTEs where later CTEs reference earlier CTEs in the same WITH clause" do
+      query = <<~SQL.squish
+        SELECT id FROM users
+        WHERE id IN (
+          WITH
+            active_users AS (SELECT id FROM users),
+            filtered_users AS (SELECT id FROM active_users)
+          SELECT id FROM filtered_users
+        )
+      SQL
+      validator = described_class.new(query)
+      expect(validator.valid?).to be true
+      expect(validator.error_messages).to be_empty
+    end
   end
 end
