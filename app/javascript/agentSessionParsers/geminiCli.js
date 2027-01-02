@@ -131,7 +131,7 @@ function extractToolOutput(toolCall) {
 
   const outputs = result
     .map(r => r?.functionResponse?.response?.output)
-    .filter(Boolean);
+    .filter((o) => o != null);
   if (outputs.length === 0) return undefined;
 
   return truncateOutput(outputs.join('\n'));

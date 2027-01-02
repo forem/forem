@@ -77,6 +77,24 @@ describe('geminiCli parser', () => {
     expect(result.messages[0].content[0].name).toBe('ReadFile');
   });
 
+  it('keeps an empty-string output from a toolCalls entry', () => {
+    const input = JSON.stringify([
+      {
+        type: 'model',
+        toolCalls: [
+          {
+            name: 'read_file',
+            displayName: 'ReadFile',
+            args: { path: '/foo.js' },
+            result: [{ functionResponse: { response: { output: '' } } }],
+          },
+        ],
+      },
+    ]);
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('');
+  });
+
   it('parses inline functionCall in content array', () => {
     const input = JSON.stringify([
       {
