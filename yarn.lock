@@ -8006,7 +8006,7 @@ __metadata:
     prettier: "npm:^3.8.1"
     prop-types: "npm:^15.8.1"
     rails-erb-loader: "npm:^5.5.2"
-    react-colorful: "npm:^5.6.1"
+    react-colorful: "npm:^5.9.0"
     react-dates: "npm:^21.8.0"
     sass: "npm:1.108.2"
     sass-loader: "npm:^16.0.8"
@@ -15068,13 +15068,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-colorful@npm:^5.6.1":
-  version: 5.6.1
-  resolution: "react-colorful@npm:5.6.1"
+"react-colorful@npm:^5.9.0":
+  version: 5.9.0
+  resolution: "react-colorful@npm:5.9.0"
   peerDependencies:
     react: ">=16.8.0"
     react-dom: ">=16.8.0"
-  checksum: 10c0/48eb73cf71e10841c2a61b6b06ab81da9fffa9876134c239bfdebcf348ce2a47e56b146338e35dfb03512c85966bfc9a53844fc56bc50154e71f8daee59ff6f0
+  checksum: 10c0/ee14419c86f9df8a5abb9f1f65ad3046e4c9a592f5ac93f56fdb9b4c31ebe551dacfbaacec7301bf76f79c3d1885f83de84555ebab93fd1ea83e745a62ddb373
   languageName: node
   linkType: hard
 
