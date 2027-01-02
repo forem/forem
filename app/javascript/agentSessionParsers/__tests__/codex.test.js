@@ -227,4 +227,101 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].name).toBe('FileChange');
     expect(result.messages[0].content[0].input).toBe('/src/app.js');
   });
+
+  it('keeps an empty content field as an empty output', () => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'cat empty.txt',
+        call_id: 'c1',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c1',
+        output: { content: '' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe('');
+  });
+
+  it('keeps an empty string output', () => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'true',
+        call_id: 'c2',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c2',
+        output: '',
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe('');
+  });
+
+  it.each([
+    [{ output: 0 }, '0'],
+    [{ output: false }, 'false'],
+    [{ content: 0 }, '0'],
+    ['{"output":0}', '0'],
+    ['{"content":false}', 'false'],
+  ])('stringifies falsy wrapped output %j on response_item', (output, expected) => {
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'true',
+        call_id: 'c3',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c3',
+        output,
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe(expected);
+  });
+
+  it('stringifies a falsy wrapped output on item.completed', () => {
+    const input = makeRecord(
+      'item.completed',
+      {},
+      {
+        item: {
+          type: 'function_call',
+          name: 'shell',
+          arguments: 'true',
+          output: { output: 0 },
+        },
+      },
+    );
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBe('0');
+  });
+
+  it('omits the output for a completed call without one', () => {
+    const input = makeRecord(
+      'item.completed',
+      {},
+      { item: { type: 'function_call', name: 'shell', arguments: 'true' } }
+    );
+    const result = parse(input);
+    const blocks = result.messages.flatMap((m) => m.content || []);
+    const toolCall = blocks.find((b) => b.type === 'tool_call');
+    expect(toolCall.output).toBeUndefined();
+  });
 });
