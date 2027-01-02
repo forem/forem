@@ -14,6 +14,11 @@ module Articles
         # create mentions and notifications
         # Send notifications to any mentioned users, followed by any users who follow the article's author.
         Notification.send_to_mentioned_users_and_followers(article)
+        # Mark as processed here, as status posts and posts without eligible followers are not marked elsewhere.
+        ContextNotification.upsert(
+          { context_id: article.id, context_type: "Article", action: "Published" },
+          unique_by: :index_context_notification_on_context_and_action,
+        )
       end
     end
   end

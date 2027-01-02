@@ -33,6 +33,25 @@ RSpec.describe Articles::PublishWorker, type: :worker do
     end
   end
 
+  it "processes an article only once when its author has no followers" do
+    allow(Slack::Messengers::ArticlePublished).to receive(:call)
+
+    2.times do
+      sidekiq_perform_enqueued_jobs(only: Notifications::NotifiableActionWorker) { worker.perform }
+    end
+
+    expect(Slack::Messengers::ArticlePublished).to have_received(:call).with(article: article).once
+  end
+
+  it "processes a status post only once" do
+    status = create(:published_article, user: user2, type_of: "status", body_markdown: "", tag_list: "")
+    allow(Slack::Messengers::ArticlePublished).to receive(:call)
+
+    2.times { worker.perform }
+
+    expect(Slack::Messengers::ArticlePublished).to have_received(:call).with(article: status).once
+  end
+
   it "doesn't send notifications for an old article" do
     old_article = create(:article, :past, user: user2, published: true, past_published_at: 1.year.ago,
                                           with_tags: false, with_main_image: false)
