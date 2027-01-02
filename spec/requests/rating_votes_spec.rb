@@ -1,9 +1,13 @@
 # http://localhost:3000/rating_votes
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "RatingVotes" do
-  let(:user) { create(:user, :trusted) }
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
 
   before do
     sign_in user

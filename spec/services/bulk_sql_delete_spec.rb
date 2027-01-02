@@ -1,6 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 describe BulkSqlDelete, type: :service do
+  let_it_be(:user) do
+    RequestStore.clear!
+    create(:user, :without_profile, profile_image: nil)
+  end
+
   let(:sql) do
     <<-SQL.squish
       DELETE FROM notifications
@@ -16,9 +22,23 @@ describe BulkSqlDelete, type: :service do
 
   before { allow(Rails).to receive(:logger).and_return(logger) }
 
+  def insert_notifications(count, created_at: 1.month.ago)
+    now = Time.current
+    rows = Array.new(count) do |i|
+      {
+        user_id: user.id,
+        notifiable_id: i + 1,
+        notifiable_type: "Article",
+        created_at: created_at,
+        updated_at: now
+      }
+    end
+    Notification.insert_all!(rows)
+  end
+
   describe "#delete_in_batches" do
     it "logs batch deletion" do
-      create_list(:notification, 3, created_at: 1.month.ago)
+      insert_notifications(3)
       allow(logger).to receive(:info)
       described_class.delete_in_batches(sql)
       expect(logger).to have_received(:info).exactly(4).times.with(
@@ -40,7 +60,7 @@ describe BulkSqlDelete, type: :service do
     end
 
     it "deletes all records in batches" do
-      create_list(:notification, 5, created_at: 1.month.ago)
+      insert_notifications(5)
       result = described_class.delete_in_batches(sql)
       expect(result).to eq(5)
     end

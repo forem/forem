@@ -2160,9 +2160,17 @@ namespace :forem_native do
     cat_by_slug = reaction_categories.index_by { |c| c[:slug] }
 
     users = Array.new(20) do |u|
-      { name: "Author #{u}", profile_image_90: "https://media2.dev.to/90/#{u}.png", username: "author_#{u}" }
+      {
+        name: "Author #{u}",
+        profile_image_90: "https://media2.dev.to/90/#{u}.png",
+        username: "author_#{u}",
+        cached_base_subscriber: (u % 3).zero?,
+        cached_community_leader: (u % 5).zero?
+      }
     end
-    users_flat = users.flat_map { |u| [u[:name], u[:profile_image_90], u[:username]] }
+    users_flat = users.flat_map do |u|
+      [u[:name], u[:profile_image_90], u[:username], u[:cached_base_subscriber], u[:cached_community_leader]]
+    end
 
     orgs = Array.new(5) do |o|
       { name: "Org #{o}", profile_image_90: "https://media2.dev.to/org90/#{o}.png", slug: "org-#{o}" }
@@ -2246,7 +2254,13 @@ namespace :forem_native do
           "comments_count" => r[:displayed_comments_count].zero? ? r[:comments_count] : r[:displayed_comments_count],
           "video_duration_string" => dur, "published_at_int" => r[:published_at_sec], "tag_list" => tags,
           "flare_tag" => flare_obj,
-          "user" => { "name" => u[:name], "profile_image_90" => u[:profile_image_90], "username" => u[:username] }
+          "user" => {
+            "name" => u[:name],
+            "profile_image_90" => u[:profile_image_90],
+            "username" => u[:username],
+            "cached_base_subscriber" => u[:cached_base_subscriber],
+            "cached_community_leader" => u[:cached_community_leader]
+          }
         }
         if o
           entry["organization"] = {

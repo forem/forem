@@ -274,6 +274,17 @@ jobs:
         with:
           name: forem-native-macos
           path: gems/forem_native/target/release/libforem_native.dylib
+      - name: Build release native library (x86_64-darwin)
+        if: matrix.os == 'macos-latest'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - name: Upload x86_64-darwin native binary artifact
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forem-native-x86_64-darwin
+          path: gems/forem_native/target/x86_64-apple-darwin/release/libforem_native.dylib
       - name: Verify precompiled platform binary works without compiling
         env:
           FOREM_NATIVE_SKIP_BUILD: "1"
@@ -338,8 +349,8 @@ jobs:
             raise "Unexpected serialize_api_articles_json!" unless api_articles_res.is_a?(String) && api_articles_res.include?("width=1200,height=627")
             raise "Unexpected select_top_public_reaction_categories!" unless ForemNative.select_top_public_reaction_categories(["fire", 4, "like", 4], ["like", "Like", "heart", 1, "fire", "Fire", "fire", 5]) == [0, 1]
             hp_row = [101, 0, -1, nil, "/ada/hi", 5, 3, "Hi <2026>", 1, 2, 0, 125, nil, "ruby, ama", 1_772_323_200, nil]
-            hp_res = ForemNative.serialize_homepage_articles_json(hp_row, ["Ada", "/a90.png", "ada"], [], ["ama", "ama", "#f3f3f3", "#ccc"], ["like", "Like", "heart", 1], ["like", 5], [1], [2026, 0, nil, "cdn-cgi", true])
-            raise "Unexpected serialize_homepage_articles_json!" unless hp_res.is_a?(String) && hp_res.include?("\"video_duration_string\":\"02:05\"") && hp_res.include?("\"name\":\"ama\"")
+            hp_res = ForemNative.serialize_homepage_articles_json(hp_row, ["Ada", "/a90.png", "ada", true, false], [], ["ama", "ama", "#f3f3f3", "#ccc"], ["like", "Like", "heart", 1], ["like", 5], [1], [2026, 0, nil, "cdn-cgi", true])
+            raise "Unexpected serialize_homepage_articles_json!" unless hp_res.is_a?(String) && hp_res.include?("\"video_duration_string\":\"02:05\"") && hp_res.include?("\"name\":\"ama\"") && hp_res.include?("\"cached_base_subscriber\":true") && hp_res.include?("\"cached_community_leader\":false")
             raise "Unexpected format_json_float!" unless ForemNative.format_json_float(1.25) == "1.25" && ForemNative.format_json_float(0.3).nil?
             rxn_cols = %w[id category reactable_id reactable_type user_id created_at updated_at points status]
             rxn_ts = Time.utc(2026, 11, 24, 15, 50, 31, 123_000)

@@ -1,14 +1,17 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe RatingVotes::AssignRatingWorker, type: :worker do
-  let(:article) { create(:article) }
-  let(:user) { create(:user) }
-  let(:second_user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
+  let_it_be(:user) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:second_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:worker) { subject }
 
   before do
     allow(EdgeCache::BustPodcast).to receive(:call)
-    user.add_role(:trusted)
   end
 
   describe "#perform" do

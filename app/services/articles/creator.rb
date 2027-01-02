@@ -43,7 +43,9 @@ module Articles
     attr_reader :article, :user, :article_params, :co_author_invitee_ids
 
     def normalize_params(original_params)
-      original_params.except(:tags).tap do |params|
+      excluded = [:tags]
+      excluded.push(:ai_disclosure_level, "ai_disclosure_level") unless Settings::General.enable_ai_disclosure
+      original_params.except(*excluded).tap do |params|
         # convert tags from array to a string
         if (tags = original_params[:tags]).present?
           params[:tag_list] = tags.join(", ")
@@ -72,21 +74,25 @@ module Articles
     end
 
     def create_article
+      if invalid_ai_disclosure_level?
+        @article = Article.new(user_id: user.id)
+        @article.errors.add(:ai_disclosure_level, :invalid)
+        return @article
+      end
+
       begin
         @article = Article.new(article_params) do |article|
           article.user_id = user.id
           article.show_comments = true
         end
       rescue ArgumentError => e
-        if e.message.include?("is not a valid type_of")
-          @article = Article.new(article_params.except(:type_of)) do |article|
-            article.user_id = user.id
-          end
-          @article.errors.add(:type_of, :invalid)
-          return @article
-        else
-          raise e
+        raise e unless e.message.include?("is not a valid type_of")
+
+        @article = Article.new(article_params.except(:type_of)) do |article|
+          article.user_id = user.id
         end
+        @article.errors.add(:type_of, :invalid)
+        return @article
       end
 
       # Set collection after creation to avoid it being cleared by evaluate_front_matter
@@ -100,6 +106,16 @@ module Articles
         co_author_invitations&.apply
       end
       @article
+    end
+
+    def invalid_ai_disclosure_level?
+      key = article_params.key?(:ai_disclosure_level) ? :ai_disclosure_level : "ai_disclosure_level"
+      return false unless article_params.key?(key)
+
+      value = article_params[key]
+      return false if value.nil? || (value.is_a?(String) && value.strip.empty?)
+
+      Article.normalize_ai_disclosure_level(value).nil?
     end
 
     # Persists @article after validating any pending co-author invitations,
@@ -123,7 +139,8 @@ module Articles
       @series ||= if article_params[:series].blank?
                     nil
                   else
-                    organization = article_params[:organization_id].present? ? Organization.find_by(id: article_params[:organization_id]) : nil
+                    org_id = article_params[:organization_id]
+                    organization = org_id.present? ? Organization.find_by(id: org_id) : nil
                     Collection.find_series(article_params[:series], user, organization: organization)
                   end
     end

@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardThumbsUp, type: :service do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:thumbs_up_tiers) { described_class::THUMBS_UP_BADGES.keys }
-  let(:user) { create(:user) }
 
   it "does nothing if there are no thumbsup badges" do
     allow(described_class).to receive(:get_user_thumbsup_counts).and_return(user.id => thumbs_up_tiers.max)
@@ -11,14 +14,14 @@ RSpec.describe Badges::AwardThumbsUp, type: :service do
   end
 
   context "when there are thumbsup badges" do
-    let!(:all_badges) do
+    let_it_be(:all_badges) do
       described_class::THUMBS_UP_BADGES.map do |_, badge_title|
         create(:badge, title: badge_title)
       end
     end
+    let_it_be(:ghost_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:prolific_user, refind: true) { create(:user, :without_profile, profile_image: nil) }
     let(:min_badge) { Badge.find_by(title: described_class::THUMBS_UP_BADGES[thumbs_up_tiers.min]) }
-    let(:ghost_user) { create(:user) }
-    let(:prolific_user) { create(:user) }
 
     it "awards the correct badge to the correct user" do
       allow(described_class).to receive(:get_user_thumbsup_counts)

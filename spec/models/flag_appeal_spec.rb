@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe FlagAppeal do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:flag_appeal) { build(:flag_appeal, user: user, appealable: user) }
 
   describe "validations" do
@@ -32,7 +35,7 @@ RSpec.describe FlagAppeal do
     end
 
     it "can still be resolved after its target was deleted" do
-      article = create(:article, user: user)
+      article = create(:article, user: user, with_tags: false, with_main_image: false)
       appeal = create(:flag_appeal, user: user, appealable: article)
       article.delete
 
@@ -47,7 +50,7 @@ RSpec.describe FlagAppeal do
     it { is_expected.to belong_to(:resolved_by).class_name("User").optional }
 
     it "keeps the appeal but clears resolved_by when the resolving admin is deleted" do
-      admin = create(:user, :super_admin)
+      admin = create(:user, :super_admin, profile_image: nil)
       appeal = create(:flag_appeal, user: user, appealable: user, status: :rejected, resolved_by: admin)
 
       Users::Delete.call(admin)

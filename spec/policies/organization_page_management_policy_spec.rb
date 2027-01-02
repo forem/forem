@@ -1,7 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe OrganizationPageManagementPolicy do
-  let(:user) { create(:user, :single_resource_admin, resource: OrganizationPageManagement) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) do
+    create(:user, :without_profile, :single_resource_admin, resource: OrganizationPageManagement, profile_image: nil)
+  end
+  let_it_be(:admin, refind: true) { create(:user, :without_profile, :admin, profile_image: nil) }
 
   %w[enable_readme update_branding].each do |clause|
     it "allows only fields covered by #{clause}" do
@@ -17,7 +23,6 @@ RSpec.describe OrganizationPageManagementPolicy do
   end
 
   it "allows a super admin override but requires a grant for other admins" do
-    admin = create(:user, :admin)
     expect(described_class.new(admin, %w[org_readme]).update?).to be(false)
     admin.add_role(:super_admin)
     expect(described_class.new(admin, %w[org_readme bg_color_hex]).update?).to be(true)

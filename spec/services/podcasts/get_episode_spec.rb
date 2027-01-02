@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 require "rss"
 
 RSpec.describe Podcasts::GetEpisode, type: :service do
-  let(:podcast) { create(:podcast) }
-  let(:episode) { create(:podcast_episode, podcast: podcast) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:podcast, refind: true) { create(:podcast) }
+  let_it_be(:episode, refind: true) { create(:podcast_episode, podcast: podcast) }
   let(:item) do
     build(:podcast_episode_rss_item, pubDate: "2019-06-19",
                                      enclosure_url: "https://audio.simplecast.com/2330f132.mp3",
@@ -19,8 +22,13 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
   let(:get_episode) { described_class.new(podcast) }
 
   context "when episode exists" do
+    def episode_with(**attrs)
+      episode.update_columns(attrs)
+      episode
+    end
+
     it "enqueues a worker to update url when media url wasn't available by https" do
-      ep = create(:podcast_episode, published_at: Time.current, reachable: true, https: false, podcast: podcast)
+      ep = episode_with(published_at: Time.current, reachable: true, https: false)
       allow(podcast).to receive(:existing_episode).and_return(ep)
 
       expect do
@@ -29,7 +37,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
     end
 
     it "enqueues a worker when episode isn't reachable" do
-      ep = create(:podcast_episode, published_at: Time.current, reachable: false, https: true, podcast: podcast)
+      ep = episode_with(published_at: Time.current, reachable: false, https: true)
       allow(podcast).to receive(:existing_episode).and_return(ep)
 
       expect do
@@ -38,7 +46,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
     end
 
     it "doesn't schedule a worker when the media url is ok" do
-      ep = create(:podcast_episode, published_at: nil, reachable: true, https: true, podcast: podcast)
+      ep = episode_with(published_at: nil, reachable: true, https: true)
       allow(podcast).to receive(:existing_episode).and_return(ep)
 
       expect do
@@ -47,8 +55,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
     end
 
     it "doesn't schedule a job when an episode was created long ago" do
-      ep = create(:podcast_episode, published_at: Time.current, reachable: true, https: false, podcast: podcast)
-      ep.update_columns(created_at: 2.days.ago)
+      ep = episode_with(published_at: Time.current, reachable: true, https: false, created_at: 2.days.ago)
       allow(podcast).to receive(:existing_episode).and_return(ep)
       sidekiq_assert_no_enqueued_jobs only: PodcastEpisodes::UpdateMediaUrlWorker do
         get_episode.call(item: item)
@@ -56,7 +63,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
     end
 
     it "updates published_at when it was nil" do
-      ep = create(:podcast_episode, published_at: nil, podcast: podcast)
+      ep = episode_with(published_at: nil)
       allow(podcast).to receive(:existing_episode).and_return(ep)
       get_episode.call(item: item)
       ep.reload
@@ -65,7 +72,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
 
     it "sets published_at to nil if it is invalid" do
       item2 = build(:podcast_episode_rss_item, pubDate: "hello, robot")
-      ep = create(:podcast_episode, published_at: nil, podcast: podcast)
+      ep = episode_with(published_at: nil)
       allow(podcast).to receive(:existing_episode).and_return(ep)
       get_episode.call(item: item2)
       ep.reload
@@ -73,7 +80,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
     end
 
     it "enqueues a worker when force_update is passed" do
-      ep = create(:podcast_episode, published_at: Time.current, reachable: true, https: true, podcast: podcast)
+      ep = episode_with(published_at: Time.current, reachable: true, https: true)
       allow(podcast).to receive(:existing_episode).and_return(ep)
       expect do
         get_episode.call(item: item, force_update: true)
@@ -91,7 +98,7 @@ RSpec.describe Podcasts::GetEpisode, type: :service do
   end
 
   context "when feed doesn't contain enclosure urls" do
-    let!(:item) { RSS::Parser.parse("spec/support/fixtures/podcasts/arresteddevops.xml", false).items.first }
+    let_it_be(:item) { RSS::Parser.parse("spec/support/fixtures/podcasts/arresteddevops.xml", false).items.first }
 
     before do
       allow(podcast).to receive(:existing_episode).and_return(nil)

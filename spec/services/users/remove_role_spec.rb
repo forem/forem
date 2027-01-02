@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Users::RemoveRole, type: :service do
-  let(:current_user) { create(:user, :admin) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, profile_image: nil) }
 
   it "removes roles from users", :aggregate_failures do
-    user = create(:user, :trusted)
+    user.add_role(:trusted)
     role = user.roles.first
     resource_type = nil
     args = { user: user, role: role, resource_type: resource_type }
@@ -16,7 +19,7 @@ RSpec.describe Users::RemoveRole, type: :service do
   end
 
   it "removes :single_resource_admin roles from users", :aggregate_failures do
-    user = create(:user, :single_resource_admin)
+    user.add_role(:single_resource_admin)
     role = user.roles.first
     resource_type = "Comment"
     args = { user: user, role: role, resource_type: resource_type }
@@ -28,9 +31,8 @@ RSpec.describe Users::RemoveRole, type: :service do
   end
 
   context "when removing tag mod role" do
-    let(:user) { create(:user) }
-    let(:tag) { create(:tag, name: "ruby") }
-    let(:go_tag) { create(:tag, name: "go") }
+    let_it_be(:tag, refind: true) { create(:tag, name: "ruby") }
+    let_it_be(:go_tag, refind: true) { create(:tag, name: "go") }
 
     before do
       user.add_role(:tag_moderator, tag)
@@ -59,7 +61,6 @@ RSpec.describe Users::RemoveRole, type: :service do
   end
 
   it "returns an error if there is an issue removing the role" do
-    user = create(:user)
     allow(user).to receive(:remove_role).and_raise(StandardError)
     args = { user: user, role: nil, resource_type: nil }
     role_removal = described_class.call(**args)
@@ -69,7 +70,7 @@ RSpec.describe Users::RemoveRole, type: :service do
 
   # to update profile header cache
   it "touches users profile" do
-    user = create(:user, :spam)
+    user.add_role(:spam)
     profile = instance_double(Profile)
     allow(user).to receive(:profile).and_return(profile)
     allow(profile).to receive(:touch)
@@ -78,7 +79,7 @@ RSpec.describe Users::RemoveRole, type: :service do
   end
 
   context "when removing a community leader role" do
-    let(:user) { create(:user, :community_leader_level_1) }
+    before { user.add_role(:community_leader_level_1) }
 
     it "removes the role, touches the user, and resaves the user's articles", :aggregate_failures do
       allow(user).to receive(:touch).and_call_original

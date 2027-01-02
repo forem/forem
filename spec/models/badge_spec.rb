@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badge do
-  let(:badge) { create(:badge) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:badge, refind: true) { create(:badge) }
   let(:cache_bust) { instance_double(EdgeCache::Bust) }
 
   describe "validations" do
@@ -18,8 +21,7 @@ RSpec.describe Badge do
       it { is_expected.to validate_uniqueness_of(:title) }
 
       it "validates uniqueness of slug" do
-        create(:badge, slug: "unique-slug")
-        duplicate = build(:badge, slug: "unique-slug")
+        duplicate = build(:badge, slug: badge.slug)
         expect(duplicate).not_to be_valid
         expect(duplicate.errors[:slug]).to include("has already been taken")
       end
@@ -40,7 +42,7 @@ RSpec.describe Badge do
 
   describe "#path" do
     it "points at the badge on the badges page, which has a route" do
-      badge = create(:badge, slug: "beloved-comment")
+      badge = build_stubbed(:badge, slug: "beloved-comment")
 
       expect(badge.path).to eq("/badges#beloved-comment")
     end
@@ -76,7 +78,7 @@ RSpec.describe Badge do
     end
 
     it "allows updating title without altering the existing slug" do
-      badge = create(:badge, title: "Original Title", slug: "custom-slug")
+      badge.update!(title: "Original Title", slug: "custom-slug")
       badge.update!(title: "Brand New Title")
 
       expect(badge.reload.title).to eq("Brand New Title")
@@ -84,14 +86,14 @@ RSpec.describe Badge do
     end
 
     it "allows updating slug explicitly" do
-      badge = create(:badge, title: "Original Title", slug: "original-slug")
+      badge.update!(title: "Original Title", slug: "original-slug")
       badge.update!(slug: "updated-slug")
 
       expect(badge.reload.slug).to eq("updated-slug")
     end
 
     it "regenerates slug from title when slug is cleared on update" do
-      badge = create(:badge, title: "Original Title", slug: "original-slug")
+      badge.update!(title: "Original Title", slug: "original-slug")
       badge.update!(title: "Regenerated Title", slug: "")
 
       expect(badge.reload.slug).to eq("regenerated-title")

@@ -1,9 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "LeadSubmissions" do
-  let(:organization) { create(:organization) }
-  let(:lead_form) { create(:organization_lead_form, organization: organization) }
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:organization) { create(:organization) }
+  let_it_be(:lead_form, refind: true) { create(:organization_lead_form, organization: organization) }
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
 
   describe "GET /lead_submissions/check" do
     before { sign_in user }
@@ -63,10 +66,12 @@ RSpec.describe "LeadSubmissions" do
       it "treats duplicate submissions as successful when save returns false due to uniqueness validation" do
         existing_submission = create(:lead_submission, organization_lead_form: lead_form, user: user)
 
+        # rubocop:disable RSpec/AnyInstance
         allow_any_instance_of(LeadSubmission).to receive(:save) do |instance|
           instance.errors.add(:user_id, "has already been taken")
           false
         end
+        # rubocop:enable RSpec/AnyInstance
 
         post "/lead_submissions", params: { organization_lead_form_id: lead_form.id }, as: :json
 
@@ -79,7 +84,10 @@ RSpec.describe "LeadSubmissions" do
       it "treats duplicate submissions as successful when ActiveRecord::RecordNotUnique is raised" do
         existing_submission = create(:lead_submission, organization_lead_form: lead_form, user: user)
 
-        allow_any_instance_of(LeadSubmission).to receive(:save).and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
+        # rubocop:disable RSpec/AnyInstance
+        allow_any_instance_of(LeadSubmission).to receive(:save)
+          .and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
+        # rubocop:enable RSpec/AnyInstance
 
         post "/lead_submissions", params: { organization_lead_form_id: lead_form.id }, as: :json
 
@@ -100,7 +108,7 @@ RSpec.describe "LeadSubmissions" do
       end
 
       it "returns 404 for non-existent form" do
-        post "/lead_submissions", params: { organization_lead_form_id: 999999 }, as: :json
+        post "/lead_submissions", params: { organization_lead_form_id: 999_999 }, as: :json
 
         expect(response).to have_http_status(:not_found)
       end

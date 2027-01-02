@@ -1,9 +1,16 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Notifications::NewBadgeAchievement::Send, type: :service do
-  let(:badge) { create(:badge, credits_awarded: 7) }
-  let(:badge_achievement) { create(:badge_achievement, badge: badge) }
-  let(:blank_badge_achievement) { create(:badge_achievement, rewarding_context_message: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile) }
+  let_it_be(:badge) { create(:badge, credits_awarded: 7) }
+  let_it_be(:badge_achievement, refind: true) { create(:badge_achievement, user: user, badge: badge) }
+  let_it_be(:blank_badge) { create(:badge) }
+  let_it_be(:blank_badge_achievement, refind: true) do
+    create(:badge_achievement, user: user, badge: blank_badge, rewarding_context_message: nil)
+  end
 
   def expected_json_data(badge_achievement)
     {
@@ -53,12 +60,21 @@ RSpec.describe Notifications::NewBadgeAchievement::Send, type: :service do
 
   it "matches legacy Notification.create json_data and duplicate handling under UTC", :aggregate_failures do
     Time.use_zone("UTC") do
-      allow(Notifications).to receive(:badge_achievement_insert_sql).and_call_original
+      generated = []
+      allow(Notifications).to receive(:badge_achievement_insert_sql).and_wrap_original do |original, **kwargs|
+        sql = original.call(**kwargs)
+        generated << sql
+        sql
+      end
+      allow(Notification).to receive(:create).and_call_original
+
       native = described_class.call(badge_achievement)
-      expect(Notifications).to have_received(:badge_achievement_insert_sql)
+      expect(generated).to contain_exactly(a_kind_of(String))
+      expect(Notification).not_to have_received(:create)
       expect(native).to be_persisted
 
       duplicate = described_class.call(badge_achievement)
+      expect(generated).to contain_exactly(a_kind_of(String), a_kind_of(String))
       expect(duplicate).not_to be_persisted
 
       Notification.delete_all

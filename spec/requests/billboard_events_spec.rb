@@ -1,10 +1,14 @@
 # spec/requests/billboard_events_spec.rb
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe "BillboardEvents" do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:billboard) { create(:billboard, name: "test", organization: nil) }
   let(:article_id) { 42 }
-  let(:billboard) { create(:billboard, name: "test", organization: nil) }
 
   before do
     # Stub out session_current_user_id and geolocation lazily so pure middleware specs avoid DB setup
@@ -196,7 +200,6 @@ RSpec.describe "BillboardEvents" do
       expect(response).to have_http_status(:ok)
       expect(click_event.reload.seconds_visible).to eq(10)
 
-      other_user = create(:user, :without_profile, profile_image: nil)
       other_event = create(:billboard_event, billboard: billboard, category: "impression",
                                              user: other_user, seconds_visible: 10)
       other_event.update_column(:updated_at, 10.seconds.ago)

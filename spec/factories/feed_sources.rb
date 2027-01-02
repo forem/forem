@@ -6,9 +6,10 @@ FactoryBot.define do
 
     trait :with_organization do
       organization
-      after(:build) do |source|
-        unless OrganizationMembership.exists?(user_id: source.user_id, organization_id: source.organization_id)
-          create(:organization_membership, user: source.user, organization: source.organization,
+      before(:create) do |source|
+        if source.user_id.present? && source.organization_id.present? &&
+            !OrganizationMembership.exists?(user_id: source.user_id, organization_id: source.organization_id)
+          create(:organization_membership, user_id: source.user_id, organization_id: source.organization_id,
                                            type_of_user: "admin")
         end
       end
@@ -16,13 +17,13 @@ FactoryBot.define do
 
     trait :with_author do
       with_organization
-      after(:build) do |source|
-        author = create(:user)
-        unless OrganizationMembership.exists?(user_id: author.id, organization_id: source.organization_id)
-          create(:organization_membership, user: author, organization: source.organization,
+      author factory: :user
+      before(:create) do |source|
+        if source.author_user_id.present? && source.organization_id.present? &&
+            !OrganizationMembership.exists?(user_id: source.author_user_id, organization_id: source.organization_id)
+          create(:organization_membership, user_id: source.author_user_id, organization_id: source.organization_id,
                                            type_of_user: "member")
         end
-        source.author_user_id = author.id
       end
     end
 

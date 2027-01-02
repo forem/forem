@@ -1,20 +1,33 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Articles::LabelCleanupWorker, type: :worker do
-  let(:worker) { described_class.new }
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
+  before_all { RequestStore.clear! }
 
-  def create_cleanup_article(published_at:, **attributes)
-    article = create(
-      :article,
-      user: user,
-      published: true,
-      automod_label: "no_moderation_label",
-      with_tags: false,
-      **attributes,
-    )
-    article.update_columns(published_at: published_at)
-    article
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+
+  let(:worker) { described_class.new }
+
+  def create_cleanup_article(published_at:, automod_label: "no_moderation_label", score: 0, published: true)
+    now = Time.current.utc
+    token = SecureRandom.hex(6)
+    slug = "cleanup-article-#{token}"
+    id = Article.insert!(
+      {
+        user_id: user.id,
+        title: "Cleanup Article #{token}",
+        slug: slug,
+        path: "/#{user.username}/#{slug}",
+        published: published,
+        published_at: published_at,
+        automod_label: Article.automod_labels.fetch(automod_label.to_s),
+        score: score,
+        created_at: now,
+        updated_at: now
+      },
+      returning: %i[id],
+    ).rows.first.first
+    Article.find(id)
   end
 
   def perform_cleanup

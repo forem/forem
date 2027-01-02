@@ -1,21 +1,23 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Follows::CheckCached, type: :service do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:tag) { create(:tag) }
 
   it "checks if following a thing and returns true if they are" do
-    user2 = create(:user)
-    user.follow(user2)
-    expect(described_class.call(user, "User", user2.id)).to be(true)
+    user.follow(other_user)
+    expect(described_class.call(user, "User", other_user.id)).to be(true)
   end
 
   it "checks if following a thing and returns false if they are not" do
-    user2 = create(:user)
-    expect(described_class.call(user, "User", user2.id)).to be(false)
+    expect(described_class.call(user, "User", other_user.id)).to be(false)
   end
 
   it "checks tag follows" do
-    tag = create(:tag)
     user.follow(tag)
     expect(described_class.call(user, "Tag", tag.id)).to be(true)
   end
@@ -25,20 +27,22 @@ RSpec.describe Follows::CheckCached, type: :service do
   end
 
   it "loads only the followable's id" do
-    user2 = create(:user)
+    follower = user
+    followable_id = other_user.id
     queries = []
     callback = ->(*, payload) { queries << payload[:sql] }
     ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
-      described_class.call(user, "User", user2.id)
+      described_class.call(follower, "User", followable_id)
     end
     expect(queries).to include(a_string_including('SELECT "users"."id" FROM "users"'))
     expect(queries).not_to include(a_string_including('SELECT "users".* FROM "users"'))
   end
 
   describe ".read_multi" do
+    let_it_be(:not_followed) { create(:user, :without_profile, profile_image: nil) }
+
     let(:cache) { ActiveSupport::Cache::MemoryStore.new }
-    let(:followed) { create(:user) }
-    let(:not_followed) { create(:user) }
+    let(:followed) { other_user }
     let(:checks) { [[user, "User", followed.id], [user, "User", not_followed.id], [nil, "User", followed.id]] }
 
     before do
@@ -79,9 +83,10 @@ RSpec.describe Follows::CheckCached, type: :service do
   end
 
   describe ".fill_followable_misses" do
+    let_it_be(:unfollowed_tag) { create(:tag) }
+
     let(:cache) { ActiveSupport::Cache::MemoryStore.new }
-    let(:followed_tag) { create(:tag) }
-    let(:unfollowed_tag) { create(:tag) }
+    let(:followed_tag) { tag }
 
     before do
       allow(Rails).to receive(:cache).and_return(cache)

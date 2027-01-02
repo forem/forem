@@ -1,7 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::ArticleSummaryGenerator, type: :service do
-  let(:article) { create(:article) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, with_tags: false, with_main_image: false) }
   let(:ai_client) { instance_double(Ai::Base) }
   let(:generator) { described_class.new(article) }
 

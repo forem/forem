@@ -1,9 +1,20 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe TagAdjustmentCreationService, type: :service do
-  let(:user) { create(:user) }
-  let(:article) { create(:article, tags: tag.name) }
-  let(:tag) { create(:tag) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:tag) { create(:tag) }
+  let_it_be(:user) do
+    create(:user, :without_profile, profile_image: nil).tap { |u| u.add_role(:tag_moderator, tag) }
+  end
+  let_it_be(:author) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: author, tags: tag.name, with_main_image: false) }
+  let_it_be(:mascot_account) { create(:user, :without_profile, profile_image: nil) }
+
+  before do
+    allow(User).to receive(:mascot_account).and_return(mascot_account)
+  end
 
   def create_service(type)
     described_class.new(
@@ -13,13 +24,6 @@ RSpec.describe TagAdjustmentCreationService, type: :service do
       tag_name: tag.name,
       article_id: article.id,
     )
-  end
-
-  let(:mascot_account) { create(:user) }
-
-  before do
-    user.add_role(:tag_moderator, tag)
-    allow(User).to receive(:mascot_account).and_return(mascot_account)
   end
 
   describe "creates tag adjustment" do

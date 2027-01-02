@@ -1,8 +1,11 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
-RSpec.describe PollTextResponse, type: :model do
-  let(:poll) { create(:poll, :text_input) }
-  let(:user) { create(:user) }
+RSpec.describe PollTextResponse do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:poll) { create(:poll, :text_input) }
+  let_it_be(:user) { create(:user) }
   let(:poll_text_response) { build(:poll_text_response, poll: poll, user: user) }
 
   describe "validations" do

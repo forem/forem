@@ -1,21 +1,33 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Events::SendNotificationsWorker, type: :worker do
   describe "#perform" do
-    let(:user) { create(:user) }
+    before_all { RequestStore.clear! }
 
-    context "for 1-day-before notifications" do
+    let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+    let_it_be(:event, refind: true) { create(:event, start_time: 23.hours.from_now + 30.minutes) }
+    let_it_be(:signup, refind: true) { create(:event_signup, user: user, event: event) }
+
+    def configure_signup(start_time:, notified_1_day_before:, notified_1_hour_before:)
+      event.update_column(:start_time, start_time)
+      signup.update_columns(
+        notified_1_day_before: notified_1_day_before,
+        notified_1_hour_before: notified_1_hour_before,
+      )
+    end
+
+    context "when sending 1-day-before notifications" do
       it "sends a notification to a user signed up for an event starting in 23.5 hours" do
-        event = create(:event, start_time: 23.hours.from_now + 30.minutes)
-        # Using build/save to ensure callback runs normally
-        signup = build(:event_signup, user: user, event: event)
-        signup.save!
-        # Reset the flag because save! might set it to true if time is close. Let's force it to false to test the worker.
-        signup.update_columns(notified_1_day_before: false, notified_1_hour_before: false)
+        configure_signup(
+          start_time: 23.hours.from_now + 30.minutes,
+          notified_1_day_before: false,
+          notified_1_hour_before: false,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.to change(Notification, :count).by(1)
+        end.to change(Notification, :count).by(1)
 
         notification = Notification.last
         expect(notification.user_id).to eq(user.id)
@@ -27,40 +39,44 @@ RSpec.describe Events::SendNotificationsWorker, type: :worker do
       end
 
       it "does not send a notification if already notified" do
-        event = create(:event, start_time: 23.hours.from_now)
-        signup = create(:event_signup, user: user, event: event)
-        signup.update_columns(notified_1_day_before: true, notified_1_hour_before: false)
+        configure_signup(
+          start_time: 23.hours.from_now,
+          notified_1_day_before: true,
+          notified_1_hour_before: false,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.not_to change(Notification, :count)
+        end.not_to change(Notification, :count)
       end
 
       it "does not send a 1-day notification if event starts in less than 1 hour" do
-        event = create(:event, start_time: 30.minutes.from_now)
-        signup = build(:event_signup, user: user, event: event)
-        signup.save!
-        signup.update_columns(notified_1_day_before: false, notified_1_hour_before: false)
+        configure_signup(
+          start_time: 30.minutes.from_now,
+          notified_1_day_before: false,
+          notified_1_hour_before: false,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.to change(Notification, :count).by(1) # It should send the 1-hour one instead!
+        end.to change(Notification, :count).by(1) # It should send the 1-hour one instead!
 
         expect(signup.reload.notified_1_day_before).to be(false)
         expect(signup.reload.notified_1_hour_before).to be(true)
       end
     end
 
-    context "for 1-hour-before notifications" do
+    context "when sending 1-hour-before notifications" do
       it "sends a notification to a user signed up for an event starting in 30 minutes" do
-        event = create(:event, start_time: 30.minutes.from_now)
-        signup = build(:event_signup, user: user, event: event)
-        signup.save!
-        signup.update_columns(notified_1_day_before: true, notified_1_hour_before: false)
+        configure_signup(
+          start_time: 30.minutes.from_now,
+          notified_1_day_before: true,
+          notified_1_hour_before: false,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.to change(Notification, :count).by(1)
+        end.to change(Notification, :count).by(1)
 
         notification = Notification.last
         expect(notification.user_id).to eq(user.id)
@@ -72,24 +88,27 @@ RSpec.describe Events::SendNotificationsWorker, type: :worker do
       end
 
       it "does not send a notification if already notified" do
-        event = create(:event, start_time: 30.minutes.from_now)
-        signup = create(:event_signup, user: user, event: event)
-        signup.update_columns(notified_1_day_before: true, notified_1_hour_before: true)
+        configure_signup(
+          start_time: 30.minutes.from_now,
+          notified_1_day_before: true,
+          notified_1_hour_before: true,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.not_to change(Notification, :count)
+        end.not_to change(Notification, :count)
       end
 
       it "does not send if event has already started" do
-        event = create(:event, start_time: 30.minutes.ago)
-        signup = build(:event_signup, user: user, event: event)
-        signup.save!
-        signup.update_columns(notified_1_day_before: true, notified_1_hour_before: false)
+        configure_signup(
+          start_time: 30.minutes.ago,
+          notified_1_day_before: true,
+          notified_1_hour_before: false,
+        )
 
-        expect {
+        expect do
           described_class.new.perform
-        }.not_to change(Notification, :count)
+        end.not_to change(Notification, :count)
       end
     end
   end

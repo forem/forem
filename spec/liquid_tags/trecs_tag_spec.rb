@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe TrecsTag, type: :liquid_tag do
-  let(:article) { create(:article) }
-  let(:user) { create(:user) }
+  let(:user) { build_stubbed(:user, profile_image: nil) }
+  let(:article) { build_stubbed(:article, user: user, with_tags: false, with_main_image: false) }
   let(:parse_context) { { source: article, user: user } }
   let(:id) { "9f66b056-dee1-460b-a2a0-fb45df6461d2" }
   let(:watch_url) { "https://trecs.run/watch/#{id}" }

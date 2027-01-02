@@ -1,6 +1,6 @@
 FactoryBot.define do
   factory :article_notice do
-    association :article, strategy: :create
+    article
 
     body_markdown { "This post has been updated." }
     placement { "body" }

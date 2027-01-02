@@ -1,11 +1,14 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe ReCaptcha::CheckEnabled do
-  let(:admin) { create(:user, :super_admin) }
-  let(:older_user) { create(:user, created_at: 3.months.ago) }
-  let(:trusted_user) { create(:user, :trusted) }
-  let(:vomited_user) do
-    user = create(:user, created_at: 3.months.ago)
+  before_all { RequestStore.clear! }
+
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:older_user, refind: true) { create(:user, :without_profile, profile_image: nil, created_at: 3.months.ago) }
+  let_it_be(:trusted_user) { create(:user, :trusted, :without_profile, profile_image: nil) }
+  let_it_be(:vomited_user) do
+    user = create(:user, :without_profile, profile_image: nil, created_at: 3.months.ago)
     create(:vomit_reaction, category: "vomit", reactable: user, user: trusted_user, status: "confirmed")
     user
   end

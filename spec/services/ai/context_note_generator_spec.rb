@@ -1,10 +1,13 @@
-require 'rails_helper'
+require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 # Specs for the Ai::ContextNoteGenerator service
 RSpec.describe Ai::ContextNoteGenerator, type: :service do
+  before_all { RequestStore.clear! }
+
   # Using factories to create test data for an article and a tag
-  let(:article) { create(:article, title: "The Future of AI") }
-  let(:tag) { create(:tag, context_note_instructions: "Summarize the key points of the article.") }
+  let_it_be(:article, refind: true) { create(:article, title: "The Future of AI") }
+  let_it_be(:tag, refind: true) { create(:tag, context_note_instructions: "Summarize the key points of the article.") }
   let(:generator) { described_class.new(article, tag) }
 
   # Mocking the AI client to avoid actual API calls during tests
@@ -23,13 +26,14 @@ RSpec.describe Ai::ContextNoteGenerator, type: :service do
   describe "#call" do
     context "when all data is valid" do
       it "creates a context note with the AI response" do
-        # We expect ContextNote.create! to be called once
-        expect(ContextNote).to receive(:create!).with(
+        allow(ContextNote).to receive(:create!)
+        generator.call
+        expect(ContextNote).to have_received(:create!).with(
           body_markdown: ai_response,
           article: article,
-          tag: tag
+          tag: tag,
         )
-        generator.call
+        expect(ContextNote).to have_received(:create!).once
       end
 
       it "returns the created context note" do
@@ -43,15 +47,16 @@ RSpec.describe Ai::ContextNoteGenerator, type: :service do
     context "when the AI response is invalid" do
       it "does not create a context note if response is 'INVALID'" do
         allow(ai_client_double).to receive(:call).and_return("INVALID")
-        # We expect ContextNote.create! not to be called
-        expect(ContextNote).not_to receive(:create!)
+        allow(ContextNote).to receive(:create!)
         generator.call
+        expect(ContextNote).not_to have_received(:create!)
       end
 
       it "does not create a context note if response is blank" do
         allow(ai_client_double).to receive(:call).and_return("   ")
-        expect(ContextNote).not_to receive(:create!)
+        allow(ContextNote).to receive(:create!)
         generator.call
+        expect(ContextNote).not_to have_received(:create!)
       end
     end
 
@@ -78,11 +83,11 @@ RSpec.describe Ai::ContextNoteGenerator, type: :service do
         # Forcing the AI client to raise a StandardError
         error = StandardError.new("AI service is down")
         allow(ai_client_double).to receive(:call).and_raise(error)
+        allow(Rails.logger).to receive(:error)
 
-        # We expect the Rails logger to receive the error message
-        expect(Rails.logger).to receive(:error).with("Context Note Generation failed: #{error}")
         # The call should not re-raise the error
         expect { generator.call }.not_to raise_error
+        expect(Rails.logger).to have_received(:error).with("Context Note Generation failed: #{error}")
       end
     end
   end

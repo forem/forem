@@ -1,19 +1,32 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Badges::AwardCommunityFavorite, type: :service do
   subject(:award) { described_class.call(favoritable: article, favoriter: leader) }
 
-  let(:leader) { create(:user, :without_profile, :community_leader_level_1, profile_image: nil) }
-  let(:author) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:leader, refind: true) do
+    create(:user, :without_profile, :community_leader_level_1, profile_image: nil)
+  end
+  let_it_be(:author, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) do
     create(:article, user: author, favorited_by_user_id: leader.id, favorited_at: Time.current,
                      with_tags: false, with_main_image: false)
   end
 
   def create_milestone_badge(milestone)
-    create(:badge,
-           title: "Community Favorite - #{milestone} Gems",
-           allow_multiple_awards: false)
+    now = Time.current
+    Badge.insert_all!(
+      [{
+        title: "Community Favorite - #{milestone} Gems",
+        slug: "community-favorite-#{milestone}-gems",
+        description: "Awarded for reaching #{milestone} community favorite gems",
+        allow_multiple_awards: false,
+        created_at: now,
+        updated_at: now
+      }],
+    )
   end
 
   def insert_favorited_articles(count)
@@ -131,7 +144,17 @@ RSpec.describe Badges::AwardCommunityFavorite, type: :service do
 
   context "when badge has fallback slug without -gems (e.g. community-favorite-2)" do
     before do
-      create(:badge, title: "Community Favorite 2", slug: "community-favorite-2")
+      now = Time.current
+      Badge.insert_all!(
+        [{
+          title: "Community Favorite 2",
+          slug: "community-favorite-2",
+          description: "Fallback slug community favorite badge",
+          allow_multiple_awards: false,
+          created_at: now,
+          updated_at: now
+        }],
+      )
       insert_favorited_articles(1)
     end
 

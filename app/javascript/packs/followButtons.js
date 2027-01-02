@@ -473,12 +473,17 @@ function initializeNonBulkFollowButtons() {
 
   if (document.body.getAttribute('data-user-status') === 'logged-out') {
     nonBulkFollowButtons.forEach((button) => {
+      button.dataset.fetched = 'logged-out';
       const { info } = button.dataset;
       const { className, name } = JSON.parse(info);
       addAriaLabelToButton({ button, followType: className, followName: name });
     });
     return;
   }
+
+  nonBulkFollowButtons.forEach((button) => {
+    button.dataset.fetched = 'pending';
+  });
 
   waitOnBaseData().then(() => {
     const userLoggedIn =
@@ -498,6 +503,7 @@ function initializeNonBulkFollowButtons() {
       const { className, name } = buttonInfo;
       addAriaLabelToButton({ button, followType: className, followName: name });
       if (user === null) {
+        button.dataset.fetched = 'logged-out';
         return; // No need to fetch the status if the user is logged out
       }
       if (className === 'Tag' && user) {
@@ -524,12 +530,15 @@ const setupFollowFunctionality = () => {
   }
 
   observer = new MutationObserver((mutationsList) => {
-    mutationsList.forEach((mutation) => {
-      if (mutation.type === 'childList') {
-        initializeBulkFollowButtons();
-        initializeNonBulkFollowButtons();
-      }
-    });
+    if (
+      mutationsList.some(
+        (mutation) =>
+          mutation.type === 'childList' && mutation.addedNodes.length > 0,
+      )
+    ) {
+      initializeBulkFollowButtons();
+      initializeNonBulkFollowButtons();
+    }
   });
 
   document

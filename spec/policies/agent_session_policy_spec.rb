@@ -1,10 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe AgentSessionPolicy do
-  let(:user) { create(:user) }
-  let(:other_user) { create(:user) }
-  let(:admin) { create(:user, :super_admin) }
-  let(:curated_data) do
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:other_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:admin) { create(:user, :super_admin, :without_profile, profile_image: nil) }
+  let_it_be(:curated_data) do
     {
       "messages" => [
         { "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] },
@@ -12,13 +15,16 @@ RSpec.describe AgentSessionPolicy do
       "metadata" => { "tool_name" => "claude_code", "total_messages" => 1 }
     }
   end
-  let(:agent_session) do
+  let_it_be(:agent_session) do
     AgentSession.create!(user: user, title: "Test", tool_name: "claude_code", curated_data: curated_data)
   end
 
   describe "#show?" do
     context "when session is published" do
-      before { agent_session.update!(published: true) }
+      let_it_be(:agent_session) do
+        AgentSession.create!(user: user, title: "Test", tool_name: "claude_code", curated_data: curated_data,
+                             published: true)
+      end
 
       it "allows nil user (public)" do
         policy = described_class.new(nil, agent_session)

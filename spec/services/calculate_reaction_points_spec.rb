@@ -1,8 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe CalculateReactionPoints, type: :service do
-  let(:user) { create(:user, registered_at: 20.days.ago) }
-  let(:article) { create(:article, user: user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil, registered_at: 20.days.ago) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:second_user) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:second_article) { create(:article, user: second_user, with_tags: false, with_main_image: false) }
   let(:reaction) { build(:reaction, reactable: article, user: user) }
   let(:calculated_points) { described_class.call(reaction) }
 
@@ -12,7 +17,7 @@ RSpec.describe CalculateReactionPoints, type: :service do
   end
 
   context "when reaction is to comment on author's post" do
-    let(:comment) { build(:comment, commentable: article) }
+    let(:comment) { build(:comment, commentable: article, user: second_user) }
     let(:reaction) { build(:reaction, reactable: comment, user: user) }
 
     it "assigns extra 5 points" do
@@ -20,9 +25,7 @@ RSpec.describe CalculateReactionPoints, type: :service do
     end
 
     it "does not extra 5 points if comment from other author" do
-      second_user = create(:user)
-      second_article = create(:article, user: second_user)
-      comment = create(:comment, commentable: second_article)
+      comment = create(:comment, commentable: second_article, user: second_user)
       comment_reaction = create(:reaction, reactable: comment, user: user)
       expect(comment_reaction.points).to eq(1)
     end
@@ -35,7 +38,9 @@ RSpec.describe CalculateReactionPoints, type: :service do
   end
 
   context "when newish user" do
-    let(:newish_user) { create(:user, registered_at: 3.days.ago) }
+    let_it_be(:newish_user, refind: true) do
+      create(:user, :without_profile, profile_image: nil, registered_at: 3.days.ago)
+    end
     let(:reaction) { build(:reaction, reactable: article, user: newish_user) }
 
     it "assigns fractional points to new users on create" do

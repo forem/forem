@@ -1,7 +1,10 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Ai::EditorHelperService do
-  let(:user) { create(:user) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
   let(:service) { described_class.new(user) }
 
   describe "#prompt" do
@@ -395,7 +398,7 @@ RSpec.describe Ai::EditorHelperService do
     end
 
     it "diagnoses invalid cover video URLs, duplicate canonical URLs, and blocked data URIs" do
-      existing = create(:article, published: true)
+      existing = create(:article, user: user, published: true, with_tags: false, with_main_image: false)
       existing.update_column(:canonical_url, "https://example.com/taken-post")
 
       article_state = {

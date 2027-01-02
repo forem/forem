@@ -10,7 +10,7 @@ require_relative "forem_native/builder"
 # (`forem_native/{arm64-darwin,x86_64-darwin,x86_64-linux,aarch64-linux}/forem_native.{so,bundle}`),
 # and automatically compiles via `cargo` on first load if neither is staged yet.
 module ForemNative
-  LATEST_NATIVE_SYMBOL = :ssr_render_user_profile_page
+  LATEST_NATIVE_SYMBOL = :serialize_homepage_articles_v2_json
 
   # Lightweight wrapper for JSON already serialized by a ForemNative streaming kernel
   # so helpers like `ApplicationHelper#structured_data_json` can emit it verbatim without
@@ -2168,13 +2168,13 @@ module ForemNative
       reaction_counts_lens,
       config
     )
-      return unless Native.respond_to?(:serialize_homepage_articles_json)
+      return unless Native.respond_to?(:serialize_homepage_articles_v2_json)
       return unless articles_flat.is_a?(Array) && users_flat.is_a?(Array) &&
         orgs_flat.is_a?(Array) && flare_tags_flat.is_a?(Array) &&
         reaction_categories_flat.is_a?(Array) && reaction_counts_flat.is_a?(Array) &&
         reaction_counts_lens.is_a?(Array) && config.is_a?(Array)
 
-      Native.serialize_homepage_articles_json(
+      Native.serialize_homepage_articles_v2_json(
         articles_flat,
         users_flat,
         orgs_flat,

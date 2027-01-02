@@ -1,41 +1,33 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe TagModerators::Add, type: :service do
-  let(:user) { create(:user) }
-  let(:tag) { create(:tag) }
+  let_it_be(:user, refind: true) do
+    RequestStore.clear!
+    create(:user)
+  end
+  let_it_be(:tag, refind: true) { create(:tag) }
 
-  it "adds tag moderator role" do
-    described_class.call(user.id, tag.id)
+  it "adds tag moderator role, updates notification settings, grants trusted role, touches tag, and returns success",
+     :aggregate_failures do
+    allow(TagModerators::AddTrustedRole).to receive(:call).and_call_original
+    tag.update_columns(updated_at: 1.day.ago)
+    result = nil
+
+    expect do
+      result = described_class.call(user.id, tag.id)
+    end.to(change { tag.reload.updated_at })
+
+    expect(result.success?).to be true
     expect(user.tag_moderator?(tag: tag)).to be true
-  end
-
-  it "updates user's email_tag_mod_newsletter" do
-    described_class.call(user.id, tag.id)
     expect(user.reload.notification_setting.email_tag_mod_newsletter?).to be true
-  end
-
-  it "calls Moderators::AddTrustedRole" do
-    allow(TagModerators::AddTrustedRole).to receive(:call)
-    described_class.call(user.id, tag.id)
     expect(TagModerators::AddTrustedRole).to have_received(:call).with(user)
   end
 
   it "autosupports tag" do
-    unsupported_tag = create(:tag, supported: false)
-    described_class.call(user.id, unsupported_tag.id)
-    expect(unsupported_tag.reload.supported?).to be true
-  end
-
-  it "touches the tag to bust caches" do
-    tag.update_columns(updated_at: 1.day.ago)
-    expect do
-      described_class.call(user.id, tag.id)
-    end.to(change { tag.reload.updated_at })
-  end
-
-  it "returns success when needed" do
-    result = described_class.call(user.id, tag.id)
-    expect(result.success?).to be true
+    tag.update!(supported: false)
+    described_class.call(user.id, tag.id)
+    expect(tag.reload.supported?).to be true
   end
 
   it "returns error when notification setting is not updated" do

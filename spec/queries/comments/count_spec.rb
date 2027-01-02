@@ -1,8 +1,12 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe Comments::Count do
-  let(:user) { create(:user, :without_profile, profile_image: nil) }
-  let(:article) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  before_all { RequestStore.clear! }
+
+  let_it_be(:user, refind: true) { create(:user, :without_profile, profile_image: nil) }
+  let_it_be(:article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
+  let_it_be(:other_article, refind: true) { create(:article, user: user, with_tags: false, with_main_image: false) }
 
   def insert_comment(commentable: article, parent: nil, ancestry: nil, score: 0, deleted: false,
                      processed_html: "<p>Comment</p>")
@@ -53,16 +57,15 @@ RSpec.describe Comments::Count do
 
     expect(described_class.new(article).call).to eq(4)
 
-    article2 = create(:article, user: user, with_tags: false, with_main_image: false)
-    root = insert_comment(commentable: article2)
-    insert_comment(commentable: article2)
-    low_child = insert_comment(commentable: article2, parent: root, score: -401)
-    insert_comment(commentable: article2, parent: low_child, score: 10)
+    root = insert_comment(commentable: other_article)
+    insert_comment(commentable: other_article)
+    low_child = insert_comment(commentable: other_article, parent: root, score: -401)
+    insert_comment(commentable: other_article, parent: low_child, score: 10)
 
-    expect(described_class.new(article2).call).to eq(4)
+    expect(described_class.new(other_article).call).to eq(4)
 
     root.update_column(:score, -500)
-    expect(described_class.call(article2, recalculate: true)).to eq(4)
+    expect(described_class.call(other_article, recalculate: true)).to eq(4)
   end
 
   it "handles low-quality comments with and without links and replies", :aggregate_failures do
@@ -114,7 +117,6 @@ RSpec.describe Comments::Count do
         deleted: deleted_choices.sample,
       )
     end
-    other_article = create(:article, user: user, with_tags: false, with_main_image: false)
     insert_comment(commentable: other_article, ancestry: comment.id.to_s)
 
     legacy_hidden = Comment.count_by_sql(Comment.sanitize_sql([<<~SQL.squish, Comment::HIDE_THRESHOLD, article.id]))
