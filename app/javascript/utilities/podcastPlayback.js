@@ -215,13 +215,30 @@ export function initializePodcastPlayback() {
     }
     saveMediaState(currentState);
 
+    // Setting AVPlayer.rate starts playback on iOS, even while paused.
+    if (deviceType !== 'iOS' || currentState.playing) {
+      setPlaybackRate(audio, currentState.playbackRate);
+    }
+  }
+
+  function setPlaybackRate(audio, rate) {
     if (window.Forem.Runtime.podcastMessage) {
       window.Forem.Runtime.podcastMessage({
         action: 'rate',
-        rate: currentState.playbackRate.toString(),
+        rate: rate.toString(),
       });
     } else {
-      audio.playbackRate = currentState.playbackRate;
+      audio.playbackRate = rate;
+    }
+  }
+
+  function restorePlaybackRate(audio) {
+    // The saved player markup retains the selected speed, but a new audio element starts at 1x.
+    const savedSpeed = Number(
+      getById('audiocontent').querySelector('#speed')?.dataset.speed,
+    );
+    if ([0.5, 1, 1.5, 2].includes(savedSpeed)) {
+      setPlaybackRate(audio, savedSpeed);
     }
   }
 
@@ -263,6 +280,8 @@ export function initializePodcastPlayback() {
           url: audio.getElementsByTagName('source')[0].src,
           seconds: currentState.currentTime.toString(),
         });
+        // Set the rate after seeking so iOS starts at the saved position.
+        restorePlaybackRate(audio);
         setPlaying(true);
         resolve();
       } else {
@@ -537,6 +556,12 @@ export function initializePodcastPlayback() {
       audio.currentTime = currentState.currentTime || 0;
     }
     loadAudio(audio);
+    if (
+      deviceType === 'web' ||
+      (deviceType === 'Android' && !currentState.playing)
+    ) {
+      restorePlaybackRate(audio);
+    }
     if (currentState.playing) {
       playAudio(audio).catch(() => {
         pausePodcastBar();
