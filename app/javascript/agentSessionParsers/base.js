@@ -52,16 +52,29 @@ export function parseJsonlLines(content) {
   return records;
 }
 
+// Per-parse index of assistant tool_call blocks still waiting for output, in
+// message order: attaching a result must not rescan every message every time.
+const pendingToolCalls = new WeakMap();
+
 export function attachOutputToToolCall(messages, output, predicate) {
-  for (const m of messages) {
+  let state = pendingToolCalls.get(messages);
+  if (!state) {
+    state = { scanned: 0, blocks: [] };
+    pendingToolCalls.set(messages, state);
+  }
+  for (; state.scanned < messages.length; state.scanned++) {
+    const m = messages[state.scanned];
     if (m.role !== 'assistant') continue;
     const content = m.content;
     if (!content) continue;
     for (const b of content) {
-      if (b.type !== 'tool_call' || b.output != null) continue;
-      if (predicate && !predicate(b)) continue;
-      b.output = output;
-      return;
+      if (b.type === 'tool_call' && b.output == null) state.blocks.push(b);
     }
   }
+  const index = state.blocks.findIndex(
+    (b) => b.output == null && (!predicate || predicate(b))
+  );
+  if (index === -1) return;
+  state.blocks[index].output = output;
+  state.blocks.splice(index, 1);
 }

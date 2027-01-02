@@ -32,7 +32,7 @@ export function parse(rawContent) {
           emitAssistantMessages(msg.content, messages, timestamp, currentModel);
         } else if (role === 'toolResult') {
           const output = extractTextContent(msg.content);
-          if (output) {
+          if (output != null) {
             attachOutputToToolCall(messages, truncateOutput(output), msg.toolCallId
               ? (b) => b.tool_call_id === msg.toolCallId
               : undefined);

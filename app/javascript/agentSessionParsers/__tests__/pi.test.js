@@ -125,6 +125,29 @@ describe('pi parser', () => {
     expect(result.messages).toHaveLength(1);
   });
 
+  it('attaches an empty tool result', () => {
+    const input = [
+      makeMessage('assistant', [
+        { type: 'toolCall', id: 'call_a', name: 'read', arguments: { path: 'a.txt' } },
+      ]),
+      JSON.stringify({
+        type: 'message',
+        message: {
+          role: 'toolResult',
+          toolCallId: 'call_a',
+          toolName: 'read',
+          content: [{ type: 'text', text: '' }],
+        },
+        timestamp: '2025-01-01T00:00:00Z',
+      }),
+    ].join('\n');
+    const result = parse(input);
+    const blocks = result.messages.flatMap(m => m.content)
+      .filter(c => c.type === 'tool_call');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].output).toBe('');
+  });
+
   it('attaches tool results by toolCallId when they arrive out of order', () => {
     const toolResult = (toolCallId, text) => JSON.stringify({
       type: 'message',
