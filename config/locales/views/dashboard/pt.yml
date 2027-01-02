@@ -8,6 +8,8 @@ pt:
       load_more: "Carregar mais"
       load_more_error: "Não foi possível carregar mais itens."
       retry_counts: "Recarregar totais"
+      refresh_list: "Atualizar lista"
+      refresh_list_message: "A lista pode ter mudado. Atualize-a para continuar."
       number_format:
         separator: ","
         delimiter: "."

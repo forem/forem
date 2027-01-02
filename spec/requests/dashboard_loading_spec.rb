@@ -228,6 +228,10 @@ RSpec.describe "Dashboard loading" do
       first_batch = follows.reverse.take(2).map { |follow| "follows-#{follow.id}" }
       expect(document.css("#following-wrapper > div").pluck("id")).to eq(first_batch)
       more = document.at_css("[data-dashboard-more] a")["href"]
+      expect(document.at_css("[data-dashboard-more] a")["data-refresh-label"])
+        .to eq(I18n.t("views.dashboard.refresh_list"))
+      expect(document.at_css("[data-dashboard-more] [role='status']")["data-refresh-message"])
+        .to eq(I18n.t("views.dashboard.refresh_list_message"))
       expect(Rack::Utils.parse_query(URI.parse(more).query)).to include("offset" => "2", "per_page" => "2")
       get "#{more}&mode=list"
 

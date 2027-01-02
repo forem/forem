@@ -31,6 +31,7 @@ async function handleClick({ target, currentTarget: list }) {
       : 'follow';
 
   let response;
+  let reloadRequired = false;
   try {
     response = await fetch('/follows', {
       method: 'POST',
@@ -48,7 +49,10 @@ async function handleClick({ target, currentTarget: list }) {
       }),
     });
     if (!response.ok || response.redirected) throw new Error();
-    if (!card.isConnected) return;
+    if (!card.isConnected) {
+      reloadRequired = true;
+      return;
+    }
 
     const neighbor = card.nextElementSibling || card.previousElementSibling;
     const hadFocus = card.contains(document.activeElement);
@@ -81,7 +85,10 @@ async function handleClick({ target, currentTarget: list }) {
       )?.focus();
     }
   } catch {
-    card.removeAttribute('aria-busy');
+    reloadRequired =
+      !response ||
+      response.redirected ||
+      !(response.status >= 400 && response.status < 500);
     if (!card.isConnected) return;
     if (!response) {
       showUserAlertModal(list.dataset.updateError, '', 'OK');
@@ -93,6 +100,10 @@ async function handleClick({ target, currentTarget: list }) {
       action_ing: 'updating',
       action_past: 'updated',
     });
+  } finally {
+    card.removeAttribute('aria-busy');
+    if (reloadRequired) list.dataset.dashboardReloadRequired = 'true';
+    list.dispatchEvent(new CustomEvent('dashboard:tag-action-settled'));
   }
 }
 
