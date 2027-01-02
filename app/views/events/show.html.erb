@@ -28,6 +28,8 @@
           <%= @event.body_html %>
         </div>
 
+        <%= render "chapters", event: @event if stream %>
+
         <% if @event.organization %>
           <a href="<%= @event.organization.path %>" class="profile-card">
             <img src="<%= optimized_image_url(@event.organization.profile_image_url, width: 90, random_fallback: false) %>" alt="<%= @event.organization.name %> Logo" loading="lazy">

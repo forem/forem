@@ -1,0 +1,74 @@
+<% raw_chapters = event.data&.dig("chapters") || event.data&.dig(:chapters)
+   max_chapter_seconds = 86_400
+   valid_chapters = Array(raw_chapters).filter_map do |ch|
+     next unless ch.is_a?(Hash)
+
+     raw_sec = ch.key?("seconds") ? ch["seconds"] : ch[:seconds]
+     sec = case raw_sec
+           when Integer
+             raw_sec
+           when String
+             raw_sec.strip.match?(/\A\d+\z/) ? raw_sec.strip.to_i : nil
+           end
+     next if sec.nil? || sec.negative? || sec > max_chapter_seconds
+
+     title = (ch["title"] || ch[:title]).to_s.strip
+     next if title.blank?
+
+     summary = (ch["summary"] || ch[:summary]).to_s.strip
+     { seconds: sec, title: title, summary: summary }
+   end
+   return if valid_chapters.empty?
+
+   yt_match = event.primary_stream_url.to_s.match(
+     %r{\Ahttps://(?:(?:www\.|m\.)?youtube(?:-nocookie)?\.com/(?:embed/|watch\?(?:[^#]*&)?v=)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[/?&#]|\z)}i,
+   )
+   yt_id = yt_match && yt_match[1] %>
+<section class="event-chapters" aria-labelledby="event-chapters-heading">
+  <h3 id="event-chapters-heading" class="event-chapters__heading"><%= t("views.events.chapters.heading") %></h3>
+  <ol class="event-chapters__list">
+    <% valid_chapters.each do |ch| %>
+      <% sec = ch[:seconds]
+         title = ch[:title]
+         summary = ch[:summary]
+         label = if sec >= 3600
+                   hh, rem = sec.divmod(3600)
+                   mm, ss = rem.divmod(60)
+                   format("%d:%02d:%02d", hh, mm, ss)
+                 else
+                   mm, ss = sec.divmod(60)
+                   format("%02d:%02d", mm, ss)
+                 end %>
+      <li>
+        <% if yt_id %>
+          <a href="https://www.youtube.com/watch?v=<%= yt_id %>&t=<%= sec %>s"
+             class="event-chapter-row"
+             data-seek-seconds="<%= sec %>"
+             data-chapter-label="<%= label %>"
+             data-chapter-title="<%= title %>"
+             aria-label="<%= t("views.events.chapters.jump_to", label: label, title: title) %>"
+             target="_blank"
+             rel="noopener noreferrer">
+            <span class="event-chapter-row__time tabular-nums"><%= label %></span>
+            <span class="event-chapter-row__content">
+              <span class="event-chapter-row__title"><%= title %></span>
+              <% if summary.present? %>
+                <span class="event-chapter-row__summary"><%= summary %></span>
+              <% end %>
+            </span>
+          </a>
+        <% else %>
+          <div class="event-chapter-row">
+            <span class="event-chapter-row__time tabular-nums"><%= label %></span>
+            <span class="event-chapter-row__content">
+              <span class="event-chapter-row__title"><%= title %></span>
+              <% if summary.present? %>
+                <span class="event-chapter-row__summary"><%= summary %></span>
+              <% end %>
+            </span>
+          </div>
+        <% end %>
+      </li>
+    <% end %>
+  </ol>
+</section>

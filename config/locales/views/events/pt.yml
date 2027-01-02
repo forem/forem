@@ -9,6 +9,11 @@ pt:
           one: "%{count} palestra"
           other: "%{count} palestras"
         conference_talks: "Palestras em conferências"
+      chapters:
+        heading: "Capítulos"
+        jump_to: "Ir para %{label}: %{title}"
+        requested_jump_to_chapter: "Salto solicitado para %{label}: %{title}"
+        requested_jump_to_seconds: "Salto solicitado para %{seconds} segundos"
       interest:
         join: Tenho interesse
         joined: Interesse confirmado
