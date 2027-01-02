@@ -123,6 +123,20 @@ describe('githubCopilot parser', () => {
     expect(result.messages).toHaveLength(1);
   });
 
+  it('keeps an empty content field as an empty output', () => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'readFile', arguments: 'true', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', {
+        toolCallId: 'tc1',
+        result: { content: '' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('');
+  });
+
   it('handles detailedContent in tool result', () => {
     const input = [
       makeRecord('assistant.message', {
@@ -136,5 +150,50 @@ describe('githubCopilot parser', () => {
     const result = parse(input);
     // detailedContent takes priority over content
     expect(result.messages[0].content[0].output).toContain('detailed output here');
+  });
+
+  it('falls back to content when detailedContent is empty', () => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'shell', arguments: 'ls', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', {
+        toolCallId: 'tc1',
+        result: { detailedContent: '', content: 'short output' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('short output');
+  });
+
+  it('keeps an empty detailedContent as an empty output', () => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'shell', arguments: 'ls', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', {
+        toolCallId: 'tc1',
+        result: { detailedContent: '' },
+      }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe('');
+  });
+
+  it.each([
+    [{ content: false }, 'false'],
+    [{ content: 0 }, '0'],
+  ])('stringifies falsy non-string content %j', (resultValue, expected) => {
+    const input = [
+      makeRecord('assistant.message', {
+        toolRequests: [{ name: 'shell', arguments: 'ls', toolCallId: 'tc1' }],
+      }),
+      makeRecord('tool.execution_complete', {
+        toolCallId: 'tc1',
+        result: resultValue,
+      }),
+    ].join('\n');
+    const result = parse(input);
+    expect(result.messages[0].content[0].output).toBe(expected);
   });
 });
