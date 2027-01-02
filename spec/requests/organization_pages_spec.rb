@@ -228,6 +228,28 @@ RSpec.describe "Organization Pages Controller Backend Protection" do
       expect(response).to redirect_to(organization_pages_path(organization.slug))
       expect(organization.ordered_pages.ids).to eq([readme_page.id, second_page.id, first_page.id])
     end
+
+    it "keeps the promoted Showcase pinned after deleting earlier pages", :aggregate_failures do
+      first_page.update_column(:position, 1)
+      second_page.update_column(:position, 2)
+      third_page = create(:page, organization: organization, slug: "#{organization.slug}/third",
+                                 template: "full_within_layout", position: 3)
+      fourth_page = create(:page, organization: organization, slug: "#{organization.slug}/fourth",
+                                  template: "full_within_layout", position: 4)
+
+      delete organization_page_path(organization.slug, readme_page)
+      expect(response).to redirect_to(organization_pages_path(organization.slug))
+      delete organization_page_path(organization.slug, first_page)
+      expect(response).to redirect_to(organization_pages_path(organization.slug))
+      expect(organization.main_page).to eq(second_page)
+
+      patch reorder_organization_page_path(organization.slug, fourth_page), params: { direction: "up" }
+
+      expect(response).to redirect_to(organization_pages_path(organization.slug))
+      expect(organization.main_page).to eq(second_page)
+      expect(organization.ordered_pages.ids).to eq([second_page.id, fourth_page.id, third_page.id])
+      expect(organization.ordered_pages.pluck(:position)).to eq([0, 1, 2])
+    end
   end
 
   describe "POST /:slug/settings/pages/preview" do
