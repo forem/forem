@@ -78,6 +78,23 @@ RSpec.describe SegmentedUsers::BulkUpsert, type: :service do
     expect(audience_segment.users).to contain_exactly(real_user)
   end
 
+  it "skips unregistered accounts when registered_only is true and includes them by default", :aggregate_failures do
+    registered_user = users.first
+    unregistered_user = existing_users.first
+    unregistered_user.update_column(:registered, false)
+
+    restricted = described_class.call(audience_segment, user_ids: [registered_user.id, unregistered_user.id],
+                                                        registered_only: true)
+    expect(restricted.succeeded).to contain_exactly(registered_user.id)
+    expect(restricted.failed).to contain_exactly(unregistered_user.id)
+    expect(audience_segment.users).to contain_exactly(registered_user)
+
+    unrestricted = described_class.call(audience_segment, user_ids: [unregistered_user.id])
+    expect(unrestricted.succeeded).to contain_exactly(unregistered_user.id)
+    expect(unrestricted.failed).to be_empty
+    expect(audience_segment.reload.users).to contain_exactly(registered_user, unregistered_user)
+  end
+
   it "returns immediately if the segment is not persisted" do
     audience_segment.destroy
 
