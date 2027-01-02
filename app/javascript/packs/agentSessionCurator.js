@@ -69,6 +69,7 @@
     }
 
     function msgHasRedactions(msg) {
+      if (msg.metadata && msg.metadata.redactions && msg.metadata.redactions.length > 0) return true;
       return (msg.content || []).some(function(b) {
         var text = (b.text || '') + (b.input || '') + (b.output || '');
         return text.indexOf('[REDACTED]') !== -1;

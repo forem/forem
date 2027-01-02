@@ -1,3 +1,5 @@
+import { truncateStr } from './base.js';
+
 const REDACTED_LABEL = '[REDACTED]';
 
 // All 81 patterns ported from Ruby's SensitiveDataScrubber
@@ -59,7 +61,8 @@ const PATTERNS = [
   { name: 'Slack Webhook',
     regex: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/g },
   { name: 'Discord Token',
-    regex: /[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}/g },
+    regex: /[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}/g,
+    discordToken: true },
   { name: 'Twilio API Key',
     regex: /SK[a-f0-9]{32}/g },
   { name: 'SendGrid API Key',
@@ -80,9 +83,10 @@ const PATTERNS = [
 
   // === Database & infrastructure ===
   { name: 'Database URL',
-    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^\s"'`<>]+@[^\s"'`<>]+/g },
+    regex: /(postgres|mysql|mongodb|redis|amqp):\/\/[^ \t\n\r\f\v"'`<>]+@[^ \t\n\r\f\v"'`<>]+/g,
+    databaseUrl: true },
   { name: 'JDBC Connection',
-    regex: /jdbc:[a-z]+:\/\/[^\s"'`<>]+/g },
+    regex: /jdbc:[a-z]+:\/\/[^ \t\n\r\f\v"'`<>]+/g },
   { name: 'Firebase URL',
     regex: /https:\/\/[a-z0-9-]+\.firebaseio\.com/g },
   { name: 'Firebase Key',
@@ -108,7 +112,8 @@ const PATTERNS = [
   { name: 'Basic Auth Header',
     regex: /Basic\s+[A-Za-z0-9+/=]{20,}/g },
   { name: 'JWT Token',
-    regex: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+    regex: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    jwtToken: true },
   { name: 'Hex Secret (32+)',
     regex: /(?:secret|token|key|password|passwd|pwd|api_key|apikey|auth)\s*[=:]\s*["']?[A-Fa-f0-9]{32,}["']?/gi },
   { name: 'Base64 Secret',
@@ -126,6 +131,138 @@ const PATTERNS = [
 ];
 
 const SKIP_IN_TOOL_OUTPUT = new Set(['Home Directory', 'IPv4 Address', 'Email Address']);
+
+// Linear-time Discord token matcher. The regex form backtracks
+// quadratically on long word runs (e.g. repeated 'M') because every
+// candidate start rescans the run. This scanner preserves the regex
+// semantics ([MN] + >=23 alnum + '.' + exactly 6 word chars + '.' +
+// >=27 word chars) in one pass: a failed candidate skips to the end
+// of its first-segment run, since every later start in that run ends
+// at the same dot positions.
+function replaceDiscordTokens(text, onMatch) {
+  if (text.length < 59 || text.indexOf('.') === -1) return text;
+  const isAlnumCode = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+  const isWordCode = (c) => isAlnumCode(c) || c === 95 || c === 45;
+  let result = '';
+  let lastCopied = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== 'M' && text[i] !== 'N') {
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < text.length && isAlnumCode(text.charCodeAt(j))) j += 1;
+    let matchedEnd = 0;
+    if (j - i >= 24 && text[j] === '.') {
+      let k = j + 1;
+      while (k < text.length && isWordCode(text.charCodeAt(k))) k += 1;
+      if (k - (j + 1) === 6 && text[k] === '.') {
+        let m = k + 1;
+        while (m < text.length && isWordCode(text.charCodeAt(m))) m += 1;
+        if (m - (k + 1) >= 27) matchedEnd = m;
+      }
+    }
+    if (matchedEnd > 0) {
+      onMatch();
+      result += text.slice(lastCopied, i) + REDACTED_LABEL;
+      lastCopied = matchedEnd;
+      i = matchedEnd;
+    } else {
+      i = j > i ? j : i + 1;
+    }
+  }
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
+}
+
+// Linear-time Database URL matcher preserving the regex semantics: within
+// each maximal run of non-whitespace/non-quote/non-angle characters, the
+// match (if any) starts at the earliest scheme whose end is before the
+// run's last '@' (with at least one char around it) and extends to the run
+// end. The regex form rescans to the run end from every scheme occurrence.
+const DB_SCHEMES = ['postgres://', 'mysql://', 'mongodb://', 'redis://', 'amqp://'];
+function replaceDatabaseUrls(text, onMatch) {
+  if (text.length < 10 || text.indexOf('@') === -1 || text.indexOf('://') === -1) return text;
+  const isRunCode = (c) =>
+    c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11 &&
+    c !== 34 && c !== 39 && c !== 96 && c !== 60 && c !== 62;
+  let result = '';
+  let lastCopied = 0;
+  let pos = 0;
+  while (pos < text.length) {
+    const sep = text.indexOf('://', pos);
+    if (sep === -1) break;
+    let schemeStart = -1;
+    let schemeLen = 0;
+    for (const scheme of DB_SCHEMES) {
+      const cand = sep - (scheme.length - 3);
+      if (cand >= lastCopied && text.startsWith(scheme, cand)) {
+        schemeStart = cand;
+        schemeLen = scheme.length;
+        break;
+      }
+    }
+    if (schemeStart === -1) {
+      pos = sep + 3;
+      continue;
+    }
+    const afterScheme = schemeStart + schemeLen;
+    let runEnd = afterScheme;
+    while (runEnd < text.length && isRunCode(text.charCodeAt(runEnd))) runEnd += 1;
+    let hasAt = false;
+    for (let k = afterScheme + 1; k < runEnd - 1; k += 1) {
+      if (text.charCodeAt(k) === 64) {
+        hasAt = true;
+        break;
+      }
+    }
+    if (hasAt) {
+      onMatch();
+      result += text.slice(lastCopied, schemeStart) + REDACTED_LABEL;
+      lastCopied = runEnd;
+    }
+    pos = runEnd;
+  }
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
+}
+
+// Linear-time JWT matcher preserving the regex semantics. A failed
+// candidate at an 'eyJ' start shares its first-segment dot and following
+// segments with every later 'eyJ' start in the same word run, so the scan
+// skips to that run's end instead of retrying at each occurrence.
+function replaceJwtTokens(text, onMatch) {
+  if (text.indexOf('eyJ') === -1) return text;
+  const isWordCode = (c) =>
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 45;
+  let result = '';
+  let lastCopied = 0;
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf('eyJ', i);
+    if (start === -1) break;
+    let j = start;
+    while (j < text.length && isWordCode(text.charCodeAt(j))) j += 1;
+    let matchedEnd = 0;
+    if (j - start >= 13 && text[j] === '.' && text.startsWith('eyJ', j + 1)) {
+      let k = j + 1;
+      while (k < text.length && isWordCode(text.charCodeAt(k))) k += 1;
+      if (k - (j + 1) >= 13 && text[k] === '.') {
+        let m = k + 1;
+        while (m < text.length && isWordCode(text.charCodeAt(m))) m += 1;
+        if (m - (k + 1) >= 10) matchedEnd = m;
+      }
+    }
+    if (matchedEnd > 0) {
+      onMatch();
+      result += text.slice(lastCopied, start) + REDACTED_LABEL;
+      lastCopied = matchedEnd;
+      i = matchedEnd;
+    } else {
+      i = j > start ? j : start + 3;
+    }
+  }
+  return lastCopied === 0 ? text : result + text.slice(lastCopied);
+}
 
 export function scrub(normalizedData) {
   const data = deepClone(normalizedData);
@@ -152,6 +289,18 @@ export function scrub(normalizedData) {
 export function scrubText(text) {
   for (const pattern of PATTERNS) {
     if (pattern.context && !pattern.context.test(text)) continue;
+    if (pattern.discordToken) {
+      text = replaceDiscordTokens(text, () => {});
+      continue;
+    }
+    if (pattern.databaseUrl) {
+      text = replaceDatabaseUrls(text, () => {});
+      continue;
+    }
+    if (pattern.jwtToken) {
+      text = replaceJwtTokens(text, () => {});
+      continue;
+    }
     // Reset regex lastIndex for global patterns
     pattern.regex.lastIndex = 0;
     text = text.replace(pattern.regex, REDACTED_LABEL);
@@ -171,6 +320,17 @@ function scrubMessage(message, redactionCounts) {
     }
     if (block.input) {
       block.input = scrubTextField(String(block.input), isToolOutput, redactionCounts, messageRedactionCounts);
+    }
+    if (block._truncateAfterScrub) {
+      delete block._truncateAfterScrub;
+      if (typeof block.input === 'string' && block.input) {
+        const capped = truncateStr(block.input, 200);
+        // Truncation can expose a secret-shaped value that only matches
+        // at the capped length; re-scrub the capped text (counts merge).
+        block.input = capped === block.input
+          ? capped
+          : scrubTextField(capped, isToolOutput, redactionCounts, messageRedactionCounts);
+      }
     }
     if (block.output) {
       block.output = scrubTextField(String(block.output), true, redactionCounts, messageRedactionCounts);
@@ -205,6 +365,18 @@ function scrubTextField(text, isToolOutput, redactionCounts, messageRedactionCou
   for (const pattern of PATTERNS) {
     if (isToolOutput && SKIP_IN_TOOL_OUTPUT.has(pattern.name)) continue;
     if (pattern.context && !pattern.context.test(text)) continue;
+    if (pattern.discordToken || pattern.databaseUrl || pattern.jwtToken) {
+      const replace = pattern.discordToken
+        ? replaceDiscordTokens
+        : pattern.databaseUrl
+          ? replaceDatabaseUrls
+          : replaceJwtTokens;
+      text = replace(text, () => {
+        redactionCounts[pattern.name] = (redactionCounts[pattern.name] || 0) + 1;
+        messageRedactionCounts[pattern.name] = (messageRedactionCounts[pattern.name] || 0) + 1;
+      });
+      continue;
+    }
 
     // Reset regex lastIndex for global patterns
     pattern.regex.lastIndex = 0;

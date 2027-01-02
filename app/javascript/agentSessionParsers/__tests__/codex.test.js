@@ -1,4 +1,5 @@
 import { parse } from '../codex';
+import { parseSessionFile } from '../index';
 
 describe('codex parser', () => {
   function makeRecord(type, payload = {}, extra = {}) {
@@ -226,5 +227,323 @@ describe('codex parser', () => {
     expect(result.messages[0].content[0].type).toBe('tool_call');
     expect(result.messages[0].content[0].name).toBe('FileChange');
     expect(result.messages[0].content[0].input).toBe('/src/app.js');
+  });
+
+  it('keeps long completed-item inputs whole at parse time (cap deferred until after scrub)', () => {
+    const longInput = 'x'.repeat(500);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parse(input);
+    const block = result.messages[0].content[0];
+    expect(block.type).toBe('tool_call');
+    expect(block.input).toBe(longInput);
+  });
+
+  it('caps long completed-item inputs after scrub in parseSessionFile', () => {
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'x'.repeat(500),
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
+    expect(block.input).toHaveLength(203);
+    expect(block.input.endsWith('...')).toBe(true);
+  });
+
+  it('redacts a database URL whose @ crosses the input cap', () => {
+    const url = 'postgres://user:s3cr3tpass@db.internal:5432/app';
+    const longInput = `${'x'.repeat(190)} ${url} ${'y'.repeat(100)}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const serialized = JSON.stringify(result.messages);
+    expect(serialized).not.toContain('s3cr3tpass');
+    expect(result.messages[0].metadata.redactions).toBeDefined();
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+    const block = result.messages[0].content[0];
+    expect(block.input.length).toBeLessThanOrEqual(203);
+  });
+
+  it('keeps the input cutoff on a Unicode character boundary', () => {
+    const prefix = 'a'.repeat(199);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `${prefix}\u{1F600}${'b'.repeat(50)}`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
+    expect(block.input).toBe(`${prefix}...`);
+    expect(() => JSON.stringify(result.messages)).not.toThrow();
+    expect(JSON.parse(JSON.stringify(result.messages))).toBeDefined();
+  });
+
+  it('redacts a response_item database URL whose @ is beyond the cap', () => {
+    const url = 'postgres://user:s3cr3tpass@db.internal:5432/app';
+    const longInput = `${'x'.repeat(190)} ${url} ${'y'.repeat(100)}`;
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        call_id: 'c9',
+      }),
+      makeRecord('response_item', {
+        type: 'function_call_output',
+        call_id: 'c9',
+        output: 'ok',
+      }),
+    ].join('\n');
+    const result = parseSessionFile(input, 'codex');
+    const serialized = JSON.stringify(result.messages);
+    expect(serialized).not.toContain('s3cr3tpass');
+    expect(result.messages[0].metadata.redactions).toBeDefined();
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input.length).toBeLessThanOrEqual(203);
+    expect(block._truncateAfterScrub).toBeUndefined();
+  });
+
+  it('re-scrubs a capped input that only matches at the capped length', () => {
+    const fakeKey = `AKIA${'A'.repeat(16)}`;
+    const longInput = `${' '.repeat(180)}${fakeKey}B`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).not.toContain('AKIA');
+    expect(block.input.length).toBeLessThanOrEqual(203);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('redacts a real Discord-shaped token in a long input', () => {
+    const token = `M${'A'.repeat(23)}.${'B'.repeat(6)}.${'C'.repeat(27)}`;
+    const longInput = `${'x '.repeat(200)}${token} tail`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain(token);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('handles a long repeated-letter input without quadratic slowdown', () => {
+    const longInput = 'M'.repeat(32000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+  });
+
+  it('redacts a database URL with a trailing @ below the cap', () => {
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: 'postgres://u:s3cr3tpw@localhost:5432/db@',
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain('s3cr3tpw');
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('redacts a trailing-@ database URL crossing the cap', () => {
+    const longInput = `postgres://u:${'p'.repeat(250)}@localhost/db@`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const serialized = JSON.stringify(result.messages);
+    expect(serialized).not.toContain('pppp');
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input.length).toBeLessThanOrEqual(203);
+  });
+
+  it('handles a long scheme-repeat input without quadratic slowdown', () => {
+    const longInput = 'redis://localhost,'.repeat(8000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+    expect(result.messages[0].metadata).toBeUndefined();
+  });
+
+  it('redacts a valid JWT-shaped token', () => {
+    const token = `eyJ${'a'.repeat(10)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `auth ${token} end`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain(token);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('handles a long repeated eyJ input without quadratic slowdown', () => {
+    const longInput = 'eyJ'.repeat(8000);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const started = Date.now();
+    const result = parseSessionFile(input, 'codex');
+    expect(Date.now() - started).toBeLessThan(5000);
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toHaveLength(203);
+  });
+
+  it('caps a response_item surrogate-pair input with exactly three dots', () => {
+    const prefix = 'a'.repeat(199);
+    const input = [
+      makeRecord('response_item', {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `${prefix}\u{1F600}${'b'.repeat(50)}`,
+        call_id: 'c10',
+      }),
+    ].join('\n');
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toBe(`${prefix}...`);
+  });
+
+  it('leaves long file_change paths uncapped in parseSessionFile', () => {
+    const longPath = `/src/${'deep/'.repeat(60)}file.rb`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: { type: 'file_change', file_path: longPath, diff: 'x' },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).toBe(longPath);
+  });
+
+  it('redacts a database URL containing non-breaking space across the cap', () => {
+    const url = 'postgres://user:s3cr3t\u00a0pass@db.internal:5432/app';
+    const longInput = `${'x'.repeat(175)} ${url}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    expect(JSON.stringify(result.messages)).not.toContain('s3cr3t');
+    expect(result.messages[0].metadata.redactions).toBeDefined();
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('does not slice a redaction marker at the cutoff', () => {
+    const url = 'postgres://user:s3cr3tpass@db.internal:5432/app';
+    const longInput = `${'x'.repeat(190)} ${url} ${'y'.repeat(100)}`;
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: longInput,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content.find((b) => b.type === 'tool_call');
+    expect(block.input).not.toContain('[REDACTED');
+    expect(block.input.endsWith('...')).toBe(true);
+    expect(result.messages[0].metadata.redactions.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a whole emoji that fits within the cap', () => {
+    const prefix = 'a'.repeat(150);
+    const input = JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'function_call',
+        name: 'shell',
+        arguments: `${prefix}\u{1F600}${'b'.repeat(100)}`,
+        output: 'ok',
+      },
+    });
+    const result = parseSessionFile(input, 'codex');
+    const block = result.messages[0].content[0];
+    expect(block.input).toBe(`${prefix}\u{1F600}${'b'.repeat(48)}...`);
   });
 });

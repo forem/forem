@@ -1,6 +1,6 @@
 import {
   parseJsonlLines, buildResult, buildMessage, textBlock, toolCallBlock,
-  truncateOutput, truncateStr, attachOutputToToolCall,
+  truncateOutput, attachOutputToToolCall,
 } from './base.js';
 
 const TEXT_CONTENT_TYPES = new Set(['output_text', 'input_text', 'text']);
@@ -70,8 +70,10 @@ function handleResponseItem(record, messages, currentBlocks, sessionModel) {
       currentBlocks = [];
       const name = payload.name || payload.call_id || 'tool_call';
       const input = payload.arguments || payload.input;
-      const inputStr = typeof input === 'string' ? truncateStr(input, 200) : truncateStr(JSON.stringify(input), 200);
-      currentBlocks.push(toolCallBlock({ name, input: inputStr, toolCallId: payload.call_id }));
+      const inputStr = typeof input === 'string' ? input : JSON.stringify(input);
+      currentBlocks.push(toolCallBlock({
+        name, input: inputStr, toolCallId: payload.call_id, truncateInputAfterScrub: true,
+      }));
       flushAssistantBlocks(messages, currentBlocks, sessionModel);
       currentBlocks = [];
       break;
@@ -116,12 +118,13 @@ function handleItemCompleted(record, messages, currentBlocks, sessionModel) {
       const input = item.arguments || item.input || item.command;
       const rawOutput = item.output || item.result;
       const outputText = unwrapJsonOutput(rawOutput);
-      const inputStr = typeof input === 'string' ? input : truncateStr(JSON.stringify(input), 200);
+      const inputStr = typeof input === 'string' ? input : JSON.stringify(input);
       const outputStr = typeof outputText === 'string' ? outputText : JSON.stringify(outputText);
       currentBlocks.push(toolCallBlock({
         name,
         input: inputStr,
         output: truncateOutput(outputStr),
+        truncateInputAfterScrub: true,
       }));
       flushAssistantBlocks(messages, currentBlocks, sessionModel);
       currentBlocks = [];

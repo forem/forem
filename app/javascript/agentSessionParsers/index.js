@@ -25,8 +25,10 @@ export function parseSessionFile(content, toolName) {
     result = parser.parse(content);
   }
 
-  // Scrub secrets
+  // Scrub secrets. The scrubber also applies the deferred input cap for
+  // marked blocks (see sensitiveDataScrubber.js).
   const scrubResult = scrub(result);
+
 
   return {
     messages: scrubResult.scrubbed_data.messages,
