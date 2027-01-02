@@ -111,6 +111,10 @@ en:
       parent_not_found: "Parent event not found (IDs: %{ids})"
       child_not_found: "Sub-event not found (IDs: %{ids})"
       invalid_event_id: "Invalid event ID: %{value}"
+      child_id_required: "A sub-event membership requires a child event ID"
+      invalid_position: "Invalid sub-event membership position: %{value}"
+      invalid_field: "Invalid sub-event membership field: %{field}"
+      invalid_list: "Event hierarchy lists must be arrays"
     feedback_message:
       reported: '(you) previously reported this URL.'
     github_issue:

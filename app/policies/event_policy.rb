@@ -25,9 +25,10 @@ class EventPolicy < ApplicationPolicy
 
   # Computes whether inline parent_event_ids / sub_event_ids / sub_event_memberships params
   # actually change hierarchy edges or touch any published parent event.
-  def self.hierarchy_context_for(event, parent_ids: nil, child_entries: nil)
-    parents_changed, mutates_published_parents = analyze_parent_changes(event, parent_ids)
-    children_changed = analyze_child_changes(event, child_entries)
+  def self.hierarchy_context_for(event, parent_ids: nil, child_entries: nil, membership_params: nil)
+    membership_params ||= Events::MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
+    parents_changed, mutates_published_parents = analyze_parent_changes(event, membership_params.parent_ids)
+    children_changed = !membership_params.valid? || analyze_child_changes(event, membership_params.child_entries)
 
     {
       hierarchy_changed: parents_changed || children_changed,
@@ -39,8 +40,8 @@ class EventPolicy < ApplicationPolicy
     return [false, false] if parent_ids.nil?
 
     existing_ids = event.persisted? ? event.parent_event_memberships.pluck(:parent_event_id).uniq.sort : []
-    parsed_ids, has_invalid = parse_integer_ids(parent_ids)
-    parents_changed = has_invalid || parsed_ids != existing_ids
+    parsed_ids = parent_ids.sort
+    parents_changed = parsed_ids != existing_ids
 
     changed_ids = (parsed_ids - existing_ids) | (existing_ids - parsed_ids)
     mutates_published = changed_ids.any? && Event.published.exists?(id: changed_ids)
@@ -52,8 +53,8 @@ class EventPolicy < ApplicationPolicy
     return false if child_entries.nil?
 
     existing_signature = existing_children_signature(event)
-    requested_signature, has_invalid = build_requested_children_signature(child_entries, event)
-    has_invalid || requested_signature != existing_signature
+    requested_signature = build_requested_children_signature(child_entries, event)
+    requested_signature != existing_signature
   end
   private_class_method :analyze_child_changes
 
@@ -67,83 +68,22 @@ class EventPolicy < ApplicationPolicy
   end
   private_class_method :existing_children_signature
 
-  def self.parse_integer_ids(raw_ids)
-    ids = []
-    has_invalid = false
-    Array(raw_ids).each do |val|
-      str = val.to_s.strip
-      next if str.blank?
-
-      ids << Integer(str, 10)
-    rescue ArgumentError
-      has_invalid = true
-    end
-    [ids.uniq.sort, has_invalid]
-  end
-  private_class_method :parse_integer_ids
-
-  def self.build_requested_children_signature(raw_entries, event)
+  def self.build_requested_children_signature(child_entries, event)
     existing_by_child_id = if event.persisted?
                              event.child_event_memberships.index_by(&:child_event_id)
                            else
                              {}
                            end
-    seen = Set.new
-    signature = []
-    has_invalid = false
-    boolean_type = ActiveModel::Type::Boolean.new
-
-    Array(raw_entries).each_with_index do |item, index|
-      entry, invalid = normalize_child_entry(item, index, existing_by_child_id, boolean_type)
-      has_invalid ||= invalid
-      next unless entry
-      next if seen.include?(entry[0])
-
-      seen.add(entry[0])
-      signature << entry
+    signature = child_entries.map do |entry|
+      child_id = entry[:child_event_id]
+      existing = existing_by_child_id[child_id]
+      role = entry.key?(:role) ? entry[:role].to_s.squish.presence : existing&.role.presence
+      featured = entry.key?(:featured) ? entry[:featured] : existing&.featured || false
+      [child_id, entry[:position], role, featured]
     end
-
-    [signature.sort_by { |child_id, pos, _role, _feat| [pos, child_id] }, has_invalid]
+    signature.sort_by { |child_id, pos, _role, _feat| [pos, child_id] }
   end
   private_class_method :build_requested_children_signature
-
-  def self.normalize_child_entry(item, index, existing_by_child_id, boolean_type)
-    if item.is_a?(Hash) || item.respond_to?(:to_h)
-      normalize_hash_child_entry(item.to_h.with_indifferent_access, index, existing_by_child_id, boolean_type)
-    else
-      normalize_scalar_child_entry(item, index, existing_by_child_id)
-    end
-  rescue ArgumentError
-    [nil, true]
-  end
-  private_class_method :normalize_child_entry
-
-  def self.normalize_hash_child_entry(hash, index, existing_by_child_id, boolean_type)
-    raw_id = (hash[:child_event_id] || hash[:event_id] || hash[:id]).to_s.strip
-    return [nil, false] if raw_id.blank?
-
-    child_id = Integer(raw_id, 10)
-    existing = existing_by_child_id[child_id]
-    position = hash[:position].present? ? hash[:position].to_i : index
-    role = hash.key?(:role) ? hash[:role].to_s.squish.presence : existing&.role.presence
-    featured = if hash.key?(:featured)
-                 boolean_type.cast(hash[:featured])
-               else
-                 existing&.featured || false
-               end
-    [[child_id, position, role, featured], false]
-  end
-  private_class_method :normalize_hash_child_entry
-
-  def self.normalize_scalar_child_entry(item, index, existing_by_child_id)
-    raw_id = item.to_s.strip
-    return [nil, false] if raw_id.blank?
-
-    child_id = Integer(raw_id, 10)
-    existing = existing_by_child_id[child_id]
-    [[child_id, index, existing&.role.presence, existing&.featured || false], false]
-  end
-  private_class_method :normalize_scalar_child_entry
 
   def index?
     true

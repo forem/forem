@@ -8,8 +8,8 @@ module Events
       new(event).sync_both(parent_ids: nil, child_entries: child_entries)
     end
 
-    def self.sync_both(event, parent_ids: nil, child_entries: nil)
-      new(event).sync_both(parent_ids: parent_ids, child_entries: child_entries)
+    def self.sync_both(event, parent_ids: nil, child_entries: nil, membership_params: nil)
+      new(event).sync_both(parent_ids: parent_ids, child_entries: child_entries, membership_params: membership_params)
     end
 
     def initialize(event)
@@ -20,9 +20,11 @@ module Events
     # removes obsolete edges in both directions BEFORE validating and inserting
     # new edges so valid direction reversals (e.g., E->C into C->E) succeed
     # atomically while rolling back cleanly if any replacement edge is invalid.
-    def sync_both(parent_ids: nil, child_entries: nil)
-      normalized_parents = parent_ids.nil? ? nil : normalize_id_list(parent_ids)
-      normalized_children = child_entries.nil? ? nil : normalize_child_entries(child_entries)
+    def sync_both(parent_ids: nil, child_entries: nil, membership_params: nil)
+      membership_params ||= MembershipParams.new(parent_ids: parent_ids, child_entries: child_entries)
+      membership_params.add_errors_to(@event)
+      normalized_parents = membership_params.parent_ids
+      normalized_children = membership_params.child_entries
       return false if @event.errors.any?
       return true if normalized_parents.nil? && normalized_children.nil?
 
@@ -95,10 +97,10 @@ module Events
     def apply_child_upserts(child_entries, current_children)
       return if child_entries.nil?
 
-      child_entries.each_with_index do |entry, index|
+      child_entries.each do |entry|
         membership = current_children[entry[:child_event_id]] ||
           @event.child_event_memberships.build(child_event_id: entry[:child_event_id])
-        membership.position = entry.key?(:position) ? entry[:position] : index
+        membership.position = entry[:position]
         membership.role = entry[:role] if entry.key?(:role)
         membership.featured = entry[:featured] if entry.key?(:featured)
 
@@ -107,57 +109,6 @@ module Events
         copy_errors(membership)
         raise ActiveRecord::Rollback
       end
-    end
-
-    def normalize_id_list(raw_ids)
-      return if raw_ids.nil?
-
-      Array(raw_ids).filter_map do |val|
-        str = val.to_s.strip
-        next if str.blank?
-
-        Integer(str, 10)
-      rescue ArgumentError
-        @event.errors.add(:base, I18n.t("models.event_membership.invalid_event_id", value: str))
-        nil
-      end.uniq
-    end
-
-    def normalize_child_entries(raw_entries)
-      seen = Set.new
-      Array(raw_entries).each_with_index.filter_map do |item, index|
-        entry = if item.is_a?(Hash) || item.respond_to?(:to_h)
-                  hash = item.to_h.with_indifferent_access
-                  child_id = parse_int(hash[:child_event_id] || hash[:event_id] || hash[:id])
-                  next unless child_id
-
-                  attrs = { child_event_id: child_id }
-                  attrs[:position] = hash[:position].to_i if hash.key?(:position) && hash[:position].present?
-                  attrs[:role] = hash[:role] if hash.key?(:role)
-                  attrs[:featured] = ActiveModel::Type::Boolean.new.cast(hash[:featured]) if hash.key?(:featured)
-                  attrs
-                else
-                  child_id = parse_int(item)
-                  next unless child_id
-
-                  { child_event_id: child_id, position: index }
-                end
-
-        next if seen.include?(entry[:child_event_id])
-
-        seen.add(entry[:child_event_id])
-        entry
-      end
-    end
-
-    def parse_int(value)
-      str = value.to_s.strip
-      return if str.blank?
-
-      Integer(str, 10)
-    rescue ArgumentError
-      @event.errors.add(:base, I18n.t("models.event_membership.invalid_event_id", value: str))
-      nil
     end
 
     def copy_errors(membership)
