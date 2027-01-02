@@ -5,7 +5,7 @@ RSpec.describe Ai::Base do
     it "exposes OpenRouter's Gemini model defaults" do
       expect(described_class::DEFAULT_MODEL).to eq(ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview"))
       expect(described_class::DEFAULT_LITE_MODEL).to eq(ENV.fetch("OPENROUTER_LITE_MODEL",
-                                                                  "google/gemini-3.1-flash-lite-preview"))
+                                                                  "google/gemini-3.5-flash-lite"))
     end
   end
 

@@ -11,11 +11,11 @@ module Ai
     if OPENROUTER
       # OpenRouter serves no endpoint for gemini-2.5-pro, the Google default.
       DEFAULT_MODEL = ENV.fetch("OPENROUTER_MODEL", "google/gemini-3.1-pro-preview").freeze
-      DEFAULT_LITE_MODEL = ENV.fetch("OPENROUTER_LITE_MODEL", "google/gemini-3.1-flash-lite-preview").freeze
+      DEFAULT_LITE_MODEL = ENV.fetch("OPENROUTER_LITE_MODEL", "google/gemini-3.5-flash-lite").freeze
       DEFAULT_KEY = ENV["OPENROUTER_API_KEY"].freeze
     else
       DEFAULT_MODEL = ENV.fetch("GEMINI_API_MODEL", "gemini-2.5-pro").freeze
-      DEFAULT_LITE_MODEL = ENV.fetch("GEMINI_API_LITE_MODEL", "gemini-3.1-flash-lite-preview").freeze
+      DEFAULT_LITE_MODEL = ENV.fetch("GEMINI_API_LITE_MODEL", "gemini-3.5-flash-lite").freeze
       DEFAULT_KEY = ENV["GEMINI_API_KEY"].freeze
     end
     attr_reader :model, :last_response
