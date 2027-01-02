@@ -311,4 +311,102 @@ RSpec.describe "AgentSessions#create" do
       expect(agent_session.total_redactions).to eq(1)
     end
   end
+
+  describe "GET /agent_sessions/:id/edit (parser layout rendering)" do
+    let(:layout_messages) do
+      [{ "index" => 0, "role" => "user", "content" => [{ "type" => "text", "text" => "Hello" }] }]
+    end
+
+    context "with an attached parser layout" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {
+            "messages" => layout_messages,
+            "metadata" => { "tool_name" => "gemini_cli", "parser_layout" => "attached-responses-v1" }
+          },
+          s3_key: valid_s3_key
+        )
+      end
+
+      it "renders an attached parser layout as valid JavaScript" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("&quot;attached-responses-v1&quot;")
+        expect(response.body).to include('parserLayout: "attached-responses-v1"')
+        expect(response.body).to include('legacyLayout: false')
+      end
+    end
+
+    context "with saved messages but no parser layout" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {
+            "messages" => layout_messages,
+            "metadata" => { "tool_name" => "gemini_cli" }
+          },
+          s3_key: valid_s3_key
+        )
+      end
+
+      it "uses legacy layout" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: true')
+        expect(response.body).to include('parserLayout: null')
+      end
+    end
+
+    context "with nil metadata" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: { "messages" => layout_messages, "metadata" => nil },
+          s3_key: valid_s3_key
+        )
+      end
+
+      it "renders" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    context "with slices but no saved messages" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {}, slices: [{ "name" => "summary", "indices" => [1] }],
+          s3_key: valid_s3_key
+        )
+      end
+
+      it "does not switch a slices-only draft to legacy layout" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: false')
+      end
+    end
+
+    context "with an uncurated draft" do
+      let(:agent_session) do
+        AgentSession.create!(
+          user: user, title: "Layout Session", tool_name: "gemini_cli",
+          curated_data: {}, s3_key: valid_s3_key
+        )
+      end
+
+      it "does not force legacy layout" do
+        get edit_agent_session_path(agent_session)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('legacyLayout: false')
+      end
+    end
+  end
 end

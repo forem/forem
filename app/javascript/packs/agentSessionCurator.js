@@ -426,7 +426,7 @@
     // === Save curation (edit mode: PATCH to server; upload mode: delegate to onSave) ===
     var saveCurationBtn = curator.querySelector('#save-curation-btn');
     if (saveCurationBtn) {
-      saveCurationBtn.addEventListener('click', function() {
+      saveCurationBtn.onclick = function() {
         if (sliceMode) return;
         var btn = this;
 
@@ -459,6 +459,7 @@
             redactions: redactionsForMessages(curatedMsgs)
           }
         };
+        if (config.parserLayout) curatedDataObj.metadata.parser_layout = config.parserLayout;
         var payload = { agent_session: { curated_data: JSON.stringify(curatedDataObj), slices: slices } };
 
         fetch('/agent_sessions/' + sessionId, {
@@ -482,7 +483,7 @@
           btn.textContent = 'Save';
           alert('Error saving curation');
         });
-      });
+      };
     }
 
     function redactionsForMessages(messages) {
