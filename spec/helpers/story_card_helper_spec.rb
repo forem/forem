@@ -1,9 +1,13 @@
 require "rails_helper"
+require "test_prof/recipes/rspec/let_it_be"
 
 RSpec.describe StoryCardHelper do
-  let(:author) { create(:user, name: "Ada & <Lovelace>") }
-  let(:organization) { create(:organization, name: "Analytical & Engine") }
-  let(:article) do
+  let_it_be(:author) do
+    RequestStore.clear!
+    create(:user, name: "Ada & <Lovelace>")
+  end
+  let_it_be(:organization) { create(:organization, name: "Analytical & Engine") }
+  let_it_be(:article, refind: true) do
     create(
       :article,
       user: author,
